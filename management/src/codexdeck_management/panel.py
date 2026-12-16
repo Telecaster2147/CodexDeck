@@ -577,6 +577,10 @@ class QuotaPage(Vertical):
         except Exception:
             return "dim"
 
+    def _outside_group(self, row: quota.QuotaRow) -> bool:
+        view = self._view
+        return bool(view and view.group and not view.issue and not row.in_scope)
+
     def _cells(self, row: quota.QuotaRow) -> tuple[Text, ...]:
         lang = self._lang()
         result = self._progress.get(row.name)
@@ -588,16 +592,21 @@ class QuotaPage(Vertical):
             short = row.previous_short if short is None else short
             week = row.previous_week if week is None else week
         name = row.name
-        base_style = "dim" if not row.in_scope else ""
-        if name in self._running_names:
+        outside = self._outside_group(row)
+        running = name in self._running_names
+        base_style = self._semantic_style("yellow") if outside else ""
+        if running:
             name = "● " + name
-            base_style = "bold " + self._semantic_style("cyan")
-        s_style = self._semantic_style(status_style(raw_status, in_scope=row.in_scope))
+            base_style = "bold " + (base_style or self._semantic_style("cyan"))
+        name_cell = Text(name, style=base_style, overflow="ellipsis", no_wrap=True)
+        if running and outside:
+            name_cell.stylize(self._semantic_style("cyan"), 0, 1)
+        s_style = self._semantic_style(status_style(raw_status, in_scope=not outside))
         short_style = self._semantic_style(quota_style(
-            short, stale=failed or row.short is None, in_scope=row.in_scope,
+            short, stale=failed or row.short is None, in_scope=not outside,
         ))
         week_style = self._semantic_style(quota_style(
-            week, stale=failed or row.week is None, in_scope=row.in_scope,
+            week, stale=failed or row.week is None, in_scope=not outside,
         ))
         track_style = self._track_style()
         short_cell = (
@@ -611,7 +620,7 @@ class QuotaPage(Vertical):
             else Text(percent(week), style=week_style, justify="right")
         )
         return (
-            Text(name, style=base_style, overflow="ellipsis", no_wrap=True),
+            name_cell,
             Text(translate_status(raw_status, lang), style=s_style, overflow="ellipsis", no_wrap=True),
             short_cell,
             week_cell,
@@ -631,9 +640,10 @@ class QuotaPage(Vertical):
         en = lang == "en"
         progress = self._progress.get(row.name)
         raw_status = row.status
+        outside = self._outside_group(row)
         failed = progress is not None and progress.label == "查询失败"
         stale = row.stale or failed
-        s_style = self._semantic_style(status_style(raw_status, in_scope=row.in_scope))
+        s_style = self._semantic_style(status_style(raw_status, in_scope=not outside))
         flags: list[str] = []
         if config := self._config:
             if row.name == config.default:
@@ -642,8 +652,6 @@ class QuotaPage(Vertical):
                 flags.append("Env CODEX_HOME" if en else "环境指定")
         if row.name in self._running_names:
             flags.append("Running" if en else "运行中")
-        if not row.in_scope:
-            flags.append("Out of group" if en else "组外")
         if row.duplicate_account:
             flags.append("Duplicate account?" if en else "疑似重复账号")
         if row.blocked_until is not None:
@@ -653,10 +661,10 @@ class QuotaPage(Vertical):
         short = row.previous_short if stale and row.short is None else row.short
         week = row.previous_week if stale and row.week is None else row.week
         short_style = self._semantic_style(quota_style(
-            short, stale=failed or row.short is None, in_scope=row.in_scope,
+            short, stale=failed or row.short is None, in_scope=not outside,
         ))
         week_style = self._semantic_style(quota_style(
-            week, stale=failed or row.week is None, in_scope=row.in_scope,
+            week, stale=failed or row.week is None, in_scope=not outside,
         ))
         short_reset = timestamp_label(row.short_reset, lang)
         week_reset = timestamp_label(row.week_reset, lang)
@@ -668,6 +676,10 @@ class QuotaPage(Vertical):
         out.append(safe(row.name) + " ", style="bold")
         out.append("· ", style="dim")
         out.append(safe(translate_status(row.status, lang)), style=s_style)
+        if outside:
+            label = "Outside current rotation group" if en else "未加入当前轮换组"
+            out.append(" · ", style="dim")
+            out.append(label, style=self._semantic_style("yellow"))
         if flags:
             out.append(" ")
             out.append("· ", style="dim")

@@ -468,7 +468,7 @@ def test_responsive_master_detail_subcell_bars_and_dialogs(auto_state, size):
             theme_colors = state_colors(app.current_theme.dark, app.current_theme.name)
             assert str(west_short.style) == theme_colors["success"]
             assert str(north_short.style) == theme_colors["warning"]
-            assert str(other_short.style) == "dim"  # out of group
+            assert str(other_short.style) == theme_colors["error"]  # 10% left, even outside the group
 
             assert table.cursor_foreground_priority == "renderable"
             if width >= 80:
@@ -977,3 +977,38 @@ def test_explicit_home_is_not_presented_as_rotating(auto_state, monkeypatch):
     assert config.switch_enabled and config.blocker == "显式指定 Home"
     assert "自动轮换 未生效" in config.render()
     assert "Auto-rotate Inactive" in config.render("en")
+
+
+@pytest.mark.parametrize("size, lang, label", [
+    ((120, 30), "zh", "未加入当前轮换组"),
+    ((80, 24), "en", "Outside current rotation group"),
+])
+def test_outside_group_highlight(auto_state, size, lang, label):
+    from dataclasses import replace
+
+    snapshot(auto_state, {"west": 10, "other": 10})
+
+    async def run():
+        app = Harness(auto_state)
+        app.language = lang
+        async with app.run_test(size=size) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            table = page.query_one(DataTable)
+            warning = page._semantic_style("yellow")
+            table.move_cursor(row=3)
+            await pilot.pause()
+            assert all(cell.style == warning for cell in table.get_row_at(3))
+            detail = page.query_one("#quota-detail", Static).content
+            assert any(span.style == warning and label in detail.plain[span.start:span.end]
+                       for span in detail.spans)
+            other = page._rows["other"]
+            blocked = replace(other, status="不可用", available=False, short=None, stale=True)
+            assert page._cells(blocked)[1].style == page._semantic_style("red")
+            assert page._cells(blocked)[2].style == "dim"
+            for view in (replace(page._view, group=None), replace(page._view, issue="missing")):
+                page._view = view
+                assert not page._cells(other)[0].style
+                assert label not in page._detail_renderable(other, full=True).plain
+
+    asyncio.run(run())

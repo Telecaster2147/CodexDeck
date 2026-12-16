@@ -156,26 +156,26 @@ def subcell_bar(
 
 
 def quota_style(value: int | None, *, stale: bool = False, in_scope: bool = True) -> str:
-    if stale or not in_scope or value is None:
+    if stale or value is None:
         return "dim"
     if value >= 50:
-        return "green"
+        return "green" if in_scope else "yellow"
     if value >= 20:
         return "yellow"
     return "red"
 
 
 def status_style(status: str, *, in_scope: bool = True) -> str:
+    if status.startswith("不可用") or status in {"目录缺失", "查询失败", "唤醒失败"}:
+        return "red"
     if not in_scope:
-        return "dim"
+        return "yellow"
     if status in {"可用", "唤醒确认"}:
         return "green"
     if status in {"到期待查", "唤醒候选", "待发送", "已发待核"}:
         return "yellow"
     if status == "跳过唤醒":
         return "dim"
-    if status.startswith("不可用") or status in {"目录缺失", "查询失败", "唤醒失败"}:
-        return "red"
     return ""
 
 

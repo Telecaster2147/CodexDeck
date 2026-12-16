@@ -98,7 +98,7 @@ Codex's 5-hour rolling quota window starts counting down only when the first mes
 F2 lists all managed Homes. Summary totals cover the selected group, or all Homes if no group is selected.
 
 - **Totals**: The `5h` total sums available Homes only; the weekly total includes all valid readings in scope. Combined percentages can exceed `100%`, and multiple Homes logged into the same account share upstream quota. Timeouts or missing readings do not equal zero.
-- **Display**: Unavailable Homes in the active group stay red; stale numbers and bars turn gray. Valid 5h and weekly reset times are shown when available and omitted when missing or expired.
+- **Display**: F2 highlights Homes outside the selected rotation group in yellow. Unavailable statuses and low quotas stay red. Stale readings stay gray. Valid 5h and weekly reset times are shown when available and omitted when missing or expired.
 
 | Goal | Action | Network probe? | Sends messages? |
 | --- | --- | --- | --- |
