@@ -1,0 +1,126 @@
+"""Small dialogs shared by the F2 views."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from codexdeck.utils import operator_text, redact_sensitive
+from rich.text import Text
+from textual import events
+from textual.app import ComposeResult
+from textual.containers import Horizontal, VerticalScroll
+from textual.content import Content
+from textual.screen import ModalScreen
+from textual.widgets import Button, Checkbox, Input, Static
+
+CSS_PATH = Path(__file__).with_name("panel.tcss")
+
+
+@dataclass(frozen=True)
+class Choice:
+    key: str
+    label: str
+    variant: str = "default"
+
+
+class MarkedCheckbox(Checkbox):
+    """Make the checked state readable in terminals with colors disabled."""
+
+    def render(self) -> Content:
+        marker = "[x]" if self.value else "[ ]"
+        label = self.label.pad(1, 1).stylize_before(self.get_visual_style("toggle--label"))
+        return Content.assemble((marker, self.get_visual_style("toggle--button")), label)
+
+
+class QuotaDialog(ModalScreen):
+    CSS_PATH = CSS_PATH
+    BINDINGS = [("escape", "cancel", "返回")]
+
+    def __init__(self, *, autofocus: str | None = None) -> None:
+        super().__init__(classes="quota-dialog")
+        self._initial_focus = autofocus
+
+    def _lang(self) -> str:
+        return "en" if getattr(self.app, "language", "zh") == "en" else "zh"
+
+    def _sync_size_class(self) -> None:
+        self.set_class(self.size.width < 65 or self.size.height < 22, "narrow")
+        try:
+            self.set_class(bool(self.app.current_theme.ansi), "ansi-theme")
+        except Exception:
+            self.set_class(False, "ansi-theme")
+
+    def on_mount(self) -> None:
+        self._sync_size_class()
+        if self._initial_focus:
+            self.query_one(self._initial_focus).focus()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._sync_size_class()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class ChoiceDialog(QuotaDialog):
+    def __init__(
+        self,
+        title: str,
+        explanation: str,
+        choices: tuple[Choice, ...] = (),
+        *,
+        confirm_name: str | None = None,
+        copy_text: str | None = None,
+        tone: str = "default",
+    ) -> None:
+        super().__init__(autofocus="#quota-confirm-input" if confirm_name else "#quota-cancel")
+        self.title_text = title
+        self.explanation = explanation
+        self.choices = choices
+        self.confirm_name = confirm_name
+        self.copy_text = copy_text
+        if tone in {"warning", "error"}:
+            self.add_class(f"tone-{tone}")
+
+    def compose(self) -> ComposeResult:
+        en = self._lang() == "en"
+        with VerticalScroll(classes="quota-dialog-body"):
+            title = operator_text(redact_sensitive(self.title_text))
+            detail = "\n".join(
+                operator_text(redact_sensitive(line), max_cells=512)
+                for line in self.explanation.split("\n")
+            )
+            yield Static(Text(title), classes="quota-dialog-title")
+            yield Static(Text(detail), classes="quota-dialog-detail")
+            if self.confirm_name:
+                prompt = f"Type {self.confirm_name}" if en else f"输入 {self.confirm_name}"
+                yield Input(placeholder=prompt, compact=True, id="quota-confirm-input")
+            with Horizontal(classes="quota-dialog-actions"):
+                for choice in self.choices:
+                    yield Button(
+                        choice.label,
+                        id=choice.key,
+                        variant=choice.variant,
+                        disabled=self.confirm_name is not None,
+                    )
+                if self.copy_text:
+                    yield Button("Copy" if en else "复制", id="quota-copy")
+                yield Button("Back" if en else "返回", id="quota-cancel")
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        for choice in self.choices:
+            self.query_one(f"#{choice.key}", Button).disabled = event.value != self.confirm_name
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if len(self.choices) == 1 and event.value == self.confirm_name:
+            self.dismiss(self.choices[0].key)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        button = event.button.id
+        if button == "quota-copy" and self.copy_text is not None:
+            self.app.copy_to_clipboard(self.copy_text)
+            self.notify("Copied" if self._lang() == "en" else "已复制")
+        else:
+            choices = {choice.key for choice in self.choices}
+            self.dismiss(button if button in choices else None)

@@ -1,0 +1,619 @@
+QuotaPage {
+    height: 1fr;
+    min-height: 13;
+    padding: 0 1;
+    background: $background;
+}
+
+QuotaPage #quota-summary {
+    height: auto;
+    min-height: 1;
+    max-height: 2;
+    text-style: bold;
+    color: $text;
+}
+
+QuotaPage #quota-config {
+    height: 1;
+    color: $text-muted;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+QuotaPage #quota-toolbar {
+    layout: vertical;
+    height: auto;
+    margin-bottom: 0;
+}
+
+QuotaPage #quota-toolbar-left,
+QuotaPage #quota-toolbar-right {
+    width: 100%;
+    height: 1;
+}
+
+QuotaPage .quota-actions {
+    height: 1;
+    align-vertical: middle;
+}
+
+QuotaPage .quota-actions Button,
+.quota-dialog .quota-dialog-actions Button {
+    width: auto;
+    min-width: 0;
+    height: 1;
+    margin-right: 1;
+    padding: 0 1;
+    border: none;
+    background: $panel;
+    color: $text;
+}
+
+QuotaPage .quota-actions Button:hover,
+.quota-dialog .quota-dialog-actions Button:hover {
+    background: $surface-lighten-1;
+    color: $text;
+}
+
+QuotaPage .quota-actions Button:focus,
+.quota-dialog .quota-dialog-actions Button:focus {
+    background: $primary;
+    color: auto;
+    text-style: bold;
+}
+
+QuotaPage .quota-actions Button.-primary,
+.quota-dialog .quota-dialog-actions Button.-primary {
+    background: $primary 22%;
+    color: $primary;
+    text-style: bold;
+}
+
+QuotaPage .quota-actions Button.-primary:hover,
+.quota-dialog .quota-dialog-actions Button.-primary:hover {
+    background: $primary 32%;
+    color: $primary;
+    text-style: bold;
+}
+
+QuotaPage .quota-actions Button.-primary:focus,
+.quota-dialog .quota-dialog-actions Button.-primary:focus {
+    background: $primary;
+    color: auto;
+    text-style: bold;
+}
+
+QuotaPage.ansi-theme .quota-actions Button.-primary,
+.quota-dialog.ansi-theme .quota-dialog-actions Button.-primary {
+    background: $panel;
+    color: $primary;
+    text-style: bold;
+}
+
+QuotaPage.ansi-theme .quota-actions Button.-primary:hover,
+.quota-dialog.ansi-theme .quota-dialog-actions Button.-primary:hover {
+    background: ansi_black;
+    color: $primary;
+    text-style: bold;
+}
+
+QuotaPage.ansi-theme .quota-actions Button.-primary:focus,
+.quota-dialog.ansi-theme .quota-dialog-actions Button.-primary:focus {
+    background: $primary;
+    color: ansi_bright_white;
+    text-style: bold;
+}
+
+QuotaPage .quota-actions Button.-error {
+    background: $panel;
+    color: $error;
+    text-style: bold;
+}
+
+QuotaPage .quota-actions Button.-error:hover {
+    background: $error 18%;
+    color: $error;
+    text-style: bold;
+}
+
+QuotaPage .quota-actions Button.-error:focus,
+.quota-dialog .quota-dialog-actions Button.-error,
+.quota-dialog .quota-dialog-actions Button.-error:hover,
+.quota-dialog .quota-dialog-actions Button.-error:focus {
+    background: $error;
+    color: auto;
+    text-style: bold;
+}
+
+QuotaPage .quota-actions Button.-warning {
+    background: $panel;
+    color: $warning;
+    text-style: bold;
+}
+
+QuotaPage .quota-actions Button.-warning:hover {
+    background: $warning 18%;
+    color: $warning;
+    text-style: bold;
+}
+
+QuotaPage .quota-actions Button.-warning:focus,
+.quota-dialog .quota-dialog-actions Button.-warning,
+.quota-dialog .quota-dialog-actions Button.-warning:hover,
+.quota-dialog .quota-dialog-actions Button.-warning:focus {
+    background: $warning;
+    color: auto;
+    text-style: bold;
+}
+
+Screen.monochrome QuotaPage .quota-actions Button:focus,
+Screen.monochrome QuotaPage .quota-actions Button.-primary:focus,
+Screen.monochrome QuotaPage .quota-actions Button.-error:focus,
+Screen.monochrome QuotaPage .quota-actions Button.-warning:focus,
+Screen.monochrome .quota-dialog .quota-dialog-actions Button:focus,
+Screen.monochrome .quota-dialog .quota-dialog-actions Button.-primary:focus,
+Screen.monochrome .quota-dialog .quota-dialog-actions Button.-error:focus,
+Screen.monochrome .quota-dialog .quota-dialog-actions Button.-warning:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+QuotaPage .quota-actions Button:disabled,
+.quota-dialog .quota-dialog-actions Button:disabled {
+    opacity: 0.45;
+}
+
+QuotaPage #quota-stop {
+    height: 1;
+    margin-right: 1;
+}
+
+QuotaPage #quota-scope {
+    height: 1;
+    padding: 0;
+    margin-right: 1;
+    border: none;
+    background: transparent;
+}
+
+QuotaPage #quota-scope:focus,
+.quota-dialog #quota-auto-join:focus {
+    background: $primary 18%;
+    color: $primary;
+    text-style: bold;
+}
+
+QuotaPage #quota-scope:focus > .toggle--label,
+.quota-dialog #quota-auto-join:focus > .toggle--label {
+    background: transparent;
+    color: $primary;
+    text-style: bold;
+}
+
+Screen.monochrome QuotaPage #quota-scope:focus,
+Screen.monochrome .quota-dialog #quota-auto-join:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+QuotaPage #quota-workspace {
+    layout: vertical;
+    height: 1fr;
+    min-height: 6;
+}
+
+QuotaPage #quota-list-panel {
+    width: 100%;
+    height: 1fr;
+    min-height: 5;
+    padding: 0;
+}
+
+QuotaPage #quota-detail-panel {
+    width: 100%;
+    height: auto;
+    margin-left: 0;
+    padding: 0 1;
+}
+
+QuotaPage #quota-list-panel,
+QuotaPage #quota-detail-panel {
+    border: round $border;
+    background: $surface;
+}
+
+QuotaPage #quota-list-panel:focus-within,
+QuotaPage #quota-detail-panel:focus-within {
+    border: round $primary;
+}
+
+QuotaPage #quota-table {
+    height: 1fr;
+    min-height: 3;
+    background: transparent;
+    scrollbar-size: 1 1;
+}
+
+QuotaPage #quota-table > .datatable--header,
+QuotaPage #quota-table:ansi > .datatable--header {
+    background: $surface;
+    color: $text-muted;
+    text-style: bold;
+}
+
+QuotaPage #quota-table > .datatable--header-hover,
+QuotaPage #quota-table > .datatable--header-cursor,
+QuotaPage #quota-table:ansi > .datatable--header-hover,
+QuotaPage #quota-table:ansi > .datatable--header-cursor {
+    background: $panel;
+    color: $text;
+    text-style: bold;
+}
+
+QuotaPage #quota-table > .datatable--odd-row,
+QuotaPage #quota-table > .datatable--even-row {
+    background: transparent;
+}
+
+QuotaPage #quota-table > .datatable--hover {
+    background: $panel 50%;
+}
+
+QuotaPage #quota-table > .datatable--cursor {
+    background: $panel;
+    color: $text;
+    text-style: bold;
+}
+
+QuotaPage #quota-table:focus > .datatable--cursor {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+QuotaPage.ansi-theme #quota-table > .datatable--cursor,
+QuotaPage.ansi-theme #quota-table:focus > .datatable--cursor {
+    background: ansi_black;
+    color: $text;
+    text-style: bold;
+}
+
+Screen.monochrome QuotaPage #quota-table > .datatable--cursor,
+Screen.monochrome QuotaPage #quota-table:focus > .datatable--cursor {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+QuotaPage #quota-detail-title {
+    display: none;
+    height: 1;
+    color: $text-muted;
+    text-style: bold;
+    border-bottom: solid $border;
+    margin-bottom: 1;
+}
+
+QuotaPage #quota-detail-panel:focus-within #quota-detail-title {
+    color: $primary;
+}
+
+QuotaPage #quota-detail {
+    height: auto;
+    min-height: 2;
+    max-height: 6;
+    color: $text;
+}
+
+QuotaPage #quota-card-actions {
+    layout: grid;
+    grid-size: 3 2;
+    grid-rows: 1;
+    grid-gutter: 0 1;
+    height: auto;
+}
+
+QuotaPage #quota-card-actions Button {
+    width: 1fr;
+    min-width: 0;
+    height: 1;
+    margin-right: 0;
+    padding: 0 1;
+}
+
+QuotaPage.quota-wide #quota-toolbar {
+    layout: horizontal;
+    height: 1;
+}
+
+QuotaPage.quota-wide #quota-toolbar-left {
+    width: 1fr;
+    height: 1;
+}
+
+QuotaPage.quota-wide #quota-toolbar-right {
+    width: auto;
+    height: 1;
+}
+
+QuotaPage.quota-wide #quota-toolbar-right Button {
+    margin-right: 0;
+    margin-left: 1;
+}
+
+QuotaPage.quota-wide #quota-workspace {
+    layout: horizontal;
+}
+
+QuotaPage.quota-wide #quota-list-panel {
+    width: 3fr;
+    height: 1fr;
+    padding: 0 1;
+}
+
+QuotaPage.quota-wide #quota-detail-panel {
+    width: 2fr;
+    min-width: 36;
+    height: 1fr;
+    margin-left: 1;
+    padding: 0 1;
+}
+
+QuotaPage.quota-wide #quota-detail-title {
+    display: block;
+}
+
+QuotaPage.quota-wide #quota-detail {
+    height: 1fr;
+    max-height: 12;
+}
+
+QuotaPage.quota-wide #quota-card-actions {
+    layout: grid;
+    grid-size: 2 3;
+    grid-rows: 1;
+    grid-gutter: 0 1;
+    margin-top: 1;
+}
+
+QuotaPage.quota-narrow #quota-toolbar {
+    layout: vertical;
+    height: auto;
+}
+
+QuotaPage.quota-narrow #quota-toolbar-left,
+QuotaPage.quota-narrow #quota-toolbar-right {
+    width: 100%;
+    height: 1;
+}
+
+QuotaPage.quota-narrow #quota-workspace {
+    layout: vertical;
+}
+
+QuotaPage.quota-narrow #quota-list-panel {
+    width: 100%;
+    height: 1fr;
+    min-height: 5;
+    padding: 0;
+}
+
+QuotaPage.quota-narrow #quota-detail-panel {
+    width: 100%;
+    height: auto;
+    margin-left: 0;
+    padding: 0 1;
+}
+
+QuotaPage.quota-narrow #quota-detail-title {
+    display: none;
+}
+
+QuotaPage.quota-narrow #quota-detail {
+    max-height: 3;
+}
+
+QuotaPage.quota-narrow #quota-card-actions {
+    layout: grid;
+    grid-size: 3 2;
+    grid-rows: 1;
+    grid-gutter: 0 1;
+}
+
+QuotaPage.quota-mini #quota-detail-panel {
+    padding: 0;
+}
+
+QuotaPage.quota-mini #quota-card-actions Button {
+    padding: 0;
+}
+
+QuotaPage #quota-receipt {
+    height: 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+    color: $text-muted;
+}
+
+QuotaPage #quota-receipt.receipt-ok {
+    color: $success;
+}
+
+QuotaPage #quota-receipt.receipt-warn {
+    color: $warning;
+}
+
+QuotaPage #quota-receipt.receipt-error {
+    color: $error;
+}
+
+.quota-dialog {
+    align: center middle;
+    background: $background 70%;
+}
+
+.quota-dialog .quota-dialog-body {
+    width: 88%;
+    max-width: 84;
+    height: auto;
+    max-height: 92%;
+    padding: 1 2;
+    border: round $primary;
+    background: $surface;
+    scrollbar-size: 1 1;
+}
+
+.quota-dialog.narrow .quota-dialog-body {
+    width: 96%;
+    max-height: 96%;
+    padding: 0 1;
+}
+
+.quota-dialog.tone-warning .quota-dialog-body {
+    border: round $warning;
+}
+
+.quota-dialog.tone-error .quota-dialog-body {
+    border: round $error;
+}
+
+.quota-dialog .quota-dialog-title {
+    height: auto;
+    padding: 0;
+    margin-bottom: 1;
+    border-bottom: solid $border;
+    color: $primary;
+    text-style: bold;
+}
+
+.quota-dialog.tone-warning .quota-dialog-title {
+    color: $warning;
+}
+
+.quota-dialog.tone-error .quota-dialog-title {
+    color: $error;
+}
+
+.quota-dialog.narrow .quota-dialog-title {
+    padding: 0;
+    margin-bottom: 0;
+    border-bottom: none;
+}
+
+.quota-dialog .quota-dialog-detail {
+    height: auto;
+    padding-bottom: 1;
+    color: $text;
+}
+
+.quota-dialog .quota-dialog-actions {
+    height: 1;
+    margin-top: 1;
+}
+
+.quota-dialog.narrow .quota-dialog-actions {
+    margin-top: 0;
+}
+
+.quota-dialog.narrow .quota-dialog-actions Button {
+    padding: 0;
+}
+
+.quota-dialog Input {
+    margin-bottom: 1;
+    background: $panel;
+    border: none;
+}
+
+.quota-dialog.narrow Input {
+    margin-bottom: 0;
+}
+
+.quota-dialog #quota-group-list {
+    height: auto;
+    min-height: 3;
+    max-height: 10;
+    border: round $border;
+    background: $background;
+}
+
+.quota-dialog.narrow #quota-group-list {
+    max-height: 6;
+}
+
+.quota-dialog #quota-group-list:focus {
+    border: round $primary;
+}
+
+.quota-dialog #quota-group-columns {
+    height: 7;
+}
+
+.quota-dialog.narrow #quota-group-columns {
+    height: 5;
+}
+
+.quota-dialog .quota-group-column {
+    width: 1fr;
+    height: 1fr;
+    min-width: 0;
+    padding-right: 1;
+}
+
+.quota-dialog .quota-group-column SelectionList {
+    height: 1fr;
+    border: round $border;
+    background: $background;
+}
+
+.quota-dialog .quota-group-column SelectionList:focus {
+    border: round $primary;
+}
+
+.quota-dialog #quota-position {
+    width: 10;
+    height: 1;
+    border: none;
+    margin-right: 1;
+    margin-bottom: 0;
+    background: $panel;
+}
+
+.quota-dialog #quota-auto-join {
+    height: 1;
+    padding: 0;
+    border: none;
+    background: transparent;
+}
+
+.quota-dialog #quota-edit-status,
+.quota-dialog #quota-create-error {
+    height: auto;
+    color: $warning;
+}
+
+.quota-dialog #quota-sort {
+    layout: grid;
+    grid-size: 3 2;
+    grid-rows: 1 1;
+    grid-gutter: 0 1;
+    height: 2;
+}
+
+.quota-dialog #quota-sort Button {
+    width: 1fr;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+}
+
+QuotaPage #quota-single-action {
+    height: 1;
+}
+
+QuotaPage #quota-single-action Button {
+    width: 100%;
+    margin: 0;
+}

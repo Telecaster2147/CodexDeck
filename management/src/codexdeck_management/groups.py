@@ -1,0 +1,383 @@
+"""Edit and select rotation groups without overwriting a concurrently edited group."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from rich.text import Text
+from textual.app import ComposeResult
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.widgets import Button, Checkbox, Input, OptionList, SelectionList, Static
+from textual.widgets.option_list import Option
+
+from codex_auto.group_sort import SORT_MODES, sort_members
+from codex_auto.homes import HOME_NAME, list_homes
+from codex_auto.rotation import RotationState
+
+from .homes import HomeRef, home_ref, verify_home
+from .panel_common import MarkedCheckbox, QuotaDialog
+
+
+@dataclass(frozen=True)
+class GroupValue:
+    members: tuple[str, ...]
+    auto_join: bool
+
+
+@dataclass(frozen=True)
+class GroupEdit:
+    name: str
+    expected: GroupValue | None
+    value: GroupValue | None
+    targets: tuple[HomeRef, ...] = ()
+
+
+@dataclass(frozen=True)
+class GroupChoice:
+    expected: str | None
+    name: str | None
+    group: GroupValue | None
+
+
+class GroupConflict(ValueError):
+    def __init__(self, current: GroupValue | None) -> None:
+        super().__init__("此组已在其他窗口更改")
+        self.current = current
+
+
+def group_value(state: RotationState, name: str) -> GroupValue | None:
+    members = state.groups.get(name)
+    return GroupValue(tuple(members), name in state.auto_join) if members else None
+
+
+def describe_group(value: GroupValue | None, lang: str = "zh") -> str:
+    en = lang == "en"
+    if value is None:
+        return "Group does not exist" if en else "该组不存在"
+    if en:
+        automatic = "On" if value.auto_join else "Off"
+        return f"{' → '.join(value.members)} · Auto-join {automatic}"
+    automatic = "开" if value.auto_join else "关"
+    return f"{' → '.join(value.members)} · 自动加入 {automatic}"
+
+
+def apply_group(directory: Path, edit: GroupEdit) -> str | GroupConflict:
+    if not HOME_NAME.fullmatch(edit.name):
+        raise ValueError("组名须为 1–48 位英文字母、数字、下划线或短横线")
+    state = RotationState(directory)
+    try:
+        with state.edit():
+            current = group_value(state, edit.name)
+            if current != edit.expected:
+                raise GroupConflict(current)
+            if edit.value is None:
+                if current is None:
+                    raise ValueError("该组已不存在")
+                del state.groups[edit.name]
+                state.auto_join.discard(edit.name)
+            else:
+                if (
+                    not edit.value.members
+                    or len(set(edit.value.members)) != len(edit.value.members)
+                    or tuple(ref.name for ref in edit.targets) != edit.value.members
+                ):
+                    raise ValueError("请选择有效且互不重复的 Home")
+                for target in edit.targets:
+                    verify_home(target)
+                state.groups[edit.name] = list(edit.value.members)
+                if edit.value.auto_join:
+                    state.auto_join.add(edit.name)
+                else:
+                    state.auto_join.discard(edit.name)
+    except GroupConflict as conflict:
+        return conflict
+    value = None if edit.value is None else group_value(RotationState(directory), edit.name)
+    if value != edit.value:
+        raise ValueError("刚保存的轮换组已变更，请重新读取")
+    return f"{'已删除组' if edit.value is None else '已保存组'} · {edit.name}"
+
+
+def choose_group(directory: Path, choice: GroupChoice) -> str:
+    state = RotationState(directory)
+    with state.edit():
+        if (
+            state.selected != choice.expected
+            or (choice.name is not None and group_value(state, choice.name) != choice.group)
+        ):
+            raise ValueError("轮换组已在其他窗口更改，请重新查看后选择")
+        state.selected = choice.name
+    return f"已选择组 · {choice.name}" if choice.name else "已取消选组"
+
+
+class GroupPicker(QuotaDialog):
+    def __init__(self, state: RotationState, override: str | None) -> None:
+        super().__init__(autofocus="#quota-group-list")
+        self.state = state
+        self.names = (None, *sorted(state.groups))
+        self.override = override
+
+    def compose(self) -> ComposeResult:
+        en = self._lang() == "en"
+        options = [Option("No group · All Homes" if en else "未选组 · 统计全部 Home", id="all")]
+        options.extend(
+            Option(
+                Text(
+                    (
+                        f"{name} · {len(self.state.groups[name])} Homes"
+                        + (" · auto-join" if name in self.state.auto_join else "")
+                    )
+                    if en
+                    else (
+                        f"{name} · {len(self.state.groups[name])} 个 Home"
+                        + (" · 自动加入" if name in self.state.auto_join else "")
+                    )
+                ),
+                id=f"group-{name}",
+            )
+            for name in self.names
+            if name is not None
+        )
+        with VerticalScroll(classes="quota-dialog-body"):
+            yield Static("Rotation Groups" if en else "轮换组", classes="quota-dialog-title")
+            if self.override is not None:
+                if en:
+                    override_label = self.override or "All Homes"
+                    yield Static(Text(f"Env override · {override_label}"))
+                else:
+                    yield Static(Text(f"环境覆盖 · {self.override or '统计全部 Home'}"))
+            if self.state.selected is not None and self.state.selected not in self.state.groups:
+                msg = (
+                    f"Saved group missing · {self.state.selected}"
+                    if en
+                    else f"已保存的组不存在 · {self.state.selected}"
+                )
+                yield Static(Text(msg))
+            yield OptionList(*options, id="quota-group-list")
+            with Horizontal(classes="quota-dialog-actions"):
+                yield Button("Select" if en else "选择", id="quota-group-choose", variant="primary")
+                yield Button("Edit" if en else "编辑", id="quota-group-edit")
+                yield Button("New" if en else "新建", id="quota-group-new")
+                yield Button("Back" if en else "返回", id="quota-cancel")
+
+    def on_mount(self) -> None:
+        super().on_mount()
+        self.query_one(OptionList).highlighted = (
+            self.names.index(self.state.selected) if self.state.selected in self.names else 0
+        )
+
+    def _choose(self, index: int) -> None:
+        name = self.names[index]
+        value = group_value(self.state, name) if name is not None else None
+        self.dismiss(GroupChoice(self.state.selected, name, value))
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self._choose(event.option_index)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        button = event.button.id
+        index = self.query_one(OptionList).highlighted
+        if button == "quota-group-choose" and index is not None:
+            self._choose(index)
+        elif button == "quota-group-edit" and index:
+            self.dismiss((self.names[index], self.state))
+        elif button == "quota-group-new":
+            self.dismiss((None, self.state))
+        elif button == "quota-cancel":
+            self.dismiss(None)
+
+
+class GroupEditor(QuotaDialog):
+    def __init__(self, name: str | None, state: RotationState) -> None:
+        super().__init__(autofocus="#quota-group-members" if name else "#quota-group-name")
+        self.group_name = name
+        self.state = state
+        existing = group_value(state, name) if name else None
+        self.members = list(existing.members) if existing else []
+        self.automatic = existing.auto_join if existing else False
+        self.history: list[tuple[list[str], bool]] = []
+        self.refs = {}
+        for home in list_homes():
+            try:
+                self.refs[home] = home_ref(home)
+            except (OSError, ValueError):
+                continue
+
+    def compose(self) -> ComposeResult:
+        en = self._lang() == "en"
+        title = (
+            (f"Edit Group · {self.group_name}" if self.group_name else "New Rotation Group")
+            if en
+            else (f"编辑轮换组 · {self.group_name}" if self.group_name else "新建轮换组")
+        )
+        with VerticalScroll(classes="quota-dialog-body quota-group-editor"):
+            yield Static(Text(title), classes="quota-dialog-title")
+            if not self.group_name:
+                yield Input(
+                    placeholder="Group name" if en else "组名",
+                    max_length=48,
+                    compact=True,
+                    id="quota-group-name",
+                )
+            with Horizontal(id="quota-group-columns"):
+                with Vertical(classes="quota-group-column"):
+                    yield Static("In group · order" if en else "组内 · 轮换顺序")
+                    yield SelectionList[str](id="quota-group-members")
+                with Vertical(classes="quota-group-column"):
+                    yield Static("Available" if en else "未加入")
+                    yield SelectionList[str](id="quota-group-unjoined")
+            with Horizontal(classes="quota-dialog-actions"):
+                yield Button("Add" if en else "加入", id="quota-add")
+                yield Button("Remove" if en else "移除", id="quota-remove")
+                yield Button("Up" if en else "上移", id="quota-up")
+                yield Button("Down" if en else "下移", id="quota-down")
+                yield Button("Undo" if en else "撤销", id="quota-undo")
+            with Horizontal(classes="quota-dialog-actions"):
+                yield Input(
+                    placeholder="Index" if en else "目标序号",
+                    compact=True,
+                    id="quota-position",
+                )
+                yield Button("Move" if en else "移至", id="quota-move")
+                yield Button("Swap" if en else "交换", id="quota-swap")
+            with Horizontal(id="quota-sort", classes="quota-dialog-actions"):
+                for mode, (_, _, zh, english) in SORT_MODES.items():
+                    direction = "asc" if mode.endswith("+") else "desc"
+                    yield Button(english if en else zh, id=f"quota-sort-{mode[0]}-{direction}")
+            yield MarkedCheckbox(
+                "Auto-join new Homes" if en else "自动加入新 Home",
+                value=self.automatic,
+                id="quota-auto-join",
+            )
+            yield Static("", id="quota-edit-status")
+            with Horizontal(classes="quota-dialog-actions"):
+                yield Button("Save" if en else "保存", id="quota-group-save", variant="primary")
+                if self.group_name:
+                    yield Button("Delete" if en else "删除组", id="quota-group-delete", variant="error")
+                yield Button("Back" if en else "返回", id="quota-cancel")
+
+    def on_mount(self) -> None:
+        super().on_mount()
+        self._display_members()
+
+    def _display_members(self, highlight: int | None = None) -> None:
+        en = self._lang() == "en"
+        missing = " · missing dir" if en else " · 目录缺失"
+        joined = self.query_one("#quota-group-members", SelectionList)
+        others = self.query_one("#quota-group-unjoined", SelectionList)
+        joined.clear_options().add_options(
+            (Text(f"{i}. {name}" + (missing if name not in self.refs else "")), name)
+            for i, name in enumerate(self.members, 1)
+        )
+        others.clear_options().add_options(
+            (Text(name), name) for name in self.refs if name not in self.members
+        )
+        if highlight is not None and self.members:
+            joined.highlighted = min(highlight, len(self.members) - 1)
+
+    def _update(self, members: list[str], highlight: int | None = None) -> None:
+        if self.members == members:
+            return
+        self.history.append((self.members, self.automatic))
+        self.members = members
+        self._display_members(highlight)
+        self.query_one("#quota-edit-status", Static).update("")
+
+    def _reorder(self, index: int | None, action: str) -> None:
+        en = self._lang() == "en"
+        if index is None:
+            raise ValueError("Select a group member to move" if en else "选择要移动的组内成员")
+        if action in {"quota-up", "quota-down"}:
+            target = index - 1 if action == "quota-up" else index + 1
+            if not 0 <= target < len(self.members):
+                return
+        else:
+            raw = self.query_one("#quota-position", Input).value.strip()
+            if not raw.isascii() or not raw.isdecimal() or len(raw) > 9:
+                raise ValueError("Enter a valid target index" if en else "请输入有效的目标序号")
+            target = int(raw) - 1
+            if not 0 <= target < len(self.members):
+                raise ValueError("Target index out of range" if en else "目标序号超出组内范围")
+        result = self.members.copy()
+        if action == "quota-swap":
+            result[index], result[target] = result[target], result[index]
+        else:
+            result.insert(target, result.pop(index))
+        self._update(result, target)
+
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        if event.value != self.automatic:
+            self.history.append((self.members, self.automatic))
+            self.automatic = event.value
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        action = event.button.id
+        joined = self.query_one("#quota-group-members", SelectionList)
+        others = self.query_one("#quota-group-unjoined", SelectionList)
+        try:
+            if action and action.startswith("quota-sort-"):
+                field, direction = action.removeprefix("quota-sort-").split("-")
+                mode = field + ("+" if direction == "asc" else "-")
+                ordered, missing = sort_members(self.state.path.parent, self.members, mode)
+                current = self.members[joined.highlighted] if joined.highlighted is not None else None
+                self._update(ordered, ordered.index(current) if current else None)
+                en = self._lang() == "en"
+                label = SORT_MODES[mode][3 if en else 2]
+                note = " · Save to apply" if en else " · 保存后生效"
+                if missing:
+                    note += f" · {missing} unknown last" if en else f" · {missing} 项未知置后"
+                self.query_one("#quota-edit-status", Static).update(Text(label + note))
+            elif action == "quota-add":
+                selected = set(others.selected)
+                self._update([*self.members, *(name for name in self.refs if name in selected)])
+            elif action == "quota-remove":
+                self._update(
+                    [name for name in self.members if name not in joined.selected],
+                    joined.highlighted,
+                )
+            elif action in {"quota-up", "quota-down", "quota-swap", "quota-move"}:
+                index = self.members.index(joined.selected[0]) if joined.selected else joined.highlighted
+                self._reorder(index, action)
+            elif action == "quota-undo" and self.history:
+                self.members, self.automatic = self.history.pop()
+                checkbox = self.query_one(Checkbox)
+                with checkbox.prevent(Checkbox.Changed):
+                    checkbox.value = self.automatic
+                self._display_members(joined.highlighted)
+                self.query_one("#quota-edit-status", Static).update("")
+            elif action == "quota-group-delete" and self.group_name:
+                self.dismiss(GroupEdit(self.group_name, group_value(self.state, self.group_name), None))
+            elif action == "quota-group-save":
+                self._save()
+            elif action == "quota-cancel":
+                self.dismiss(None)
+        except (OSError, ValueError) as error:
+            self.query_one("#quota-edit-status", Static).update(Text(str(error)))
+
+    def _save(self) -> None:
+        en = self._lang() == "en"
+        name = self.group_name or self.query_one("#quota-group-name", Input).value.strip()
+        if not HOME_NAME.fullmatch(name):
+            raise ValueError(
+                "Group name must be 1-48 chars (letters, digits, _ or -)"
+                if en
+                else "输入 1–48 位英文字母、数字、下划线或短横线作为组名"
+            )
+        if self.group_name is None and name in self.state.groups:
+            raise ValueError(
+                "Group already exists; select it to edit"
+                if en
+                else "该组名已存在，请选择后编辑"
+            )
+        if not self.members or any(member not in self.refs for member in self.members):
+            raise ValueError(
+                "Add at least one Home and remove missing members"
+                if en
+                else "至少加入一个 Home，并移除目录已缺失的成员"
+            )
+        self.dismiss(GroupEdit(
+            name,
+            group_value(self.state, name),
+            GroupValue(tuple(self.members), self.automatic),
+            tuple(self.refs[member] for member in self.members),
+        ))
