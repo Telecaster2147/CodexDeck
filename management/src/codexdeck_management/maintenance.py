@@ -1,0 +1,1076 @@
+"""F4 maintenance page and structured review screens for library operations."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from uuid import UUID
+
+from codexdeck.presentation.tui.theme import state_colors
+from rich.text import Text
+from textual import events, on
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
+from textual.screen import ModalScreen
+from textual.widgets import Button, Checkbox, Input, Select, Static
+
+from . import maintenance_backend as backend
+from .i18n import (
+    MAINT,
+    OP_LABELS,
+    normalize_lang,
+    op_description,
+    op_label,
+    prune_hint,
+    state_label,
+    translate_integrations,
+)
+from .maintenance_guidance import next_steps, result_heading
+from .maintenance_history_view import HISTORY_TOOLS, RECOVERY_TOOL, history_lines, recovery_lines
+from .page_help import GuideDialog, show_page_help
+from .panel_common import MarkedCheckbox
+from .sessions import fmt_size
+from .tasks import busy, submit
+
+LABELS = OP_LABELS["zh"]
+SINGLE_TOOLS = (*backend.COMBINATION, "prune", "dedup-installs", *HISTORY_TOOLS, RECOVERY_TOOL)
+
+
+def _theme_colors(widget) -> Mapping[str, str]:
+    try:
+        theme = widget.app.current_theme
+        return state_colors(theme.dark, theme.name)
+    except Exception:
+        return state_colors(True)
+
+
+def _app_lang(widget, explicit: str | None = None) -> str:
+    if explicit is not None:
+        return normalize_lang(explicit)
+    try:
+        return normalize_lang(getattr(widget.app, "language", "zh"))
+    except LookupError:
+        return "zh"
+
+
+def _refresh_select_options(selector: Select, options: list[tuple[str, str]], target: str) -> None:
+    with selector.prevent(Select.Changed):
+        selector.set_options(options)
+        selector.value = target
+        label = next((prompt for prompt, value in options if value == target), "")
+        try:
+            selector.query_one("SelectCurrent").update(label)
+        except NoMatches:
+            pass
+
+
+def _result_homes(rows: list, checked_ok: str) -> list[str]:
+    lines = []
+    for row in rows:
+        if isinstance(row, str):
+            lines.append(f"  {row}")
+        elif isinstance(row, dict) and row.get("codex_home"):
+            counts = ", ".join(
+                f"{key} {value}"
+                for key, value in row.items()
+                if isinstance(value, int) and value and not isinstance(value, bool)
+            )
+            lines.append(f"  {row['codex_home']} · {counts or checked_ok}")
+    return lines
+
+
+def status_text(rows: list[dict], lang: str = "zh") -> str:
+    norm = normalize_lang(lang)
+    strings = MAINT[norm]
+    lines: list[str] = []
+    for row in rows:
+        lines.append(f"{op_label(row['op'], norm)} · {state_label(row['state'], norm)}")
+        if row.get("error"):
+            lines.append(row["error"])
+        result = row.get("result")
+        if isinstance(result, dict):
+            for key, label in (
+                ("deleted", strings["result_deleted"]),
+                ("saved", strings["result_saved"]),
+            ):
+                if key in result:
+                    value = result[key]
+                    if key == "saved":
+                        sign = "-" if value < 0 else ""
+                        value = f"{sign}{fmt_size(abs(value))}"
+                    lines.append(f"  {label}: {value}")
+            lines.extend(
+                f"  {strings['result_retained']} {path}" for path in result.get("retained", [])
+            )
+            if row["op"] == "vacuum":
+                lines.extend(
+                    f"  {item['path']} · {item['error']}"
+                    for item in result.get("targets", []) if item.get("error")
+                )
+            else:
+                for item in result.get("failed", []):
+                    tid = item.get("id", strings["session_fallback"])
+                    err = item.get("error", strings["failed_fallback"])
+                    lines.append(f"  {tid} · {err}")
+            if row["op"] in HISTORY_TOOLS:
+                lines.extend(history_lines(row["op"], result, norm))
+            elif row["op"] == RECOVERY_TOOL:
+                lines.extend(recovery_lines(result, norm))
+            else:
+                lines.extend(_result_homes(result.get("homes", []), strings["checked_ok"]))
+            remaining = result.get("remaining_candidates")
+            if remaining:
+                lines.append(f"  {strings['remaining_candidates']} {remaining['target_count']}")
+            lines.extend(
+                f"  {strings['remaining_confirmed']} {tid}"
+                for tid in result.get("remaining_confirmed_targets", [])
+            )
+        elif isinstance(result, list):
+            lines.extend(_result_homes(result, strings["checked_ok"]))
+    return "\n".join(lines)
+
+
+def describe(plan: dict, lang: str = "zh") -> str:
+    norm = normalize_lang(lang)
+    strings = MAINT[norm]
+    step = plan["step"]
+    operation = step["op"]
+    lines = [op_label(operation, norm)]
+    if operation in backend.PRUNE or operation == "prune-subagents":
+        lines.append(op_description(operation, norm))
+    if operation == "prune":
+        lines.append(prune_hint(norm, bool(step.get("home"))))
+    for path in plan["scope"]:
+        lines.append(f"  Home {path}")
+    lines.extend(f"  ✗ {issue}" for issue in plan["issues"])
+    estimate = plan.get("estimate", {})
+    if estimate:
+        if norm == "zh":
+            lines.append(
+                f"  {estimate['target_count']} 条 · {estimate['files']} 个实际文件 · "
+                f"去重后 {fmt_size(estimate['bytes'])}"
+            )
+        else:
+            lines.append(
+                f"  {estimate['target_count']} target(s) · {estimate['files']} file(s) · "
+                f"deduped {fmt_size(estimate['bytes'])}"
+            )
+    details = plan.get("details")
+    for row in backend.library_rows(details):
+        if operation in backend.PRUNE | {"delete", "prune-subagents"}:
+            if operation == "prune-subagents" and row.get("review_count"):
+                count = row["review_count"]
+                lines.append(f"  含附属 Guardian Review {count} 条" if norm == "zh"
+                             else f"  Includes {count} attached Guardian Reviews")
+            lines.extend(f"  {item['id']} · {item['category']}" for item in row.get("targets", []))
+            lines.extend(
+                f"  [protected] {tid} · {reason}"
+                for tid, reason in row.get("skipped_shared", {}).items()
+            )
+            if row.get("protected"):
+                summary = ", ".join(f"{key} {value}" for key, value in row["protected"].items())
+                lines.append(f"  [protected] {summary}")
+        elif operation == "clean":
+            for item in [*row["targets"], *row["blockers"]]:
+                home_name = item["home"] or strings["home_unknown"]
+                lines.append(
+                    f"  {home_name} · PID {item['pid']} · {item['client']} · {item['reason']}"
+                )
+        elif operation == "sync":
+            source = row.get("source")
+            if source:
+                lines.append(f"  {strings['sync_source']} {source}")
+                lines.extend(
+                    f"  {strings['sync_target']} {path}"
+                    for path in row["homes"] if path != source
+                )
+            for item in row["links"]:
+                if norm == "zh":
+                    verb = "保留原目录并建立链接" if item["preserve_directory"] else "建立链接"
+                    lines.append(
+                        f"  {verb} {item['entry']} → {item['root']} · 合入 {len(item['files'])} 个文件"
+                    )
+                else:
+                    verb = "Keep dir & link" if item["preserve_directory"] else "Link"
+                    lines.append(
+                        f"  {verb} {item['entry']} -> {item['root']} · merge {len(item['files'])} file(s)"
+                    )
+            for name, count in row["missing_indexes"].items():
+                if norm == "zh":
+                    lines.append(f"  {name} · 现有索引缺失 {count}")
+                else:
+                    lines.append(f"  {name} · missing indexes {count}")
+            if norm == "zh":
+                mode = "全量补齐" if row["with_subagent_history"] else "按需补齐"
+                lines.append(f"  更新本地索引、别名与 Goal · {mode}子代理分页历史")
+            else:
+                mode = "full backfill" if row["with_subagent_history"] else "on-demand"
+                lines.append(f"  Update local indexes, aliases & Goals · {mode} subagent history")
+        elif operation == "align":
+            if norm == "zh":
+                lines.append(
+                    f"  {row['codex_home']} · 缺项 {row.get('missing_indexes', 0)} · "
+                    f"别名 {row.get('thread_names_pending', 0)} · "
+                    f"路径/归档 {row.get('rollout_locations', 0)} · Goal {row.get('goals', 0)} · "
+                    f"可见性 {row.get('total_pending_fixes', 0)}"
+                )
+                if row.get("rollout_fixes"):
+                    lines.append(
+                        f"  将修改 {len(row['rollout_fixes'])} 个 JSONL 的首行，可能影响共享正文。"
+                    )
+            else:
+                lines.append(
+                    f"  {row['codex_home']} · missing {row.get('missing_indexes', 0)} · "
+                    f"names {row.get('thread_names_pending', 0)} · "
+                    f"paths {row.get('rollout_locations', 0)} · Goals {row.get('goals', 0)} · "
+                    f"visibility {row.get('total_pending_fixes', 0)}"
+                )
+                if row.get("rollout_fixes"):
+                    lines.append(
+                        f"  Will update line 1 of {len(row['rollout_fixes'])} JSONL file(s) "
+                        "(may affect shared threads)."
+                    )
+        elif operation == "repair-spawn-index":
+            if norm == "zh":
+                lines.append(
+                    f"  {row['codex_home']} · 索引 {row['rows']} · 父子关系 {row['edges']} · "
+                    f"分页历史 {row['history']} · 冲突保留 {row['conflicts']}"
+                )
+            else:
+                lines.append(
+                    f"  {row['codex_home']} · rows {row['rows']} · edges {row['edges']} · "
+                    f"history {row['history']} · conflicts {row['conflicts']}"
+                )
+        elif operation == "vacuum":
+            for item in row["targets"]:
+                current = fmt_size(item["bytes"])
+                if "wal_bytes" in item:
+                    current += f" (WAL {fmt_size(item['wal_bytes'])})"
+                if norm == "zh":
+                    lines.append(
+                        f"  {item['path']} · 当前 {current} · "
+                        f"估计回收 {fmt_size(item['estimated_reclaim'])}"
+                    )
+                else:
+                    lines.append(
+                        f"  {item['path']} · size {current} · "
+                        f"est. reclaim {fmt_size(item['estimated_reclaim'])}"
+                    )
+        elif operation in HISTORY_TOOLS:
+            lines.extend(history_lines(operation, row, norm))
+        elif operation == RECOVERY_TOOL:
+            lines.extend(recovery_lines(row, norm))
+        elif operation == "dedup-installs":
+            if norm == "zh":
+                lines.append(
+                    f"  {len(row['targets'])} 个允许的安装文件 · "
+                    f"预计回收 {fmt_size(row['estimated_reclaim'])}"
+                )
+            else:
+                lines.append(
+                    f"  {len(row['targets'])} eligible install file(s) · "
+                    f"est. reclaim {fmt_size(row['estimated_reclaim'])}"
+                )
+            files_label, estimate_label = (
+                ("个文件", "预计回收") if norm == "zh" else ("file(s)", "est. reclaim")
+            )
+            lines.extend(
+                f"  {item['version']} · {item['files']} {files_label} · "
+                f"{estimate_label} {fmt_size(item['estimated_reclaim'])}"
+                for item in row.get("versions", [])
+            )
+            lines.extend(f"  {item['path']} ← {item['source']}" for item in row["targets"])
+    if plan.get("cli_preview") and plan.get("cli"):
+        lines.append(f"  {strings['cli_preview_prefix']}: $ {plan['cli_preview']}")
+        lines.append(f"  {strings['cli_exec_prefix']}: $ {plan['cli']}")
+    elif plan.get("cli"):
+        lines.append(f"  {strings['cli_prefix']}: $ {plan['cli']}")
+    return "\n".join(lines)
+
+
+def _plan_metrics(plans: list[dict]) -> dict[str, int]:
+    homes: set[str] = set()
+    targets = 0
+    files = 0
+    reclaim_bytes = 0
+    for plan in plans:
+        homes.update(plan.get("scope", []))
+        estimate = plan.get("estimate") or {}
+        op = plan["step"]["op"]
+        if estimate:
+            targets += int(estimate.get("target_count", 0))
+            files += int(estimate.get("files", 0))
+            reclaim_bytes += int(estimate.get("bytes", 0))
+            continue
+        for row in backend.library_rows(plan.get("details")):
+            if op == "clean":
+                targets += len(row.get("targets", []))
+            elif op == "vacuum":
+                v_targets = row.get("targets", [])
+                targets += len(v_targets)
+                files += len(v_targets)
+                reclaim_bytes += sum(int(item.get("estimated_reclaim", 0)) for item in v_targets)
+            elif op == "dedup-installs":
+                d_targets = row.get("targets", [])
+                targets += len(d_targets)
+                files += len(d_targets)
+                reclaim_bytes += int(row.get("estimated_reclaim", 0))
+            elif op == "sync":
+                targets += len(row.get("links", [])) + sum(
+                    int(count) for count in row.get("missing_indexes", {}).values()
+                )
+                files += sum(len(item.get("files", [])) for item in row.get("links", []))
+            elif op == "align":
+                targets += sum(
+                    int(row.get(key, 0) or 0)
+                    for key in (
+                        "missing_indexes",
+                        "thread_names_pending",
+                        "rollout_locations",
+                        "goals",
+                        "subagent_history_pending",
+                        "total_pending_fixes",
+                    )
+                )
+                files += len(row.get("rollout_fixes", []))
+            elif op == "repair-spawn-index":
+                targets += sum(int(row.get(key, 0) or 0) for key in ("rows", "edges", "history"))
+    return {
+        "steps": len(plans),
+        "homes": len(homes),
+        "targets": targets,
+        "files": files,
+        "bytes": reclaim_bytes,
+    }
+
+
+def _collect_protected(plans: list[dict], readonly: bool, lang: str) -> list[str]:
+    norm = normalize_lang(lang)
+    strings = MAINT[norm]
+    notices: list[str] = []
+    for plan in plans:
+        op = plan["step"]["op"]
+        for row in backend.library_rows(plan.get("details")):
+            if op in backend.PRUNE | {"delete", "prune-subagents"}:
+                for tid, reason in row.get("skipped_shared", {}).items():
+                    notices.append(f"• {tid} · {reason}")
+                if row.get("protected"):
+                    summary = ", ".join(
+                        f"{key}: {value}" for key, value in row["protected"].items()
+                    )
+                    prefix = "受保护类别" if norm == "zh" else "Protected categories"
+                    notices.append(f"• {prefix}: {summary}")
+            elif op == "align" and row.get("rollout_fixes"):
+                count = len(row["rollout_fixes"])
+                notices.append(
+                    f"• 将修改 {count} 个 JSONL 首行（可能影响共享会话正文）。"
+                    if norm == "zh"
+                    else f"• Will update line 1 of {count} JSONL file(s) (may affect shared threads)."
+                )
+    if any(
+        item["step"]["op"] == "prune-empty" and not item.get("estimate", {}).get("target_count")
+        for item in plans
+    ):
+        notices.append(f"• {strings['empty_readonly_note']}")
+    if not readonly and any(item["step"]["op"] == "clean" for item in plans):
+        notices.append(f"• {strings['clean_warning']}")
+    return list(dict.fromkeys(notices))
+
+
+def _format_step_detail(
+    plan: dict,
+    lang: str,
+    *,
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    norm = normalize_lang(lang)
+    palette = colors or state_colors(True)
+    text = Text()
+    lines = describe(plan, lang=norm).splitlines()
+    # Skip line 0 (title) and trailing CLI lines (rendered separately in .plan-cli).
+    cli_prefixes = tuple(
+        f"  {MAINT[norm][key]}: $"
+        for key in ("cli_prefix", "cli_preview_prefix", "cli_exec_prefix")
+    )
+    body_lines = [
+        line for line in lines[1:]
+        if not line.startswith(cli_prefixes)
+    ]
+    if not body_lines:
+        body_lines = [f"  {MAINT[norm]['checked_ok']}"]
+    for idx, line in enumerate(body_lines):
+        if idx:
+            text.append("\n")
+        stripped = line.lstrip()
+        if stripped.startswith("✗"):
+            text.append(line, style=f"bold {palette['error']}")
+        elif stripped.startswith("[protected]"):
+            text.append(line, style=palette["warning"])
+        elif stripped.startswith("Home "):
+            text.append(line, style=palette["info"])
+        else:
+            text.append(line)
+    return text
+
+
+def _format_plan_cli(plan: dict, lang: str) -> str:
+    strings = MAINT[normalize_lang(lang)]
+    if plan.get("cli_preview") and plan.get("cli"):
+        return (
+            f"{strings['cli_preview_prefix']}: $ {plan['cli_preview']}\n"
+            f"{strings['cli_exec_prefix']}: $ {plan['cli']}"
+        )
+    if plan.get("cli"):
+        return f"{strings['cli_prefix']}: $ {plan['cli']}"
+    return ""
+
+
+def _info_only_plan(plan: dict) -> bool:
+    return plan["step"]["op"] == "history-stats"
+
+
+def _zero_target_plan(plan: dict) -> bool:
+    operation = plan["step"]["op"]
+    if operation == "history-stats":
+        return False
+    if operation in {"prune-history", RECOVERY_TOOL}:
+        return not (plan.get("details") or {}).get("targets")
+    if operation in backend.PRUNE | {"delete", "prune-subagents"}:
+        return plan.get("estimate", {}).get("target_count") == 0
+    details = plan.get("details")
+    if operation in {"clean", "dedup-installs", "vacuum"}:
+        return isinstance(details, dict) and not details.get("targets")
+    rows = backend.library_rows(details)
+    if not rows:
+        return False
+    if operation == "align":
+        return all(
+            sum(
+                int(row.get(key, 0) or 0)
+                for key in (
+                    "missing_indexes",
+                    "thread_names_pending",
+                    "rollout_locations",
+                    "goals",
+                    "subagent_history_pending",
+                    "total_pending_fixes",
+                )
+            )
+            == 0
+            for row in rows
+        )
+    if operation == "repair-spawn-index":
+        return all(
+            sum(int(row.get(key, 0) or 0) for key in ("rows", "edges", "history")) == 0
+            for row in rows
+        )
+    return False
+
+
+def _readonly_plan(plan: dict) -> bool:
+    return _info_only_plan(plan) or _zero_target_plan(plan)
+
+
+class PlanScreen(ModalScreen[str]):
+    CSS_PATH = "maintenance.tcss"
+    BINDINGS = [
+        Binding("escape", "cancel", "返回", show=False),
+        Binding("r", "retry", "重新预览", show=False),
+    ]
+
+    def __init__(self, plans: list[dict], phrase: str, *, lang: str | None = None):
+        super().__init__()
+        self.plans = plans
+        self._explicit_lang = lang
+        self.blocked = any(item["issues"] for item in plans)
+        self.readonly = all(_readonly_plan(item) for item in plans)
+        self.no_targets = (
+            not self.blocked
+            and not all(_info_only_plan(item) for item in plans)
+            and all(_zero_target_plan(item) for item in plans)
+        )
+        self.phrase = "" if self.readonly else phrase
+
+    def _lang(self) -> str:
+        return _app_lang(self, self._explicit_lang)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "retry" and isinstance(self.focused, Input):
+            return False
+        return True
+
+    def action_cancel(self) -> None:
+        self.dismiss("cancel")
+
+    def action_retry(self) -> None:
+        self.dismiss("retry")
+
+    def compose(self) -> ComposeResult:
+        lang = self._lang()
+        strings = MAINT[lang]
+        metrics = _plan_metrics(self.plans)
+
+        if self.blocked:
+            badge_label, badge_class = strings["badge_blocked"], "badge-blocked"
+        elif self.no_targets:
+            badge_label, badge_class = strings["badge_noop"], "badge-readonly"
+        elif self.readonly:
+            badge_label, badge_class = strings["badge_readonly"], "badge-readonly"
+        elif self.phrase:
+            badge_label, badge_class = strings["badge_confirm"], "badge-confirm"
+        else:
+            badge_label, badge_class = strings["badge_ready"], "badge-ready"
+
+        summary_parts = [
+            strings["summary_steps"].format(count=metrics["steps"]),
+            strings["summary_homes"].format(count=metrics["homes"]),
+        ]
+        if all(plan["step"]["op"] not in (*HISTORY_TOOLS, RECOVERY_TOOL) for plan in self.plans):
+            summary_parts.extend([
+                strings["summary_targets"].format(count=metrics["targets"]),
+                strings["summary_files"].format(count=metrics["files"]),
+                strings["summary_reclaim"].format(size=fmt_size(metrics["bytes"])),
+            ])
+        summary_text = Text(" · ".join(summary_parts))
+
+        blockers = [
+            issue
+            for item in self.plans
+            for issue in item.get("issues", [])
+        ]
+        protected = _collect_protected(self.plans, self.readonly, lang)
+
+        colors = _theme_colors(self)
+        with Vertical(id="plan-dialog"):
+            with Horizontal(id="plan-header"):
+                yield Static(strings["plan_title"], classes="plan-title")
+                yield Static(badge_label, id="plan-badge", classes=badge_class)
+            with VerticalScroll(id="plan-body"):
+                yield Static(summary_text, id="plan-summary")
+                tips = next_steps(self.plans, lang)
+                if self.no_targets:
+                    if all(p["step"]["op"] in backend.PRUNE | {"delete", "prune-subagents"}
+                           for p in self.plans):
+                        tips.insert(0, "No eligible sessions to delete." if lang == "en" else "本次没有可删除的会话。")
+                    elif not tips:
+                        tips.insert(0, strings["noop_note"])
+                if tips:
+                    yield Static(Text("\n".join(tips)), id="plan-next", classes="plan-protected-item")
+                if blockers:
+                    with Vertical(id="plan-blockers"):
+                        yield Static(strings["blockers_title"], id="plan-blockers-title")
+                        for issue in dict.fromkeys(blockers):
+                            yield Static(f"✗ {issue}", classes="plan-blocker-item", markup=False)
+                if protected:
+                    with Vertical(id="plan-protected"):
+                        yield Static(strings["protected_title"], id="plan-protected-title")
+                        for line in protected:
+                            yield Static(line, classes="plan-protected-item", markup=False)
+                if self.phrase:
+                    yield Static(
+                        strings["phrase_prompt"].format(phrase=self.phrase),
+                        id="plan-phrase-prompt",
+                        markup=False,
+                    )
+                for idx, plan in enumerate(self.plans, 1):
+                    op = plan["step"]["op"]
+                    step_badge = (
+                        strings["badge_blocked"]
+                        if plan.get("issues")
+                        else (
+                            strings["badge_readonly"]
+                            if _info_only_plan(plan)
+                            else (
+                                strings["badge_noop"]
+                                if _zero_target_plan(plan)
+                                else strings["badge_ready"]
+                            )
+                        )
+                    )
+                    with Vertical(classes="plan-step-card"):
+                        yield Static(
+                            f"{idx}. {op_label(op, lang)}  {step_badge}",
+                            classes="plan-step-title",
+                        )
+                        yield Static(_format_step_detail(plan, lang, colors=colors), classes="plan-step-detail")
+                        if cli_text := _format_plan_cli(plan, lang):
+                            yield Static(cli_text, classes="plan-cli", markup=False)
+            if self.phrase:
+                with Horizontal(id="plan-phrase-row"):
+                    yield Static(
+                        strings["phrase_input"], id="plan-phrase-label",
+                    )
+                    yield Input(placeholder=self.phrase, id="plan-phrase", disabled=self.blocked)
+                    yield Static(strings["phrase_locked"], id="plan-phrase-state")
+            with Horizontal(classes="plan-buttons"):
+                yield Button(f"{strings['btn_cancel']} (Esc)", id="plan-cancel")
+                yield Button(f"{strings['btn_retry']} (r)", id="plan-retry")
+                yield Button(
+                    strings["btn_apply"],
+                    id="plan-apply",
+                    variant="warning",
+                    disabled=self.blocked or self.readonly or bool(self.phrase),
+                )
+
+    def on_mount(self) -> None:
+        self._update_size_class(self.app.size.width)
+        if self.phrase and not self.blocked:
+            self.query_one("#plan-phrase", Input).focus()
+        else:
+            self.query_one("#plan-cancel", Button).focus()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._update_size_class(event.size.width)
+
+    def _update_size_class(self, width: int) -> None:
+        self.set_class(width < 76, "narrow")
+
+    @on(Input.Changed, "#plan-phrase")
+    def phrase_changed(self, event: Input.Changed) -> None:
+        matched = not self.blocked and event.value.strip() == self.phrase
+        self.query_one("#plan-apply", Button).disabled = (
+            self.blocked or self.readonly or not matched
+        )
+        strings = MAINT[self._lang()]
+        state_widget = self.query_one("#plan-phrase-state", Static)
+        state_widget.update(strings["phrase_unlocked"] if matched else strings["phrase_locked"])
+        state_widget.set_class(matched, "unlocked")
+
+    @on(Button.Pressed)
+    def choose(self, event: Button.Pressed) -> None:
+        if event.button.id in {"plan-cancel", "plan-retry", "plan-apply"}:
+            self.dismiss(event.button.id.removeprefix("plan-"))
+
+
+def present_plans(
+    widget,
+    steps: list[dict],
+    status: Callable[[str], None],
+    *,
+    phrase: str = "",
+    refreshed: Callable[[], None] | None = None,
+    combo: bool = False,
+) -> None:
+    lang = _app_lang(widget)
+    strings = MAINT[lang]
+    allow_quota = not combo and backend.quota_safe_preview(steps)
+
+    def can_show_dialog() -> bool:
+        return widget.is_mounted and widget.display and widget.screen is widget.app.screen
+
+    def previewed(plans: list[dict]) -> None:
+        if not plans:
+            status(strings["preview_cancelled"])
+            return
+        if busy(widget) and not all(_readonly_plan(plan) for plan in plans):
+            # Annotate only the displayed preview. Re-preview obtains a fresh
+            # token after the other tasks finish, without changing the plan.
+            note = ("Preview only while other tasks run. Click Re-preview when they finish."
+                    if lang == "en" else "其他任务运行中，当前仅可查看。结束后点「重新预览」再执行。")
+            plans = [{**plan, "issues": [*plan["issues"], note]} for plan in plans]
+        if any(plan["issues"] for plan in plans):
+            status(strings["preview_blocked"])
+        elif all(_info_only_plan(plan) for plan in plans):
+            status(strings["preview_readonly"])
+        elif all(_zero_target_plan(plan) for plan in plans):
+            status(strings["preview_noop"])
+        else:
+            status(strings["preview_ready"])
+        if can_show_dialog():
+            widget.app.push_screen(PlanScreen(plans, phrase, lang=lang), chosen)
+        else:
+            status(strings["preview_return"])
+
+    def chosen(answer: str | None) -> None:
+        if answer == "retry":
+            present_plans(widget, steps, status, phrase=phrase, refreshed=refreshed, combo=combo)
+        if answer != "apply":
+            return
+
+        def finished(rows: list[dict]) -> None:
+            language = _app_lang(widget)
+            report = status_text(rows, lang=language)
+            status(report)
+            title, tone = result_heading(rows, plans_holder, language)
+            if can_show_dialog():
+                widget.app.push_screen(GuideDialog(title, report, tone=tone))
+            if refreshed is not None:
+                refreshed()
+
+        if not submit(
+            widget,
+            strings["task_execute"],
+            lambda task: backend.request("execute", plans_holder, progress=task.progress),
+            finished,
+            failed=failed,
+        ):
+            status(strings["task_busy"])
+
+    # The preview result survives only for this dialog callback.
+    plans_holder: list[dict] = []
+
+    def show(plans: list[dict]) -> None:
+        plans_holder.extend(plans)
+        previewed(plans)
+
+    def failed(message):
+        status(message)
+        if not can_show_dialog() or "已取消" in message or "已中断" in message:
+            return
+        title = "Action failed" if lang == "en" else "操作未完成"
+        advice = ("Check the scope and preview again." if lang == "en"
+                  else "核对目标范围和错误原因，返回后重新预览。")
+        hints = next_steps([{"step": step, "issues": [message]} for step in steps], lang)
+        detail = "\n".join([message, *(hints or [advice])])
+        widget.app.push_screen(GuideDialog(title, detail, tone="error"))
+
+    if submit(
+        widget,
+        strings["task_preview"],
+        lambda task: backend.request("preview", steps, stop=task.stop, allow_quota=allow_quota),
+        show,
+        failed=failed,
+        cancellable=True,
+        lane="read" if allow_quota else "exclusive",
+    ):
+        status(strings["previewing"])
+    else:
+        status(strings["task_busy"])
+
+
+class MaintenancePage(Vertical):
+    CSS_PATH = "maintenance.tcss"
+    BINDINGS = [
+        Binding("r", "rescan", "Rescan", show=False),
+        Binding("p", "preview_combo", "Preview Combo", show=False),
+        Binding("o", "preview_single", "Preview Single", show=False),
+    ]
+
+    def __init__(self) -> None:
+        super().__init__(id="deck-maintenance")
+        self._known: list[Path] | None = None
+        self._lang = "zh"
+        self._last_previous: dict | None = None
+        self._last_integrations = ""
+        self._last_rows: list[dict] | None = None
+        self._status_key: str | None = None
+        self._status_raw: str | None = None
+
+    def compose(self) -> ComposeResult:
+        strings = MAINT[self._lang]
+        with VerticalScroll(id="maintenance-layout"):
+            with Horizontal(id="maintenance-columns"):
+                with Vertical(id="maintenance-left"):
+                    with Vertical(id="maintenance-scope-card", classes="maintenance-card"):
+                        yield Static(strings["scope_title"], id="maintenance-scope-title", classes="card-title")
+                        yield Static(strings["scope_hint"], id="maintenance-scope-hint", classes="card-hint")
+                        with Horizontal(classes="maintenance-controls"):
+                            yield Select(
+                                [(strings["all_homes"], "")],
+                                value="",
+                                allow_blank=False,
+                                compact=True,
+                                id="maintenance-home",
+                            )
+                            yield Button(strings["rescan"], id="maintenance-rescan")
+                            yield Button("Guide" if self._lang == "en" else "用法", id="maintenance-guide")
+                    with Vertical(id="maintenance-single-card", classes="maintenance-card"):
+                        yield Static(strings["single_title"], id="maintenance-single-title", classes="card-title")
+                        with Horizontal(classes="maintenance-controls"):
+                            yield Select(
+                                [(op_label(name, self._lang), name) for name in SINGLE_TOOLS],
+                                value="clean",
+                                allow_blank=False,
+                                compact=True,
+                                id="maintenance-single",
+                            )
+                            yield Button(strings["preview_single"], id="maintenance-preview")
+                        yield Static(
+                            op_description("clean", self._lang),
+                            id="maintenance-single-desc",
+                            classes="step-desc",
+                        )
+                        yield Input(
+                            placeholder=strings["history_thread"],
+                            id="maintenance-history-thread",
+                        )
+                    with Vertical(id="maintenance-combo-card", classes="maintenance-card"):
+                        yield Static(strings["combo_title"], id="maintenance-combo-title", classes="card-title")
+                        yield Static(strings["combo_hint"], id="maintenance-combo-hint", classes="card-hint")
+                        for name in backend.COMBINATION:
+                            with Vertical(classes="maintenance-step-row"):
+                                yield MarkedCheckbox(
+                                    op_label(name, self._lang),
+                                    compact=True,
+                                    id=f"maintenance-step-{name}",
+                                )
+                                yield Static(
+                                    op_description(name, self._lang),
+                                    id=f"maintenance-desc-{name}",
+                                    classes="step-desc",
+                                )
+                        with Vertical(classes="maintenance-step-row"):
+                            yield MarkedCheckbox(
+                                strings["history_label"],
+                                compact=True,
+                                id="maintenance-history",
+                            )
+                            yield Static(
+                                op_description("history", self._lang),
+                                id="maintenance-desc-history",
+                                classes="step-desc",
+                            )
+                        with Horizontal(classes="maintenance-card-actions"):
+                            yield Button(strings["preview_combo"], id="maintenance-combine", variant="primary")
+                with Vertical(id="maintenance-right"):
+                    with Vertical(id="maintenance-summary-card", classes="maintenance-card"):
+                        yield Static(strings["summary_title"], id="maintenance-summary-title", classes="card-title")
+                        yield Static(strings["summary_empty"], id="maintenance-status")
+                    with Vertical(id="maintenance-env-card", classes="maintenance-card"):
+                        yield Static(strings["env_title"], id="maintenance-env-title", classes="card-title")
+                        yield Static(strings["env_loading"], id="maintenance-integrations")
+
+    def on_mount(self) -> None:
+        self._lang = _app_lang(self)
+        self._update_size_class(self.app.size.width)
+        self.apply_language(self._lang)
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._update_size_class(event.size.width)
+
+    def _update_size_class(self, width: int) -> None:
+        self.set_class(width < 100, "narrow")
+
+    def refresh_page(self) -> None:
+        lang = _app_lang(self)
+        if lang != self._lang:
+            self.apply_language(lang)
+        if self._known is None:
+            self._load_homes()
+
+    def apply_language(self, lang: str) -> None:
+        self._lang = normalize_lang(lang)
+        if not self.is_mounted:
+            return
+        strings = MAINT[self._lang]
+        self.query_one("#maintenance-scope-title", Static).update(strings["scope_title"])
+        self.query_one("#maintenance-scope-hint", Static).update(strings["scope_hint"])
+        self.query_one("#maintenance-guide", Button).label = "Guide" if self._lang == "en" else "用法"
+        self.query_one("#maintenance-rescan", Button).label = strings["rescan"]
+        self.query_one("#maintenance-combo-title", Static).update(strings["combo_title"])
+        self.query_one("#maintenance-combo-hint", Static).update(strings["combo_hint"])
+        self.query_one("#maintenance-combine", Button).label = strings["preview_combo"]
+        self.query_one("#maintenance-single-title", Static).update(strings["single_title"])
+        self.query_one("#maintenance-preview", Button).label = strings["preview_single"]
+        self.query_one("#maintenance-history-thread", Input).placeholder = strings["history_thread"]
+        self.query_one("#maintenance-summary-title", Static).update(strings["summary_title"])
+        self.query_one("#maintenance-env-title", Static).update(strings["env_title"])
+
+        home_select = self.query_one("#maintenance-home", Select)
+        old_home = home_select.value
+        home_options = [(strings["all_homes"], "")]
+        if self._known:
+            home_options.extend((path.name, str(path)) for path in self._known)
+        target_home = (
+            str(old_home)
+            if self._known and old_home in {str(p) for p in self._known}
+            else ""
+        )
+        _refresh_select_options(home_select, home_options, target_home)
+
+        single_select = self.query_one("#maintenance-single", Select)
+        old_single = single_select.value
+        single_options = [(op_label(name, self._lang), name) for name in SINGLE_TOOLS]
+        target_single = str(old_single) if old_single in SINGLE_TOOLS else "clean"
+        _refresh_select_options(single_select, single_options, target_single)
+        for name in backend.COMBINATION:
+            cb = self.query_one(f"#maintenance-step-{name}", Checkbox)
+            cb.label = op_label(name, self._lang)
+            self.query_one(f"#maintenance-desc-{name}", Static).update(op_description(name, self._lang))
+        self.query_one("#maintenance-history", Checkbox).label = strings["history_label"]
+        self.query_one("#maintenance-desc-history", Static).update(op_description("history", self._lang))
+
+        self._refresh_tools()
+        self._render_integrations()
+        self._render_status()
+
+    def footer_hints(self, lang: str) -> tuple[tuple[str, str, str], ...]:
+        return MAINT[normalize_lang(lang)]["footer_hints"]
+
+    def palette_commands(self, lang: str) -> list[tuple[str, str, Callable[[], object]]]:
+        strings = MAINT[normalize_lang(lang)]
+        return [
+            (*strings["palette_rescan"], self.action_rescan),
+            (*strings["palette_combo"], self.action_preview_combo),
+            (*strings["palette_single"], self.action_preview_single),
+        ]
+
+    def _status(self, message: str) -> None:
+        self._status_key = None
+        self._status_raw = message
+        try:
+            self.query_one("#maintenance-status", Static).update(Text(message))
+        except NoMatches:
+            pass
+
+    def _render_status(self) -> None:
+        strings = MAINT[self._lang]
+        if self._status_raw is not None:
+            self.query_one("#maintenance-status", Static).update(Text(self._status_raw))
+            return
+        if self._last_rows is not None:
+            self.query_one("#maintenance-status", Static).update(
+                Text(status_text(self._last_rows, lang=self._lang))
+            )
+            return
+        if self._last_previous and self._last_previous.get("steps"):
+            text = strings["last_run_heading"] + "\n" + status_text(
+                self._last_previous["steps"], lang=self._lang
+            )
+            self.query_one("#maintenance-status", Static).update(Text(text))
+            return
+        self.query_one("#maintenance-status", Static).update(Text(strings["summary_empty"]))
+
+    def _render_integrations(self) -> None:
+        strings = MAINT[self._lang]
+        if not self._last_integrations:
+            self.query_one("#maintenance-integrations", Static).update(Text(strings["env_loading"]))
+            return
+        rendered = Text()
+        success_color = _theme_colors(self)["success"]
+        items = translate_integrations(self._last_integrations, self._lang)
+        for idx, (available, label) in enumerate(items):
+            if idx:
+                rendered.append("\n")
+            rendered.append("● " if available else "○ ", style=success_color if available else "dim")
+            rendered.append(label, style="" if available else "dim")
+        self.query_one("#maintenance-integrations", Static).update(rendered)
+
+    def _load_homes(self) -> None:
+        lang = _app_lang(self)
+        strings = MAINT[lang]
+
+        def ready(data) -> None:
+            paths, previous, integrations = data
+            self._known = paths
+            self._last_previous = previous
+            self._last_integrations = integrations
+            cur_lang = _app_lang(self)
+            cur_strings = MAINT[cur_lang]
+            selector = self.query_one("#maintenance-home", Select)
+            old = selector.value
+            home_options = [
+                (cur_strings["all_homes"], ""),
+                *((path.name, str(path)) for path in paths),
+            ]
+            target = str(old) if old in {str(path) for path in paths} else ""
+            _refresh_select_options(selector, home_options, target)
+            self._refresh_tools()
+            self._render_integrations()
+            if previous and previous.get("steps") and self._status_raw is None:
+                self._render_status()
+
+        def scan(_task):
+            backend.check_read_contention(allow_quota=True)
+            return backend.homes(), backend.last_run(), backend.integrations()
+
+        if not submit(self, strings["task_scan"], scan, ready, failed=self._status, lane="read"):
+            self._status(strings["task_busy"])
+
+    def action_rescan(self) -> None:
+        self._load_homes()
+
+    def action_preview_combo(self) -> None:
+        self._run_preview(combo=True)
+
+    def action_preview_single(self) -> None:
+        self._run_preview(combo=False)
+
+    def _selected_home(self) -> str | None:
+        home = self.query_one("#maintenance-home", Select).value
+        return home if isinstance(home, str) and home else None
+
+    def _sync_to_main(self, selected: str | None) -> bool:
+        return bool(selected and Path(selected).resolve() == (Path.home() / ".codex").resolve())
+
+    def _refresh_tools(self) -> None:
+        selected = str(self.query_one("#maintenance-single", Select).value)
+        blocked = self._sync_to_main(self._selected_home())
+        strings = MAINT[self._lang]
+        note = strings["sync_main"]
+        self.query_one("#maintenance-step-sync", Checkbox).disabled = blocked
+        self.query_one("#maintenance-desc-sync", Static).update(
+            note if blocked else op_description("sync", self._lang)
+        )
+        self.query_one("#maintenance-history-thread", Input).display = selected == "restore-history"
+        self.query_one("#maintenance-preview", Button).disabled = selected == "sync" and blocked
+        description = note if selected == "sync" and blocked else op_description(selected, self._lang)
+        if selected == "prune":
+            scope = prune_hint(self._lang, bool(self._selected_home()))
+            description = f"{scope}\n{description}"
+        self.query_one("#maintenance-single-desc", Static).update(description)
+
+    @on(Select.Changed)
+    def tools_changed(self, event: Select.Changed) -> None:
+        if event.value is not Select.NULL:
+            self._refresh_tools()
+
+    @on(Button.Pressed)
+    def choose(self, event: Button.Pressed) -> None:
+        name = event.button.id
+        if name == "maintenance-guide":
+            show_page_help(self, SINGLE_TOOLS)
+            return
+        if name == "maintenance-rescan":
+            self.action_rescan()
+            return
+        if name == "maintenance-combine":
+            self._run_preview(combo=True)
+        elif name == "maintenance-preview":
+            self._run_preview(combo=False)
+
+    def _run_preview(self, *, combo: bool) -> None:
+        lang = _app_lang(self)
+        strings = MAINT[lang]
+        selected = self._selected_home()
+        sync_blocked = self._sync_to_main(selected)
+        history = self.query_one("#maintenance-history", Checkbox).value
+        if combo:
+            names = [
+                op
+                for op in backend.COMBINATION
+                if self.query_one(f"#maintenance-step-{op}", Checkbox).value
+            ]
+            skipped_sync = sync_blocked and "sync" in names
+            if skipped_sync:
+                names.remove("sync")
+            if not names:
+                self._status(strings["sync_main" if skipped_sync else "select_step"])
+                return
+        else:
+            operation = str(self.query_one("#maintenance-single", Select).value)
+            if operation == "sync" and sync_blocked:
+                self._status(strings["sync_main"])
+                return
+            names = [operation]
+        steps = [{"op": op, "home": selected} for op in names]
+        if names == ["restore-history"]:
+            value = self.query_one("#maintenance-history-thread", Input).value
+            try:
+                thread = str(UUID(value.strip()))
+            except ValueError:
+                thread = None
+            if not selected or not thread:
+                self._status(strings["history_restore_scope"])
+                return
+            steps[0]["thread"] = thread
+        for step in steps:
+            if step["op"] in {"sync", "align"}:
+                step["history"] = history
+
+        def refreshed() -> None:
+            self._last_previous = backend.last_run()
+
+        present_plans(self, steps, self._status, refreshed=refreshed, combo=combo)

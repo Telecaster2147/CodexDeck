@@ -1,0 +1,562 @@
+MaintenancePage {
+    height: 1fr;
+    background: $background;
+}
+
+#maintenance-layout {
+    height: 1fr;
+    padding: 0 1;
+    scrollbar-size: 1 1;
+}
+
+#maintenance-columns {
+    height: auto;
+    layout: horizontal;
+}
+
+#maintenance-left {
+    width: 3fr;
+    height: auto;
+    padding-right: 1;
+}
+
+#maintenance-right {
+    width: 2fr;
+    height: auto;
+}
+
+MaintenancePage.narrow #maintenance-columns {
+    layout: vertical;
+}
+
+MaintenancePage.narrow #maintenance-left {
+    width: 1fr;
+    padding-right: 0;
+}
+
+MaintenancePage.narrow #maintenance-right {
+    width: 1fr;
+}
+
+.maintenance-card {
+    height: auto;
+    border: round $border;
+    background: $surface;
+    padding: 0 1;
+    margin-bottom: 1;
+}
+
+.maintenance-card:focus-within {
+    border: round $primary;
+}
+
+.card-title {
+    height: 1;
+    text-style: bold;
+    color: $text;
+}
+
+.maintenance-card:focus-within > .card-title {
+    color: $primary;
+}
+
+.card-hint {
+    height: auto;
+    color: $text-muted;
+    margin-bottom: 1;
+}
+
+.maintenance-controls {
+    height: auto;
+    align-vertical: middle;
+}
+
+.maintenance-controls Select {
+    width: 1fr;
+    min-width: 12;
+    margin-right: 1;
+    border: none;
+    padding: 0;
+}
+
+MaintenancePage Select > SelectCurrent {
+    border: none;
+    padding: 0 1;
+    background: $panel;
+    color: $text;
+}
+
+MaintenancePage Select:focus > SelectCurrent {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi MaintenancePage Select:focus > SelectCurrent {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+MaintenancePage Select > SelectOverlay {
+    background: $surface;
+    color: $text;
+    border: round $primary;
+}
+
+MaintenancePage SelectCurrent > Static#label {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.maintenance-step-row {
+    height: auto;
+    margin-bottom: 0;
+}
+
+.maintenance-step-row MarkedCheckbox {
+    height: 1;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: $text;
+}
+
+.maintenance-step-row MarkedCheckbox:focus {
+    background: $panel;
+    color: $primary;
+    text-style: bold;
+}
+
+.maintenance-step-row MarkedCheckbox:focus > .toggle--label {
+    background: transparent;
+    color: $primary;
+    text-style: bold;
+}
+
+.maintenance-step-row MarkedCheckbox:disabled {
+    color: $text-muted;
+    opacity: 0.55;
+}
+
+.step-desc {
+    height: auto;
+    color: $text-muted;
+    padding-left: 4;
+}
+
+#maintenance-history-thread {
+    height: 1;
+    border: none;
+    padding: 0 1;
+    margin-top: 1;
+    background: $panel;
+    color: $text;
+}
+
+#maintenance-history-thread > .input--placeholder {
+    color: $text-muted;
+}
+
+#maintenance-history-thread:focus {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #maintenance-history-thread:focus {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+#maintenance-single-desc {
+    margin-top: 1;
+    padding-left: 0;
+}
+
+.maintenance-card-actions {
+    height: 1;
+    margin-top: 1;
+}
+
+MaintenancePage Button,
+PlanScreen Button {
+    width: auto;
+    min-width: 0;
+    height: 1;
+    padding: 0 1;
+    margin-right: 1;
+    border: none;
+    background: $panel;
+    color: $text;
+}
+
+MaintenancePage Button:hover,
+PlanScreen Button:hover {
+    background: $boost;
+    color: $text;
+    text-style: bold;
+}
+
+MaintenancePage Button:focus,
+PlanScreen Button:focus {
+    background: $primary;
+    color: auto;
+    text-style: bold;
+}
+
+MaintenancePage Button.-primary,
+PlanScreen Button.-primary {
+    background: $primary 22%;
+    color: $primary;
+    text-style: bold;
+}
+
+MaintenancePage Button.-primary:hover,
+PlanScreen Button.-primary:hover {
+    background: $primary 32%;
+    color: $primary;
+    text-style: bold;
+}
+
+MaintenancePage Button.-primary:focus,
+PlanScreen Button.-primary:focus {
+    background: $primary;
+    color: auto;
+    text-style: bold;
+}
+
+PlanScreen Button.-warning {
+    background: $warning 22%;
+    color: $warning;
+    text-style: bold;
+}
+
+PlanScreen Button.-warning:hover {
+    background: $warning 32%;
+    color: $warning;
+    text-style: bold;
+}
+
+PlanScreen Button.-warning:focus {
+    background: $warning;
+    color: auto;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi MaintenancePage Button,
+.-theme-terminal-ansi PlanScreen Button {
+    border: none;
+    background: ansi_black;
+    color: ansi_default;
+}
+
+.-theme-terminal-ansi MaintenancePage Button:hover,
+.-theme-terminal-ansi PlanScreen Button:hover {
+    background: ansi_black;
+    color: ansi_default;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi MaintenancePage Button.-primary,
+.-theme-terminal-ansi PlanScreen Button.-primary {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi PlanScreen Button.-warning {
+    background: ansi_black;
+    color: ansi_yellow;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi MaintenancePage Button:focus,
+.-theme-terminal-ansi PlanScreen Button:focus,
+.-theme-terminal-ansi MaintenancePage Button.-primary:focus,
+.-theme-terminal-ansi PlanScreen Button.-primary:focus {
+    background: ansi_blue;
+    color: ansi_bright_white;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi PlanScreen Button.-warning:focus {
+    background: ansi_yellow;
+    color: ansi_black;
+    text-style: bold;
+}
+
+MaintenancePage Button:disabled,
+PlanScreen Button:disabled,
+PlanScreen Button.-primary:disabled,
+PlanScreen Button.-warning:disabled,
+.-theme-terminal-ansi MaintenancePage Button:disabled,
+.-theme-terminal-ansi PlanScreen Button:disabled,
+.-theme-terminal-ansi PlanScreen Button.-primary:disabled,
+.-theme-terminal-ansi PlanScreen Button.-warning:disabled {
+    background: $panel;
+    color: $text-muted;
+    text-style: none;
+    opacity: 0.55;
+}
+
+Screen.monochrome MaintenancePage Button:focus,
+Screen.monochrome PlanScreen Button:focus,
+Screen.monochrome MaintenancePage Button.-primary:focus,
+Screen.monochrome PlanScreen Button.-primary:focus,
+Screen.monochrome PlanScreen Button.-warning:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+#maintenance-status {
+    height: auto;
+    color: $text;
+}
+
+#maintenance-integrations {
+    height: auto;
+    color: $text-muted;
+}
+
+/* PlanScreen Preview Modal */
+
+PlanScreen {
+    align: center middle;
+    background: $background 78%;
+}
+
+#plan-dialog {
+    background: $surface;
+    border: round $primary;
+    width: 92%;
+    max-width: 110;
+    height: 88%;
+    max-height: 92%;
+    padding: 1 2;
+}
+
+PlanScreen.narrow #plan-dialog {
+    width: 98%;
+    height: 94%;
+    padding: 0 1;
+}
+
+#plan-header {
+    height: 1;
+    margin-bottom: 1;
+}
+
+.plan-title {
+    width: 1fr;
+    height: 1;
+    text-style: bold;
+    color: $text;
+}
+
+#plan-badge {
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    text-style: bold;
+}
+
+#plan-badge.badge-blocked {
+    background: $error 20%;
+    color: $error;
+}
+
+#plan-badge.badge-readonly {
+    background: $panel;
+    color: $text-muted;
+}
+
+#plan-badge.badge-confirm {
+    background: $warning 20%;
+    color: $warning;
+}
+
+#plan-badge.badge-ready {
+    background: $success 20%;
+    color: $success;
+}
+
+.-theme-terminal-ansi #plan-badge {
+    background: ansi_black;
+}
+
+Screen.monochrome #plan-badge {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+#plan-summary {
+    height: auto;
+    padding: 0 1;
+    margin-bottom: 1;
+    background: $panel;
+    color: $text;
+}
+
+#plan-blockers {
+    height: auto;
+    border-left: thick $error;
+    background: $error 10%;
+    padding: 0 1;
+    margin-bottom: 1;
+}
+
+.-theme-terminal-ansi #plan-blockers {
+    background: ansi_black;
+}
+
+#plan-blockers-title {
+    color: $error;
+    text-style: bold;
+}
+
+.plan-blocker-item {
+    color: $error;
+    height: auto;
+}
+
+#plan-protected {
+    height: auto;
+    border-left: thick $warning;
+    background: $warning 10%;
+    padding: 0 1;
+    margin-bottom: 1;
+}
+
+.-theme-terminal-ansi #plan-protected {
+    background: ansi_black;
+}
+
+#plan-protected-title {
+    color: $warning;
+    text-style: bold;
+}
+
+.plan-protected-item {
+    color: $text;
+    height: auto;
+}
+
+#plan-body {
+    height: 1fr;
+    border-top: solid $border;
+    border-bottom: solid $border;
+    background: $background;
+    padding: 0 1;
+    scrollbar-size: 1 1;
+}
+
+#plan-body:focus {
+    border-top: solid $primary;
+    border-bottom: solid $primary;
+}
+
+.plan-step-card {
+    height: auto;
+    padding: 0 0 1 0;
+}
+
+.plan-step-title {
+    text-style: bold;
+    color: $primary;
+    height: auto;
+}
+
+.plan-step-detail {
+    height: auto;
+    color: $text;
+}
+
+.plan-cli {
+    height: auto;
+    color: $text-muted;
+    background: $panel;
+    border-left: solid $primary;
+    padding: 0 1;
+    margin-top: 0;
+}
+
+#plan-phrase-row {
+    height: auto;
+    margin-top: 1;
+    align-vertical: middle;
+}
+
+#plan-phrase-prompt {
+    height: auto;
+    border-left: thick $warning;
+    background: $warning 10%;
+    color: $warning;
+    padding: 0 1;
+    margin-bottom: 1;
+}
+
+.-theme-terminal-ansi #plan-phrase-prompt {
+    background: ansi_black;
+}
+
+#plan-phrase-label {
+    width: auto;
+    height: auto;
+    color: $warning;
+    text-style: bold;
+    margin-right: 1;
+}
+
+#plan-phrase {
+    width: 1fr;
+    min-width: 14;
+    height: 1;
+    border: none;
+    padding: 0 1;
+    background: $panel;
+    color: $text;
+}
+
+#plan-phrase > .input--placeholder {
+    color: $text-muted;
+}
+
+#plan-phrase:focus {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #plan-phrase:focus {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+#plan-phrase-state {
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    margin-left: 1;
+    background: $warning 15%;
+    color: $warning;
+    text-style: bold;
+}
+
+#plan-phrase-state.unlocked {
+    background: $success 15%;
+    color: $success;
+}
+
+.-theme-terminal-ansi #plan-phrase-state {
+    background: ansi_black;
+}
+
+.plan-buttons {
+    height: auto;
+    margin-top: 1;
+}
