@@ -1,0 +1,820 @@
+Screen {
+    layers: base startup;
+    background: $background;
+    color: $text;
+}
+
+DataTable > .datatable--header,
+DataTable:ansi > .datatable--header {
+    background: $surface;
+    color: $text-muted;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi DataTable:ansi > .datatable--header {
+    background: ansi_default;
+    color: ansi_bright_black;
+    text-style: bold;
+}
+
+DataTable > .datatable--header-hover,
+DataTable > .datatable--header-cursor {
+    background: $panel;
+    color: $text;
+}
+
+DataTable > .datatable--even-row,
+DataTable:dark > .datatable--even-row {
+    background: transparent;
+}
+
+#startup-overlay {
+    layer: startup;
+    width: 100%;
+    height: 100%;
+    padding: 1 2;
+    background: $background;
+    color: $text;
+    content-align: center middle;
+    text-align: center;
+}
+
+#app-header {
+    height: 1;
+    padding: 0 2;
+    background: $surface;
+}
+
+Screen.managed #app-header {
+    display: none;
+}
+
+#workspace {
+    height: 1fr;
+    padding: 0 1;
+}
+
+#navigation {
+    width: 42;
+    min-width: 34;
+    height: 1fr;
+    border: round $border;
+    border-title-color: $text-muted;
+    border-title-style: bold;
+    background: $background;
+    padding: 0;
+}
+
+#navigation:focus-within {
+    border: round $primary;
+    border-title-color: $primary;
+    border-title-style: bold;
+}
+
+.wide #navigation {
+    width: 48;
+    min-width: 38;
+}
+
+.standard #navigation {
+    width: 38;
+    min-width: 32;
+}
+
+#search {
+    height: 3;
+    margin: 0 1;
+    border: round $border;
+    background: $surface;
+}
+
+#search:focus,
+#terminal-search:focus {
+    border: round $primary;
+}
+
+#search.settled {
+    display: none;
+}
+
+#session-list {
+    height: 1fr;
+    background: transparent;
+    scrollbar-size: 1 1;
+}
+
+#session-list > ListItem {
+    height: 2;
+    padding: 0 1;
+    margin-bottom: 0;
+    background: transparent;
+    border-left: solid transparent;
+}
+
+#session-list > ListItem.-highlight {
+    background: $panel;
+    border-left: solid $border;
+    color: $text;
+}
+
+#session-list:focus > ListItem.-highlight {
+    background: $primary 16%;
+    border-left: solid $primary;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #session-list:focus > ListItem.-highlight {
+    background: ansi_black;
+    border-left: solid $primary;
+    color: ansi_default;
+    text-style: bold;
+}
+
+Screen.monochrome #session-list > ListItem.-highlight {
+    text-style: reverse;
+}
+
+#session-list > .workspace-row {
+    margin-top: 1;
+    min-height: 2;
+    color: $text;
+}
+
+#session-list > .session-row {
+    min-height: 2;
+}
+
+#session-list > .aux-row {
+    color: $text-muted;
+}
+
+#inspector {
+    width: 1fr;
+    height: 1fr;
+    margin-left: 1;
+    border: round $border;
+    border-title-color: $text-muted;
+    border-title-style: bold;
+    background: $background;
+    padding: 0;
+}
+
+#inspector:focus-within {
+    border: round $primary;
+    border-title-color: $primary;
+    border-title-style: bold;
+}
+
+.zoom-navigation #navigation {
+    width: 1fr;
+    min-width: 1;
+}
+
+.zoom-navigation #inspector {
+    display: none;
+}
+
+.zoom-inspector #navigation {
+    display: none;
+}
+
+.zoom-inspector #inspector {
+    width: 1fr;
+    margin-left: 0;
+}
+
+#inspector-header {
+    height: auto;
+    background: $surface;
+    border-bottom: solid $border;
+    padding: 0;
+}
+
+#session-title {
+    height: 1;
+    padding: 0 1;
+    background: transparent;
+}
+
+#health-strip {
+    height: 1;
+    padding: 0 1;
+    color: $text-muted;
+    background: transparent;
+}
+
+#source-location {
+    height: 1;
+    padding: 0 1;
+    color: $text-muted;
+    background: transparent;
+}
+
+#source-location.highlighted {
+    background: $warning 14%;
+}
+
+.-theme-terminal-ansi #source-location.highlighted {
+    background: ansi_black;
+}
+
+#session-notice {
+    height: auto;
+    padding: 0 1;
+    color: $text-warning;
+    background: $warning 12%;
+    border-bottom: solid $border;
+}
+
+.-theme-terminal-ansi #session-notice {
+    color: ansi_yellow;
+    background: ansi_black;
+}
+
+#detail-tabs {
+    height: 2;
+    background: $background;
+}
+
+#detail-tabs .underline--bar {
+    background: $border;
+}
+
+#detail-tabs:focus .underline--bar {
+    background: $primary 35%;
+}
+
+#detail-tabs Tab {
+    color: $text-muted;
+    background: transparent;
+}
+
+#detail-tabs Tab.-active {
+    color: $primary;
+    background: transparent;
+    text-style: bold;
+}
+
+#detail-tabs:focus Tab.-active {
+    color: $primary;
+    background: $primary 16%;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #detail-tabs:focus Tab.-active {
+    color: ansi_bright_blue;
+    background: ansi_black;
+    text-style: bold;
+}
+
+#detail-content {
+    height: 1fr;
+    background: $background;
+}
+
+#activity-panel,
+#terminal-panel {
+    height: 1fr;
+    padding: 0 1;
+    background: $background;
+    scrollbar-size: 1 1;
+}
+
+#terminal-panel {
+    padding: 0;
+    layout: vertical;
+}
+
+#terminal-header {
+    height: 1;
+    padding: 0 1;
+    background: $surface;
+    color: $text-muted;
+}
+
+#terminal-search {
+    height: 3;
+    margin: 0 1;
+    border: round $border;
+    background: $surface;
+}
+
+#terminal-search.settled {
+    display: none;
+}
+
+#terminal-list {
+    height: auto;
+    max-height: 5;
+    min-height: 2;
+    background: $surface;
+    scrollbar-size: 1 1;
+    border-bottom: solid $border;
+}
+
+#terminal-panel.single-terminal #terminal-list {
+    display: none;
+}
+
+#terminal-list > .datatable--cursor {
+    background: $panel;
+    color: $text;
+    text-style: bold;
+}
+
+#terminal-list:focus > .datatable--cursor {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #terminal-list > .datatable--cursor,
+.-theme-terminal-ansi #terminal-list:focus > .datatable--cursor {
+    background: ansi_black;
+    color: ansi_default;
+    text-style: bold;
+}
+
+Screen.monochrome #terminal-list > .datatable--cursor {
+    text-style: reverse;
+}
+
+#terminal-output {
+    height: 1fr;
+    padding: 0 1;
+    background: $background;
+    scrollbar-size: 1 1;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+#activity-panel {
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+#activity-panel:focus,
+#terminal-output:focus {
+    scrollbar-color: $primary;
+}
+
+#status-line {
+    display: none;
+}
+
+#shortcut-footer {
+    height: 1;
+    layout: horizontal;
+    padding: 0;
+    background: $surface;
+    color: $text;
+}
+
+.shortcut-mode {
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    color: $primary;
+    background: $primary 18%;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi .shortcut-mode {
+    color: ansi_bright_white;
+    background: ansi_blue;
+    text-style: bold;
+}
+
+Screen.monochrome .shortcut-mode {
+    text-style: reverse bold;
+}
+
+.shortcut-key {
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    background: $surface;
+}
+
+.shortcut-key:hover {
+    background: $surface-active;
+    pointer: pointer;
+}
+
+.shortcut-status {
+    width: 1fr;
+    height: 1;
+    padding: 0 1;
+    color: $text-muted;
+    content-align: right middle;
+    overflow: hidden;
+}
+
+.shortcut-quit {
+    dock: right;
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    background: $panel;
+}
+
+.shortcut-quit:hover {
+    background: $surface-active;
+}
+
+.-theme-terminal-ansi .shortcut-quit {
+    background: ansi_black;
+}
+
+#too-small {
+    display: none;
+    width: 100%;
+    height: 1fr;
+    content-align: center middle;
+    text-align: center;
+    color: $text-warning;
+}
+
+.compact #navigation {
+    width: 100%;
+    min-width: 1;
+}
+
+.compact #inspector {
+    display: none;
+    margin-left: 0;
+}
+
+.compact.detail-open #navigation {
+    display: none;
+}
+
+.compact.detail-open #inspector {
+    display: block;
+    width: 100%;
+    margin-left: 0;
+}
+
+.compact #terminal-list {
+    height: 3;
+    min-height: 3;
+}
+
+.dense #activity-panel {
+    padding: 0 1;
+}
+
+.too-small #app-header,
+.too-small #workspace,
+.too-small #status-line,
+.too-small #shortcut-footer {
+    display: none;
+}
+
+.too-small #too-small {
+    display: block;
+}
+
+ControlsScreen {
+    align: center middle;
+    background: $background 78%;
+}
+
+#controls-dialog {
+    width: 84;
+    max-width: 94%;
+    height: 92%;
+    max-height: 92%;
+    padding: 0 2;
+    background: $surface;
+    border: round $primary;
+}
+
+#controls-header {
+    height: 3;
+    align-vertical: middle;
+    border-bottom: solid $border;
+}
+
+#controls-brand {
+    width: auto;
+    color: $primary;
+    text-style: bold;
+}
+
+#controls-title {
+    width: 1fr;
+    padding-left: 2;
+    color: $text;
+    text-style: bold;
+}
+
+#controls-version {
+    width: auto;
+    color: $text-muted;
+    text-align: right;
+}
+
+#controls-subtitle {
+    height: auto;
+    min-height: 2;
+    padding: 1 0;
+    color: $text-muted;
+}
+
+#controls-scroll {
+    height: 1fr;
+    padding: 0 1 0 0;
+    scrollbar-size: 1 1;
+    scrollbar-color: $scrollbar;
+    scrollbar-color-hover: $scrollbar-hover;
+    scrollbar-color-active: $scrollbar-active;
+}
+
+.control-section {
+    height: auto;
+    margin-bottom: 1;
+}
+
+.control-section-title {
+    height: 2;
+    padding-top: 1;
+    color: $primary;
+    text-style: bold;
+}
+
+.control-row {
+    height: auto;
+    min-height: 1;
+    padding: 0 1;
+}
+
+.control-row:hover {
+    background: $panel;
+}
+
+.control-key {
+    width: 12;
+    height: 1;
+    margin-right: 1;
+    padding: 0 1;
+    color: $primary;
+    background: $primary 16%;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi .control-key {
+    color: ansi_bright_blue;
+    background: ansi_black;
+    text-style: bold;
+}
+
+.control-detail {
+    width: 1fr;
+    height: auto;
+    color: $text;
+}
+
+#controls-readonly-note {
+    height: auto;
+    margin: 1 0;
+    padding: 0 1;
+    color: $text-muted;
+}
+
+#controls-hint {
+    height: 2;
+    padding-top: 1;
+    color: $text-muted;
+    border-top: solid $border;
+}
+
+.controls-hint-left {
+    width: 1fr;
+}
+
+.controls-hint-right {
+    width: auto;
+    text-align: right;
+}
+
+ControlsScreen.narrow #controls-dialog {
+    max-width: 96%;
+    height: 94%;
+    max-height: 94%;
+    padding: 0 1;
+}
+
+ControlsScreen.narrow .control-key {
+    width: 10;
+}
+
+ControlsScreen.narrow .control-row {
+    padding: 0;
+}
+
+SettingsScreen {
+    align: center middle;
+    background: $background 78%;
+}
+
+#settings-dialog {
+    width: 80;
+    max-width: 94%;
+    height: 90%;
+    max-height: 90%;
+    padding: 0 2;
+    background: $surface;
+    border: round $primary;
+}
+
+#settings-header {
+    height: 3;
+    align-vertical: middle;
+    border-bottom: solid $border;
+}
+
+#settings-brand {
+    width: auto;
+    color: $primary;
+    text-style: bold;
+}
+
+#settings-title {
+    width: 1fr;
+    padding-left: 2;
+    color: $text;
+    text-style: bold;
+}
+
+#settings-version {
+    width: auto;
+    color: $text-muted;
+}
+
+#settings-subtitle {
+    height: auto;
+    min-height: 2;
+    padding: 1 0;
+    color: $text-muted;
+}
+
+#settings-scroll {
+    height: 1fr;
+    padding: 0 1 0 0;
+    scrollbar-size: 1 1;
+    scrollbar-color: $scrollbar;
+    scrollbar-color-hover: $scrollbar-hover;
+    scrollbar-color-active: $scrollbar-active;
+}
+
+.setting-section {
+    height: 2;
+    padding-top: 1;
+    color: $primary;
+    text-style: bold;
+}
+
+.setting-row {
+    height: auto;
+    min-height: 3;
+    padding: 0 1;
+    margin-bottom: 1;
+    align-vertical: middle;
+}
+
+.setting-copy {
+    width: 1fr;
+    height: auto;
+    padding-right: 1;
+}
+
+.setting-label {
+    height: 1;
+    color: $text;
+    text-style: bold;
+}
+
+.setting-detail {
+    height: auto;
+    max-height: 2;
+    color: $text-muted;
+}
+
+.setting-row:focus-within {
+    background: $panel;
+}
+
+.-theme-terminal-ansi .setting-row:focus-within {
+    background: ansi_black;
+}
+
+.switch-state {
+    width: 4;
+    height: 1;
+    color: $text;
+    text-style: bold;
+    content-align: right middle;
+}
+
+.setting-row Switch {
+    width: auto;
+    height: auto;
+    border: round $border;
+    background: $surface;
+    margin-left: 1;
+}
+
+.setting-row Switch:focus {
+    border: round $primary;
+}
+
+.setting-row Switch:light .switch--slider {
+    color: $text-muted;
+    background: $panel-darken-1;
+}
+
+.setting-row Switch:light.-on .switch--slider {
+    color: $success;
+    background: $panel;
+}
+
+.setting-row Select {
+    width: 28;
+    margin-left: 1;
+}
+
+.setting-row Select > SelectCurrent {
+    background: $surface;
+    color: $text;
+    border: round $border;
+    padding: 0 1;
+}
+
+.setting-row Select:focus > SelectCurrent {
+    background: $surface;
+    color: $text;
+    border: round $primary;
+}
+
+.-theme-terminal-ansi .setting-row Select > SelectCurrent {
+    background: ansi_default;
+    color: ansi_default;
+    border: round $border;
+}
+
+.-theme-terminal-ansi .setting-row Select:focus > SelectCurrent {
+    border: round $primary;
+}
+
+.setting-row Select > SelectOverlay {
+    background: $surface;
+    color: $text;
+    border: round $primary;
+}
+
+.setting-row Select > SelectOverlay > .option-list--option-highlighted,
+.setting-row Select > SelectOverlay:focus > .option-list--option-highlighted {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi .setting-row Select > SelectOverlay > .option-list--option-highlighted,
+.-theme-terminal-ansi .setting-row Select > SelectOverlay:focus > .option-list--option-highlighted {
+    background: ansi_blue;
+    color: ansi_bright_white;
+    text-style: bold;
+}
+
+#settings-hint {
+    height: 2;
+    padding: 0;
+    color: $text-muted;
+    align-vertical: middle;
+    border-top: solid $border;
+}
+
+#settings-save-state {
+    width: 1fr;
+    color: $text-muted;
+}
+
+#settings-actions {
+    width: auto;
+    color: $text;
+}
+
+SettingsScreen.narrow #settings-dialog {
+    width: 96%;
+    padding: 0 1;
+}
+
+SettingsScreen.narrow .setting-row {
+    padding: 0;
+}
+
+SettingsScreen.narrow .setting-row Select {
+    width: 18;
+}
