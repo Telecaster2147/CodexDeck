@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codexdeck-management"
+version = "1.0.0"
+description = "Optional Home, rotation, session and daemon management for CodexDeck"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["codex", "codexdeck", "management", "terminal", "tui"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: System :: Monitoring",
+]
+dependencies = ["codexdeck==1.0.0", "websockets>=17.4,<18"]
+
+[project.urls]
+Homepage = "https://github.com/Telecaster2147/CodexDeck"
+Repository = "https://github.com/Telecaster2147/CodexDeck"
+Issues = "https://github.com/Telecaster2147/CodexDeck/issues"
+
+[project.scripts]
+codex-auto = "codex_auto.runner:main"
+codex-a = "codexdeck_management.entrypoints:auto_menu"
+codex-r = "codexdeck_management.entrypoints:native"
+codex-sessions = "codexdeck_management.sessions:main"
+codex-s = "codexdeck_management.sessions:main"
+codex-clean = "codexdeck_management.clean:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["codexdeck_management*", "codex_auto*"]
+
+[tool.setuptools.package-data]
+codexdeck_management = ["*.tcss"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "../src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
