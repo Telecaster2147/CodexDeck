@@ -1,0 +1,147 @@
+#deck-nav {
+    height: 1;
+    background: $surface;
+}
+
+#deck-brand {
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    color: $primary;
+    text-style: bold;
+}
+
+Screen.deck-hide-brand #deck-brand {
+    display: none;
+}
+
+#deck-nav .deck-switch {
+    min-width: 0;
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    background: $surface;
+    color: $text-muted;
+    border: none;
+    text-style: none;
+}
+
+#deck-nav .deck-switch.chosen {
+    background: $primary 20%;
+    color: $primary;
+    text-style: bold;
+}
+
+#deck-nav .deck-switch:hover,
+#deck-nav .deck-switch:focus {
+    background: $boost;
+    color: $text;
+    text-style: bold;
+}
+
+#deck-nav .deck-switch.chosen:hover,
+#deck-nav .deck-switch.chosen:focus {
+    background: $primary 28%;
+    color: $primary;
+    text-style: bold underline;
+}
+
+.-theme-terminal-ansi #deck-nav .deck-switch {
+    border: none;
+    background: ansi_default;
+    color: ansi_bright_black;
+}
+
+.-theme-terminal-ansi #deck-nav .deck-switch.chosen {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #deck-nav .deck-switch:hover,
+.-theme-terminal-ansi #deck-nav .deck-switch:focus {
+    background: ansi_black;
+    color: ansi_default;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #deck-nav .deck-switch.chosen:hover,
+.-theme-terminal-ansi #deck-nav .deck-switch.chosen:focus {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold underline;
+}
+
+Screen.monochrome #deck-nav .deck-switch.chosen {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+Screen.monochrome #deck-nav .deck-switch:hover,
+Screen.monochrome #deck-nav .deck-switch:focus {
+    text-style: bold underline;
+}
+
+Screen.monochrome #deck-nav .deck-switch.chosen:hover,
+Screen.monochrome #deck-nav .deck-switch.chosen:focus {
+    text-style: reverse bold underline;
+}
+
+#deck-count {
+    width: 1fr;
+    height: 1;
+    content-align: right middle;
+    padding: 0 1;
+    color: $text-muted;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#deck-count.task-running {
+    color: $primary;
+    text-style: bold;
+}
+
+#deck-summary {
+    display: none;
+    height: auto;
+    padding: 0 1;
+    background: $panel;
+    color: $primary;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#deck-summary.task-busy {
+    color: $warning;
+    text-style: bold;
+}
+
+Screen.deck-task-detail #deck-summary {
+    display: block;
+}
+
+#deck-zone {
+    height: 1fr;
+    display: none;
+}
+
+.deck-other #workspace,
+.deck-other #status-line {
+    display: none;
+}
+
+.deck-other #deck-zone {
+    display: block;
+}
+
+#shortcut-footer {
+    dock: bottom;
+}
+
+Screen.too-small #deck-zone,
+Screen.too-small #deck-summary,
+Screen.too-small #deck-nav {
+    display: none;
+}

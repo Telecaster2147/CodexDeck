@@ -1,0 +1,561 @@
+"""Optional shell around the existing monitor. No session is started by navigation."""
+
+from __future__ import annotations
+
+import inspect
+import re
+import time
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+
+from codexdeck.codex.paths import ProcReader
+from codexdeck.config import VERSION
+from codexdeck.models import MonitorSnapshot
+from codexdeck.preferences import load_preferences, preferences_path
+from codexdeck.presentation.tui import textual_app
+from codexdeck.presentation.tui.controls import ControlsScreen, ShortcutFooter
+from codexdeck.presentation.tui.navigation import session_is_visible
+from codexdeck.presentation.tui.textual_app import CodexDeckApp
+from codexdeck.presentation.tui.theme import ensure_wt_truecolor
+from codexdeck.presentation.tui.thread_tree import dashboard_sessions
+from codexdeck.utils import operator_text
+from textual import events
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.css.query import NoMatches
+from textual.widgets import Button, Input, Static
+
+from .i18n import (
+    BRAILLE_SPINNER,
+    HELP_SECTIONS,
+    MAINT,
+    SHELL,
+    mode_label,
+    normalize_lang,
+    page_labels,
+    page_titles,
+)
+from .library import LibraryPage
+from .maintenance import MaintenancePage
+from .panel import QuotaPage, compact_summary
+from .panel_common import Choice, ChoiceDialog
+from .tasks import running
+
+HERE = Path(__file__).parent
+PAGES = {2: QuotaPage, 3: LibraryPage, 4: MaintenancePage}
+LABELS = page_labels("zh")
+_EN_COMPACT_LABELS = ("Mon", "Homes", "Lib", "Maint")
+
+
+def _managed(process) -> bool:
+    """Only trust an explicit marker on this same incarnation of the process."""
+    try:
+        reader = ProcReader()
+        if not process.identity.start_time or reader.identity(process.pid) != process.identity:
+            return False
+        raw = (Path("/proc") / str(process.pid) / "environ").read_bytes()
+        return (
+            b"CODEXDECK_MANAGED=1" in raw.split(b"\0")
+            and reader.identity(process.pid) == process.identity
+        )
+    except (OSError, ValueError):
+        return False
+
+
+def _extract_quota_badge(summary: str, lang: str) -> str:
+    match = re.search(r"5h\s+(\S+)", summary)
+    if match:
+        return f"5h {match.group(1)}"
+    return SHELL[lang]["quota_na"]
+
+
+class Dashboard(CodexDeckApp):
+    CSS_PATH = [
+        Path(textual_app.__file__).with_name("codexdeck.tcss"),
+        *sorted(HERE.glob("*.tcss")),
+    ]
+    BINDINGS = [
+        *(Binding(f"f{i}", f"page({i})", label) for i, label in enumerate(LABELS, 1)),
+        *(Binding(f"alt+{i}", f"page({i})", f"F{i}", show=False) for i in range(1, 5)),
+        Binding("left_square_bracket", "prev_page", "上一页", show=False),
+        Binding("right_square_bracket", "next_page", "下一页", show=False),
+        Binding("ctrl+g", "cycle_page", "切页"),
+        Binding("ctrl+k", "cancel_task", "停止任务", priority=True),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        self.page = 1
+        self.pages = {}
+        self.last_focus = {}
+        self.deck_task = None
+        self._quit_when_ready = False
+        self._contexts = {}
+        self._summary = ""
+        self._summary_at = 0.0
+        self._indicators = {}
+        self._spinner_frame = 0
+        super().__init__(*args, **kwargs)
+
+    def _current_language(self) -> str:
+        return normalize_lang(getattr(self, "language", "zh"))
+
+    def compose(self) -> ComposeResult:
+        lang = self._current_language()
+        labels = page_labels(lang)
+        with Horizontal(id="deck-nav"):
+            yield Static(SHELL[lang]["brand"], id="deck-brand", markup=False)
+            for number, name in enumerate(labels, 1):
+                yield Button(f"F{number} {name}", id=f"deck-f{number}", classes="deck-switch")
+            yield Static("", id="deck-count", markup=False)
+        yield Static("", id="deck-summary", markup=False)
+        yield from super().compose()
+        yield Vertical(id="deck-zone")
+
+    async def on_mount(self):
+        await super().on_mount()
+        self.default_screen.add_class("managed")
+        self.query_one("#deck-f1").add_class("chosen")
+        self._sync_nav_labels()
+        self._read_contexts()
+        self.set_interval(0.15, self._show_progress)
+        self.call_after_refresh(self._show_progress)
+
+    def on_resize(self, event: events.Resize) -> None:
+        super().on_resize(event)
+        if self._is_mounted and not self._monitor_closing:
+            self._sync_nav_labels()
+            self._show_progress()
+
+    def _sync_nav_labels(self) -> None:
+        if not self._is_mounted or self._monitor_closing:
+            return
+        lang = self._current_language()
+        width = self.size.width
+        self.default_screen.set_class(width < 78, "deck-hide-brand")
+        labels = _EN_COMPACT_LABELS if lang == "en" and width < 74 else page_labels(lang)
+        for idx, name in enumerate(labels, 1):
+            label = f"F{idx} {name}"
+            try:
+                button = self.query_one(f"#deck-f{idx}", Button)
+            except NoMatches:
+                continue
+            if str(button.label) != label:
+                button.label = label
+
+    def _on_language_changed(self) -> None:
+        base_hook = getattr(super(), "_on_language_changed", None)
+        if callable(base_hook):
+            base_hook()
+        lang = self._current_language()
+        self._sync_nav_labels()
+        for page in self.pages.values():
+            if hasattr(page, "apply_language"):
+                page.apply_language(lang)
+        self._summary_at = 0.0
+        self._show_progress()
+        self._update_shortcut_footer()
+
+    @property
+    def deck_active_homes(self) -> set[Path]:
+        return {
+            instance.paths.codex_home
+            for instance in self.snapshot.instances
+            if any(not s.process_exited for s in instance.sessions)
+        }
+
+    def navigation_row_context(self, session) -> str:
+        return self._contexts.get(session.key, "")
+
+    def _read_contexts(self):
+        fresh = {}
+        for instance in self.snapshot.instances:
+            name = instance.paths.codex_home.name
+            for item in instance.sessions:
+                p = item.process
+                if not item.process_exited:
+                    if p.identity not in self._indicators:
+                        self._indicators[p.identity] = _managed(p)
+                    fresh[p.identity] = self._indicators[p.identity]
+                self._contexts[item.key] = (
+                    f"{name} · Auto" if fresh.get(p.identity) else name
+                )
+        self._indicators = fresh
+
+    def show_task_busy(self) -> None:
+        # A floating toast can split double-width characters at underlying
+        # widget boundaries. Keep this warning on the full-width task line.
+        tasks = running(self)
+        if tasks:
+            tasks[0].notice_until = time.monotonic() + 3
+            self._show_progress()
+
+    def _page_task(self, tasks):
+        widget = self.pages.get(self.page)
+        return next((task for task in tasks if getattr(task, "widget", widget) is widget), None)
+
+    def _can_cancel(self, task):
+        return task is not None and task.cancellable and not self._stopping(task)
+
+    @staticmethod
+    def _stopping(task):
+        stop = getattr(task, "stop", None)
+        return stop is not None and stop.is_set()
+
+    def _show_progress(self):
+        if not self.is_mounted or self._monitor_closing:
+            return
+        lang = self._current_language()
+        strings = SHELL[lang]
+        now = time.monotonic()
+        if now >= self._summary_at:
+            self._summary_at = now + 2
+            self._contexts.clear()
+            self._read_contexts()
+            try:
+                self._summary = compact_summary(self.size.width)
+            except (ValueError, OSError, KeyError, TypeError):
+                self._summary = strings["summary_fallback"]
+        tasks = running(self)
+        if not tasks and self._quit_when_ready:
+            super().action_request_quit()
+            return
+
+        detail = []
+        busy_notice = any(now < getattr(task, "notice_until", 0) for task in tasks)
+        if tasks:
+            spinner = BRAILLE_SPINNER[self._spinner_frame % len(BRAILLE_SPINNER)]
+            self._spinner_frame = (self._spinner_frame + 1) % len(BRAILLE_SPINNER)
+            active = self._page_task(tasks)
+            full_detail = len(tasks) > 1
+            capsule = f"{spinner} {strings['running_count'].format(count=len(tasks))}"
+            page_numbers = {widget: number for number, widget in self.pages.items()}
+            for task in tasks:
+                elapsed = max(0.0, now - task.started)
+                cancel = strings["cancel_hint"] if task is active and self._can_cancel(task) else ""
+                title = f"{task.title} {elapsed:.0f}s"
+                message = strings["cancel_progress"] if self._stopping(task) else task.message
+                if full_detail:
+                    number = page_numbers.get(getattr(task, "widget", None))
+                    heading = f"F{number} {title}" if number else title
+                    detail.append(" · ".join(filter(None, (heading, cancel, message))))
+                else:
+                    capsule = " · ".join(filter(None, (f"{spinner} {title}", cancel)))
+                    if message:
+                        detail.append(message)
+        else:
+            sessions = [
+                s
+                for s in dashboard_sessions(self.snapshot)
+                if self.show_hidden or session_is_visible(s)
+            ]
+            pending = sum(bool(s.attention_request) for s in sessions)
+            issues = sum(bool(s.current_failure or s.alert) for s in sessions)
+            quota_badge = _extract_quota_badge(self._summary, lang)
+            width = self.size.width
+            if width >= 100:
+                capsule = (
+                    f"{strings['metrics_wide'].format(sessions=len(sessions), pending=pending, issues=issues)}"
+                    f" · {quota_badge}"
+                )
+            elif width >= 74:
+                capsule = strings["metrics_quota"].format(
+                    sessions=len(sessions), pending=pending, short=quota_badge.removeprefix("5h ")
+                )
+            else:
+                capsule = strings["metrics_narrow"].format(
+                    sessions=len(sessions), pending=pending, issues=issues
+                )
+
+        try:
+            count_node = self.query_one("#deck-count", Static)
+            summary_node = self.query_one("#deck-summary", Static)
+        except NoMatches:
+            return
+        if busy_notice:
+            if len(detail) == 1:
+                detail[0] = f"{strings['busy_notice']} · {detail[0]}"
+            else:
+                detail.insert(0, strings["busy_notice"])
+        self.default_screen.set_class(bool(detail), "deck-task-detail")
+        summary_node.set_class(busy_notice, "task-busy")
+        count_node.set_class(bool(tasks), "task-running")
+        fitted_capsule = operator_text(
+            capsule, max_cells=max(8, count_node.size.width or max(12, self.size.width // 2))
+        )
+        if count_node.content != fitted_capsule:
+            count_node.update(fitted_capsule)
+        fitted_detail = "\n".join(
+            operator_text(line, max_cells=max(8, self.size.width - 2)) for line in detail
+        )
+        if summary_node.content != fitted_detail:
+            summary_node.update(fitted_detail)
+
+    def _update_shortcut_footer(self, *, width: int | None = None) -> None:
+        if (
+            not self._is_mounted
+            or self._monitor_closing
+            or not self.screen_stack
+            or self.screen is not self.default_screen
+        ):
+            return
+        if self.page == 1:
+            super()._update_shortcut_footer(width=width)
+            return
+        lang = self._current_language()
+        page = self.pages.get(self.page)
+        hints = (
+            page.footer_hints(lang)
+            if page is not None and hasattr(page, "footer_hints")
+            else SHELL[lang]["default_page_hints"]
+        )
+        resolved_width = self.size.width if width is None else width
+        try:
+            footer = self.query_one(ShortcutFooter)
+            if hasattr(footer, "show_custom_context"):
+                footer.show_custom_context(
+                    mode_label(self.page, lang),
+                    hints,
+                    width=resolved_width,
+                    status_text="",
+                    quit_label="退出" if lang == "zh" else "Quit",
+                )
+            else:
+                footer.show_context("navigation", width=resolved_width, back_available=True)
+        except NoMatches:
+            return
+
+    def deck_palette_commands(self) -> list[tuple[str, str, Callable[[], object]]]:
+        lang = self._current_language()
+        strings = SHELL[lang]
+        base_fn = getattr(super(), "deck_palette_commands", None)
+        commands: list[tuple[str, str, Callable[[], object]]] = (
+            list(base_fn()) if callable(base_fn) else []
+        )
+
+        titles = page_titles(lang)
+        for idx, title in enumerate(titles, 1):
+            commands.append((
+                strings["palette_switch_title"].format(title=title),
+                strings["palette_switch_help"].format(title=title),
+                lambda num=idx: self.action_page(num),
+            ))
+        commands.extend([
+            (*strings["palette_next"], self.action_next_page),
+            (*strings["palette_prev"], self.action_prev_page),
+            (*strings["palette_cycle"], self.action_cycle_page),
+            (*strings["palette_help"], self.action_help),
+        ])
+        if self._can_cancel(self._page_task(running(self))):
+            commands.append((*strings["palette_cancel"], self.action_cancel_task))
+
+        def wrap_page_command(target_page: int, callback: Callable[[], object]) -> Callable[[], object]:
+            async def invoke() -> None:
+                if self.page != target_page:
+                    await self.action_page(target_page)
+                result = callback()
+                if inspect.isawaitable(result):
+                    await result
+
+            return invoke
+
+        for num in (2, 3, 4):
+            page = self.pages.get(num)
+            if page is not None and hasattr(page, "palette_commands"):
+                for title, help_text, cb in page.palette_commands(lang):
+                    commands.append((title, help_text, wrap_page_command(num, cb)))
+            elif num == 4:
+                maint = MAINT[lang]
+                for key, method in (
+                    ("palette_rescan", "action_rescan"),
+                    ("palette_combo", "action_preview_combo"),
+                    ("palette_single", "action_preview_single"),
+                ):
+                    title, help_text = maint[key]
+
+                    async def run_f4(op_method: str = method) -> None:
+                        if self.page != 4:
+                            await self.action_page(4)
+                        target = self.pages.get(4)
+                        if target is not None and hasattr(target, op_method):
+                            getattr(target, op_method)()
+
+                    commands.append((title, help_text, run_f4))
+        return commands
+
+    def on_button_pressed(self, event: Button.Pressed):
+        if event.button.has_class("deck-switch"):
+            event.stop()
+            self.call_later(self.action_page, int(event.button.id[-1]))
+
+    def check_action(self, action, parameters):
+        if not self.screen_stack or self.screen is not self.default_screen:
+            return False
+        if action in {"prev_page", "next_page"} and isinstance(self.focused, Input):
+            return False
+        if action == "cancel_task" and not self._can_cancel(self._page_task(running(self))):
+            return False
+        if self.page != 1 and action not in {
+            "page",
+            "cycle_page",
+            "prev_page",
+            "next_page",
+            "request_quit",
+            "cancel_task",
+            "back",
+            "quit",
+            "focus_next",
+            "focus_previous",
+            "help",
+            "command_palette",
+        }:
+            return False
+        return super().check_action(action, parameters)
+
+    async def action_cycle_page(self):
+        await self.action_page(self.page % 4 + 1)
+
+    async def action_next_page(self):
+        if isinstance(self.focused, Input):
+            return
+        await self.action_page(self.page % 4 + 1)
+
+    async def action_prev_page(self):
+        if isinstance(self.focused, Input):
+            return
+        await self.action_page((self.page - 2) % 4 + 1)
+
+    def action_cancel_task(self):
+        task = self._page_task(running(self))
+        if self._can_cancel(task):
+            task.stop.set()
+            self._show_progress()
+
+    async def action_back(self):
+        if self.page != 1:
+            await self.action_page(1)
+        else:
+            await super().action_back()
+
+    def action_help(self):
+        if self.page == 1:
+            return super().action_help()
+        lang = self._current_language()
+        strings = SHELL[lang]
+        try:
+            self.push_screen(
+                ControlsScreen(
+                    version=VERSION,
+                    language=lang,
+                    title=strings["help_title"],
+                    subtitle=strings["help_subtitle"],
+                    sections=HELP_SECTIONS[lang],
+                )
+            )
+        except TypeError:
+            body = "\n\n".join(
+                section_title + "\n" + "\n".join(f"  {key:<12} {desc}" for key, desc in rows)
+                for section_title, rows in HELP_SECTIONS[lang]
+            )
+            self.push_screen(ChoiceDialog(strings["help_title"], body))
+
+    async def action_page(self, number: int):
+        if number == self.page or self._startup_visible or self.screen is not self.default_screen:
+            return
+        if self.size.width < 50 or self.size.height < 20:
+            return
+        focus = self.focused
+        if focus and not focus.has_class("deck-switch"):
+            self.last_focus[self.page] = focus
+        old = self.page
+        self.page = number
+        self.default_screen.set_class(number != 1, "deck-other")
+        for i in range(1, 5):
+            self.query_one(f"#deck-f{i}").set_class(i == number, "chosen")
+        if old in self.pages:
+            self.pages[old].display = False
+        if number == 1:
+            self.call_later(self._rebuild_navigation)
+        else:
+            lang = self._current_language()
+            if number not in self.pages:
+                page = self.pages[number] = PAGES[number]()
+                await self.query_one("#deck-zone").mount(page)
+            page = self.pages[number]
+            page.display = True
+            if hasattr(page, "apply_language"):
+                page.apply_language(lang)
+            page.refresh_page()
+        self._summary_at = 0
+        self._show_progress()
+        self._update_shortcut_footer()
+        self.call_after_refresh(self._focus_page, number)
+
+    def _focus_page(self, number):
+        if self.page != number or self.screen is not self.default_screen:
+            return
+        focus = self.last_focus.get(number)
+        if focus and focus.is_mounted and focus.is_on_screen and not focus.disabled:
+            focus.focus()
+        elif number == 1:
+            self.query_one(
+                "#detail-tabs" if self.compact_detail and self.compact else "#session-list"
+            ).focus()
+        else:
+            self.screen.focus_next("#deck-zone *")
+        self._update_shortcut_footer()
+
+    def action_request_quit(self):
+        if self._quit_when_ready:
+            return
+        tasks = running(self)
+        if not tasks:
+            return super().action_request_quit()
+        lang = self._current_language()
+        strings = SHELL[lang]
+        choices = [Choice("wait", strings["quit_wait"])]
+        if any(self._can_cancel(task) for task in tasks):
+            choices.append(Choice("stop", strings["quit_stop"]))
+
+        def decide(answer):
+            if answer is None:
+                return
+            self._quit_when_ready = True
+            if answer == "stop":
+                for task in tasks:
+                    if self._can_cancel(task):
+                        task.stop.set()
+            self._show_progress()
+
+        self.push_screen(
+            ChoiceDialog(strings["quit_title"], "\n".join(task.title for task in tasks), tuple(choices)),
+            decide,
+        )
+
+    async def action_quit(self):
+        self.action_request_quit()
+
+
+def run_dashboard(engine, use_color, flat, show_all=False):
+    ensure_wt_truecolor(use_color=use_color)
+    path = preferences_path()
+    preferences = load_preferences(path)
+    if show_all:
+        preferences = replace(preferences, show_hidden_sessions=True)
+    prepare = preferences.startup_animation
+    snapshot = (
+        MonitorSnapshot("", engine.interval, [])
+        if prepare
+        else engine.prepare_initial_snapshot()
+    )
+    app = Dashboard(
+        engine,
+        snapshot,
+        use_color=use_color,
+        flat=flat,
+        preferences=preferences,
+        preferences_file=path,
+        prepare_on_start=prepare,
+    )
+    return app.run() or snapshot

@@ -1,0 +1,504 @@
+"""Shared bilingual (zh / en) strings for the CodexDeck management shell and F4 maintenance."""
+
+from __future__ import annotations
+
+import re
+
+BRAILLE_SPINNER = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧")
+
+_PAGE_LABELS = {
+    "zh": ("运行", "Home 切换", "会话库", "维护"),
+    "en": ("Monitor", "Homes", "Library", "Maintenance"),
+}
+
+_PAGE_TITLES = {
+    "zh": ("F1 运行监控", "F2 Home 切换与额度", "F3 会话库", "F4 系统维护"),
+    "en": ("F1 Monitor", "F2 Homes & Quota", "F3 Session Library", "F4 Maintenance"),
+}
+
+_MODE_LABELS = {
+    "zh": {2: "Home 切换", 3: "会话库", 4: "维护"},
+    "en": {2: "Homes", 3: "Library", 4: "Maintenance"},
+}
+
+SHELL = {
+    "zh": {
+        "brand": "CODEXDECK",
+        "metrics_wide": "会话 {sessions}  待处理 {pending}  异常 {issues}",
+        "metrics_quota": "会话 {sessions} · 待 {pending} · 5h {short}",
+        "metrics_narrow": "会{sessions} 待{pending} 异{issues}",
+        "quota_na": "5h —",
+        "summary_fallback": "本地额度状态不可用 · F2 检查",
+        "busy_notice": "已有管理任务正在进行",
+        "running_count": "任务 {count}",
+        "cancel_hint": "Ctrl+K 取消",
+        "cancel_progress": "停止中，保留已提交结果",
+        "cycle_page": "切页",
+        "cancel_task": "停止任务",
+        "quit_title": "任务仍在运行",
+        "quit_stop": "停止可取消任务后退出",
+        "quit_wait": "等任务结束后退出",
+        "help_title": "管理面板控制说明",
+        "help_subtitle": "底部栏显示当前页高频操作；这里汇总全局切页、F2–F4 快捷键与安全边界。",
+        "palette_switch_title": "页面：{title}",
+        "palette_switch_help": "切换到 {title}",
+        "palette_next": ("下一页", "切换至右侧页面 (])"),
+        "palette_prev": ("上一页", "切换至左侧页面 ([)"),
+        "palette_cycle": ("循环切页", "按 F1 → F2 → F3 → F4 顺序切换 (Ctrl+G)"),
+        "palette_cancel": ("停止本页任务", "取消本页可中断的后台任务 (Ctrl+K)"),
+        "palette_help": ("管理面板快捷键帮助", "打开完整分组控制说明 (?)"),
+        "default_page_hints": (
+            ("Tab", "焦点", "tab"),
+            ("Enter", "操作", "enter"),
+            ("[]", "切页", "right_square_bracket"),
+            ("?", "帮助", "question_mark"),
+        ),
+    },
+    "en": {
+        "brand": "CODEXDECK",
+        "metrics_wide": "Sessions {sessions}  Pending {pending}  Issues {issues}",
+        "metrics_quota": "Sess {sessions} · Pend {pending} · 5h {short}",
+        "metrics_narrow": "S{sessions} P{pending} !{issues}",
+        "quota_na": "5h —",
+        "summary_fallback": "Local quota unavailable · check F2",
+        "busy_notice": "Management task already running",
+        "running_count": "Tasks {count}",
+        "cancel_hint": "Ctrl+K Cancel",
+        "cancel_progress": "Stopping; committed results preserved",
+        "cycle_page": "Cycle Page",
+        "cancel_task": "Cancel Task",
+        "quit_title": "Management tasks still running",
+        "quit_stop": "Stop cancellable & exit",
+        "quit_wait": "Wait & exit",
+        "help_title": "MANAGEMENT CONTROLS",
+        "help_subtitle": "Footer shows active page hints; full F2–F4 shortcuts and safety boundaries below.",
+        "palette_switch_title": "Page: {title}",
+        "palette_switch_help": "Switch to {title}",
+        "palette_next": ("Next Page", "Switch to the next page (])"),
+        "palette_prev": ("Previous Page", "Switch to the previous page ([)"),
+        "palette_cycle": ("Cycle Page", "Cycle F1 -> F2 -> F3 -> F4 (Ctrl+G)"),
+        "palette_cancel": ("Cancel Page Task", "Stop the current page's cancellable task (Ctrl+K)"),
+        "palette_help": ("Management Controls Help", "Open grouped shortcut reference (?)"),
+        "default_page_hints": (
+            ("Tab", "Focus", "tab"),
+            ("Enter", "Activate", "enter"),
+            ("[]", "Pages", "right_square_bracket"),
+            ("?", "Help", "question_mark"),
+        ),
+    },
+}
+
+HELP_SECTIONS = {
+    "zh": (
+        (
+            "全局与切页",
+            (
+                ("F1–F4", "直接切换到 运行 / Home 切换 / 会话库 / 维护 页面。"),
+                ("Alt+1..4", "在 VS Code 等拦截 F 键的终端中快速切页。"),
+                ("[ / ]", "向左 / 向右切换页面（输入框未获焦点时生效）。"),
+                ("Ctrl+G", "按 F1 → F2 → F3 → F4 顺序循环切页。"),
+                ("Ctrl+P", "打开双语命令面板，模糊搜索全 4 页操作。"),
+                ("Ctrl+K", "停止当前页可取消的后台任务（如预览或查询额度）。"),
+                ("Esc / q", "在 F2–F4 按 Esc 返回 F1 监控；q 退出（有任务时先确认）。"),
+            ),
+        ),
+        (
+            "F2 · Home 切换与额度",
+            (
+                ("j / k / ↑↓", "上下选择 Home，● 标记所有运行中的 Home。"),
+                ("r / W", "r 只查额度；W 查询额度并唤醒待测 Home。"),
+                ("d / c", "d 设为默认 Home；c 清除限制或失败标记。"),
+                ("n / x", "n 新建受管 Home；x 删除 Home（需输入名称确认）。"),
+                ("t / g / h / i", "t 开关自动轮换；g 轮换组；h 轮换记录；i Auto 配置。"),
+            ),
+        ),
+        (
+            "F3 · 会话库",
+            (
+                ("/ / Esc", "/ 聚焦工作区过滤；Esc 在详情中返回列表。"),
+                ("Space", "勾选/取消勾选当前会话（Ctrl+Space 同样可用）。"),
+                ("索引状态", "详情区展开或收起索引一致的 Home 清单，只查看，不修复。"),
+                ("a / A / u", "a 选当前可见；A 选全部匹配；u 清空选择。"),
+                ("→ / ← / e / E", "在主会话树展开/收起 Subagents（E 全部展开或收起）。"),
+                ("r / p / o / y / Y", "r 刷新；p 预览操作；o 窄屏展开/收起选项；y 复制 ID；Y 复制恢复命令。"),
+            ),
+        ),
+        (
+            "F4 · 维护与安全边界",
+            (
+                ("r / p / o", "r 重扫范围；p 预览组合维护；o 预览选中单项工具。"),
+                ("预览先行", "写操作一律先预览受影响范围、阻塞项与等价 CLI 命令。"),
+                ("后台任务", "切页保留进行中的任务；会话需在其他终端手动启动。"),
+            ),
+        ),
+    ),
+    "en": (
+        (
+            "Global & Navigation",
+            (
+                ("F1–F4", "Jump directly to Monitor / Homes / Library / Maintenance."),
+                ("Alt+1..4", "Fallback page jump when F-keys are captured by the IDE."),
+                ("[ / ]", "Switch to previous / next page (when not typing in an Input)."),
+                ("Ctrl+G", "Cycle pages F1 -> F2 -> F3 -> F4."),
+                ("Ctrl+P", "Open the bilingual command palette across all 4 pages."),
+                ("Ctrl+K", "Cancel a cancellable task on the current page."),
+                ("Esc / q", "Esc on F2–F4 returns to F1; q quits (prompts if task running)."),
+            ),
+        ),
+        (
+            "F2 · Homes & Quota",
+            (
+                ("j / k / ↑↓", "Move selection. ● marks each Home in use."),
+                ("r / W", "r refresh quota only; W refresh quota and wake Homes."),
+                ("d / c", "d set default Home; c clear limit/error markers."),
+                ("n / x", "n create managed Home; x delete Home (typed-name confirm)."),
+                ("t / g / h / i", "t toggle rotation; g groups; h rotation log; i Auto config."),
+            ),
+        ),
+        (
+            "F3 · Session Library",
+            (
+                ("/ / Esc", "/ focus workspace filter; Esc returns from detail view."),
+                ("Space", "Toggle row selection (Ctrl+Space also supported)."),
+                ("Index Status", "Toggle the list of Homes with matching indexes. This does not repair data."),
+                ("a / A / u", "a select visible; A select all matching; u clear selection."),
+                ("→ / ← / e / E", "Expand/collapse subagents in Main Tree (E toggles all)."),
+                ("r / p / o / y / Y", "r refresh; p preview action; o toggle options (narrow); y copy ID; Y copy resume cmd."),
+            ),
+        ),
+        (
+            "F4 · Maintenance & Safety",
+            (
+                ("r / p / o", "r rescan scope; p preview combo; o preview single tool."),
+                ("Preview first", "All mutations inspect scope, blockers & CLI before execute."),
+                ("Background tasks", "Tasks persist across page switches; launch sessions externally."),
+            ),
+        ),
+    ),
+}
+
+OP_LABELS = {
+    "zh": {
+        "clean": "停止后台服务",
+        "sync": "合并与共享会话",
+        "align": "补齐会话索引",
+        "vacuum": "压缩数据库",
+        "dedup-installs": "去重安装文件",
+        "delete": "删除选中会话",
+        "prune": "默认清理 4 类 · prune",
+        "prune-reviews": "只删评审记录",
+        "prune-sidechats": "只删旁聊",
+        "prune-archived": "只删已归档会话",
+        "prune-ghosts": "只删缺文件记录",
+        "prune-empty": "清理空会话（保留最近 24 小时）",
+        "prune-subagents": "删除子代理会话",
+        "repair-spawn-index": "修复子代理索引与历史",
+        "history-stats": "查看历史占用",
+        "prune-history": "删除重复分页历史",
+        "restore-history": "恢复分页历史",
+        "recover": "完成中断的删除",
+    },
+    "en": {
+        "clean": "Stop Daemons",
+        "sync": "Merge and share sessions",
+        "align": "Align session indexes",
+        "vacuum": "Vacuum DBs",
+        "dedup-installs": "Deduplicate Installs",
+        "delete": "Delete selection",
+        "prune": "Default prune (4 types)",
+        "prune-reviews": "Delete reviews only",
+        "prune-sidechats": "Delete side chats only",
+        "prune-archived": "Delete archives only",
+        "prune-ghosts": "Remove missing-file entries",
+        "prune-empty": "Prune Empty (24h Grace)",
+        "prune-subagents": "Delete subagent sessions",
+        "repair-spawn-index": "Repair Subagent Index",
+        "history-stats": "Pagination Stats",
+        "prune-history": "Remove duplicate history",
+        "restore-history": "Restore Pagination",
+        "recover": "Finalize Interrupted Deletions",
+    },
+}
+
+OP_DESCRIPTIONS = {
+    "zh": {
+        "prune": "删除自动评审、旁聊、已归档会话、缺文件记录",
+        "prune-reviews": "删除 Guardian Review 自动评审记录",
+        "prune-sidechats": "删除 Side Chat 旁聊记录",
+        "prune-archived": "永久删除已归档会话",
+        "prune-ghosts": "移除找不到会话正文的索引记录",
+        "prune-subagents": "删除子代理及附属评审，保留主会话",
+        "repair-spawn-index": "补齐子代理关系和缺失的分页历史",
+        "delete": "删除勾选项，未勾选时删除当前行",
+        "clean": "停止空闲 Codex 后台进程与残留 daemon，不影响活动终端",
+        "sync": "链接子 Home 会话目录至主 Home 并合并缺失文件与索引",
+        "align": "补齐索引、别名、路径与 Goal，解决跨 Home 不可见",
+        "vacuum": "整理并回收 SQLite 空闲页（需先确保无活跃客户端）",
+        "dedup-installs": "以硬链接合并重复安装包以回收磁盘空间",
+        "history": "勾选后扫描并补齐全部子代理分页历史（耗时较长）",
+        "history-stats": "检查分页记录、内嵌图片记录和数据库空闲页",
+        "prune-history": "清理已验证的冷分页副本，保留主 Home 和完整来源",
+        "restore-history": "选择目标 Home 并输入完整会话 UUID。",
+        "recover": "核对中断的会话删除记录并收尾剩余索引",
+    },
+    "en": {
+        "prune": "Delete reviews, side chats, archives and missing-file records",
+        "prune-reviews": "Delete automatic Guardian Review records",
+        "prune-sidechats": "Delete Side Chat conversations",
+        "prune-archived": "Permanently delete archived sessions",
+        "prune-ghosts": "Remove index entries with missing session files",
+        "prune-subagents": "Delete subagents and attached reviews. Keep roots",
+        "repair-spawn-index": "Restore subagent links and missing paged history",
+        "delete": "Delete checked rows or the current row if none are checked",
+        "clean": "Stop idle Codex daemons & background workers; keeps active terminals",
+        "sync": "Link sub-Home session dirs to main Home and merge files & indexes",
+        "align": "Backfill missing indexes, names, paths & Goals across Homes",
+        "vacuum": "Compact SQLite DBs to reclaim free pages (requires idle Homes)",
+        "dedup-installs": "Hardlink duplicate Codex installs to reclaim disk space",
+        "history": "Backfill full subagent pagination history (slower full scan)",
+        "history-stats": "Inspect pagination records, embedded image records and database free pages",
+        "prune-history": "Prune verified cold pagination copies while retaining the main Home and a complete source",
+        "restore-history": "Select a target Home and enter the full session UUID.",
+        "recover": "Review interrupted session deletions and finalize eligible indexes",
+    },
+}
+
+STATE_LABELS = {
+    "zh": {
+        "已完成": "已完成",
+        "已阻塞": "已阻塞",
+        "未执行": "未执行",
+        "执行中": "执行中",
+        "部分完成或失败": "部分完成或失败",
+    },
+    "en": {
+        "已完成": "Done",
+        "已阻塞": "Blocked",
+        "未执行": "Skipped",
+        "执行中": "Running",
+        "部分完成或失败": "Partial / Failed",
+    },
+}
+
+MAINT = {
+    "zh": {
+        "all_homes": "全部 Home",
+        "scope_title": "目标范围",
+        "scope_hint": "先选 Home，再预览单项或组合。单独删一类请到 F3。",
+        "rescan": "重新扫描",
+        "combo_title": "组合维护",
+        "combo_hint": "只运行下方勾选步骤，不包含默认清理。按 p 预览。",
+        "sync_main": "主 Home 是同步来源。请选择其他 Home 或全部 Home 作为目标。",
+        "sync_source": "同步来源",
+        "sync_target": "同步目标",
+        "history_label": "全量补齐子代理分页历史",
+        "preview_combo": "预览组合",
+        "single_title": "单项工具 · 按 o 预览",
+        "preview_single": "预览单项",
+        "history_thread": "会话 UUID",
+        "history_restore_scope": "请选择目标 Home，并输入完整的会话 UUID。",
+        "summary_title": "上次维护摘要",
+        "summary_empty": "暂无本地维护记录。所有操作在预览确认前均为只读，不会改动磁盘。",
+        "last_run_heading": "上次维护记录",
+        "env_title": "集成与环境状态",
+        "env_loading": "正在检测 编辑器 CLI 集成状态…",
+        "preview_cancelled": "已取消预览。",
+        "preview_blocked": "预览受阻，请查看阻塞原因后重试。",
+        "preview_ready": "预览已完成。",
+        "preview_readonly": "只读预览已完成。",
+        "preview_noop": "预览已完成：当前没有可执行的目标。",
+        "preview_return": "已完成检查。请返回此页重新预览。",
+        "task_execute": "执行维护",
+        "task_preview": "预览维护",
+        "task_scan": "扫描维护范围",
+        "previewing": "正在预览…",
+        "task_busy": "有任务正在运行，请在完成后重新预览。",
+        "select_step": "请至少勾选一个组合维护步骤。",
+        "checked_ok": "已核对",
+        "result_deleted": "已删除",
+        "result_saved": "已回收字节",
+        "remaining_candidates": "回读剩余候选",
+        "remaining_confirmed": "回读发现目标仍存在",
+        "result_retained": "保留原目录",
+        "session_fallback": "会话",
+        "failed_fallback": "失败",
+        "footer_hints": (
+            ("r", "重扫", "r"),
+            ("p", "预览组合", "p"),
+            ("o", "预览单项", "o"),
+            ("Tab", "焦点", "tab"),
+            ("?", "帮助", "question_mark"),
+        ),
+        "palette_rescan": ("F4 维护：重新扫描范围", "重新扫描受管 Home 与环境集成 (r)"),
+        "palette_combo": ("F4 维护：预览组合维护", "预览当前勾选的组合维护流水线 (p)"),
+        "palette_single": ("F4 维护：预览单项工具", "预览当前选中的单项维护工具 (o)"),
+        # PlanScreen
+        "plan_title": "预览受影响范围",
+        "badge_blocked": "[受阻]",
+        "badge_readonly": "[只读预览]",
+        "badge_noop": "[无需执行]",
+        "badge_confirm": "[需 ID 确认]",
+        "badge_ready": "[就绪]",
+        "summary_steps": "步骤 {count}",
+        "summary_homes": "Home {count} 个",
+        "summary_targets": "目标 {count} 项",
+        "summary_files": "实际文件 {count} 个",
+        "summary_reclaim": "预计回收 {size}",
+        "blockers_title": "[阻塞] 存在阻止执行的问题，请解决后重新预览",
+        "protected_title": "[保护与提示] 受保护项与安全边界",
+        "clean_warning": "执行前请退出会使用这些后台服务的桌面和远端客户端。",
+        "empty_readonly_note": "当前没有满 24 小时且可安全清理的空会话（24h 内新建空会话受保护）。",
+        "noop_note": "当前预览没有可执行目标，无需确认执行。",
+        "phrase_prompt": "输入唯一短 ID {phrase} 以确认删除主会话：",
+        "phrase_input": "确认 ID",
+        "phrase_locked": "[锁定]",
+        "phrase_unlocked": "[已解锁]",
+        "btn_cancel": "返回",
+        "btn_retry": "重新预览",
+        "btn_apply": "确认执行",
+        "cli_prefix": "等价命令",
+        "cli_preview_prefix": "预览命令",
+        "cli_exec_prefix": "执行命令",
+        "home_unknown": "Home 未知",
+    },
+    "en": {
+        "all_homes": "All Homes",
+        "scope_title": "Scope",
+        "scope_hint": "Choose Homes, then preview one tool or a batch. For individual categories use F3.",
+        "rescan": "Rescan",
+        "combo_title": "Combo Maintenance",
+        "combo_hint": "Press p to preview checked steps only. Default cleanup is excluded.",
+        "sync_main": "The main Home is the sync source. Select another Home or All Homes.",
+        "sync_source": "Sync source",
+        "sync_target": "Sync target",
+        "history_label": "Backfill full subagent pagination history",
+        "preview_combo": "Preview Combo",
+        "single_title": "Single Tool · o to preview",
+        "preview_single": "Preview Single",
+        "history_thread": "Session UUID",
+        "history_restore_scope": "Select a target Home and enter the full session UUID.",
+        "summary_title": "Last Run Summary",
+        "summary_empty": "No maintenance runs recorded yet. All previews are strictly read-only.",
+        "last_run_heading": "Last Maintenance Run",
+        "env_title": "Environment & Integrations",
+        "env_loading": "Checking editor CLI integrations…",
+        "preview_cancelled": "Preview cancelled.",
+        "preview_blocked": "Preview blocked; resolve blockers before applying.",
+        "preview_ready": "Preview ready.",
+        "preview_readonly": "Read-only preview ready.",
+        "preview_noop": "Preview complete: no actionable targets.",
+        "preview_return": "Preview finished; return to this page to review.",
+        "task_execute": "Execute Maintenance",
+        "task_preview": "Preview Maintenance",
+        "task_scan": "Scan Maintenance Scope",
+        "previewing": "Previewing…",
+        "task_busy": "Another task is running; wait until it finishes.",
+        "select_step": "Select at least one combo maintenance step.",
+        "checked_ok": "verified",
+        "result_deleted": "deleted",
+        "result_saved": "bytes reclaimed",
+        "remaining_candidates": "Candidates remaining on recheck",
+        "remaining_confirmed": "Confirmed target still present",
+        "result_retained": "Retained dir",
+        "session_fallback": "session",
+        "failed_fallback": "failed",
+        "footer_hints": (
+            ("r", "Rescan", "r"),
+            ("p", "Preview Combo", "p"),
+            ("o", "Preview Single", "o"),
+            ("Tab", "Focus", "tab"),
+            ("?", "Help", "question_mark"),
+        ),
+        "palette_rescan": ("F4 Maintenance: Rescan Scope", "Rescan Homes & integrations (r)"),
+        "palette_combo": ("F4 Maintenance: Preview Combo", "Preview checked combo pipeline (p)"),
+        "palette_single": ("F4 Maintenance: Preview Single Tool", "Preview selected single tool (o)"),
+        # PlanScreen
+        "plan_title": "Preview Impact & Scope",
+        "badge_blocked": "[BLOCKED]",
+        "badge_readonly": "[READ-ONLY]",
+        "badge_noop": "[NO ACTION]",
+        "badge_confirm": "[CONFIRM ID]",
+        "badge_ready": "[READY]",
+        "summary_steps": "{count} step(s)",
+        "summary_homes": "{count} Home(s)",
+        "summary_targets": "{count} target(s)",
+        "summary_files": "{count} file(s)",
+        "summary_reclaim": "Reclaim {size}",
+        "blockers_title": "[BLOCKED] Resolve these issues before applying",
+        "protected_title": "[PROTECTED] Protected items & safety notices",
+        "clean_warning": "Quit desktop or remote clients using these daemons before applying.",
+        "empty_readonly_note": "No empty sessions past the 24h grace period (recent empty sessions are protected).",
+        "noop_note": "No actionable targets in this preview; nothing to apply.",
+        "phrase_prompt": "Type short ID {phrase} to confirm main session deletion:",
+        "phrase_input": "Confirm ID",
+        "phrase_locked": "[Locked]",
+        "phrase_unlocked": "[Unlocked]",
+        "btn_cancel": "Back",
+        "btn_retry": "Re-preview",
+        "btn_apply": "Apply",
+        "cli_prefix": "CLI",
+        "cli_preview_prefix": "Preview CLI",
+        "cli_exec_prefix": "Execute CLI",
+        "home_unknown": "Unknown Home",
+    },
+}
+
+
+def normalize_lang(lang: str | None) -> str:
+    return "en" if lang == "en" else "zh"
+
+
+def page_labels(lang: str) -> tuple[str, str, str, str]:
+    return _PAGE_LABELS[normalize_lang(lang)]
+
+
+def page_titles(lang: str) -> tuple[str, str, str, str]:
+    return _PAGE_TITLES[normalize_lang(lang)]
+
+
+def mode_label(page: int, lang: str) -> str:
+    return _MODE_LABELS[normalize_lang(lang)].get(page, "CODEXDECK")
+
+
+def op_label(op: str, lang: str) -> str:
+    return OP_LABELS[normalize_lang(lang)].get(op, op)
+
+
+def op_description(op: str, lang: str) -> str:
+    return OP_DESCRIPTIONS[normalize_lang(lang)].get(op, "")
+
+
+def prune_hint(lang: str, selected: bool) -> str:
+    if normalize_lang(lang) == "en":
+        return ("Selected Home + shared copies · prune" if selected else "All Homes · codex-s prune -e")
+    return "所选 Home 及共享副本 · prune" if selected else "全部 Home · codex-s prune -e"
+
+
+def state_label(state: str, lang: str) -> str:
+    return STATE_LABELS[normalize_lang(lang)].get(state, state)
+
+
+def translate_integrations(raw: str, lang: str) -> list[tuple[bool, str]]:
+    """Parse backend.integrations() into (available, localized_text) lines."""
+    norm = normalize_lang(lang)
+    parts = [part.strip() for part in raw.split("·") if part.strip()]
+    items: list[tuple[bool, str]] = []
+    for part in parts:
+        if match := re.match(r"在\s+(\S+)\s+管理其 Codex 配置", part):
+            editor = match.group(1)
+            items.append((
+                True,
+                f"已检测到编辑器 CLI（{editor}）：可直接管理对应 Codex 配置"
+                if norm == "zh"
+                else f"Editor CLI detected ({editor}): ready for Codex configuration",
+            ))
+        elif "未检测到编辑器命令" in part:
+            items.append((
+                False,
+                "未检测到编辑器命令（code / codium / cursor）"
+                if norm == "zh"
+                else "No editor CLI detected (code / codium / cursor)",
+            ))
+        else:
+            items.append((True, part))
+    return items

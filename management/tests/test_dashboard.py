@@ -1,0 +1,348 @@
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from codexdeck.models import (
+    MonitorSnapshot,
+    ProcessIdentity,
+)
+from textual.widgets import Button, Checkbox, Input, Static, Tabs
+
+from codex_auto import cli, constants, quota, quota_view
+from codexdeck_management import dashboard, panel_data, tasks
+from codexdeck_management.i18n import BRAILLE_SPINNER
+from codexdeck_management.maintenance import MaintenancePage
+
+
+class Engine:
+    interval = 2.0
+
+    def pin_session(self, session):
+        pass
+
+
+def _setup_sandbox(tmp_path, monkeypatch):
+    from codexdeck_management import panel
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setenv("CODEX_AUTO_DIR", str(tmp_path / "state"))
+    (tmp_path / ".codex").mkdir(exist_ok=True)
+    for module in (constants, cli, quota_view, tasks, quota, panel, panel_data):
+        monkeypatch.setattr(module, "AUTO_DIR", tmp_path / "state", raising=False)
+    monkeypatch.setattr(quota, "refresh_quota", lambda *a, **kw: pytest.fail("unexpected probe"))
+
+
+@pytest.mark.parametrize("width,height", [(120, 30), (80, 24), (50, 20)])
+def test_four_pages_preserve_navigation_and_do_not_start_codex(width, height, tmp_path, monkeypatch):
+    _setup_sandbox(tmp_path, monkeypatch)
+
+    async def exercise():
+        app = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app.run_test(size=(width, height)) as pilot:
+            await pilot.pause()
+            assert app.page == 1
+            assert str(app.query_one("#deck-f2", Button).label) == "F2 Home 切换"
+            assert app.query_one("#deck-nav").region.height == 1
+            assert app.query_one("#deck-summary").region.height == 0
+            assert app.query_one("#shortcut-footer").region.height == 1
+            assert app.query_one("#shortcut-footer").region.y == height - 1
+            await pilot.press("f2")
+            await pilot.pause()
+            assert app.page == 2 and not app.query_one("#quota-scope", Checkbox).value
+            assert app.query_one("#deck-quota").region.height > 0
+            assert app.query_one("#workspace").region.height == 0
+            assert app.query_one("#deck-summary").region.height == 0
+            assert app.query_one("#shortcut-footer").region.height == 1
+            assert app.query_one("#shortcut-footer").region.y == height - 1
+            await pilot.press("ctrl+g")
+            await pilot.pause(0.25)
+            assert app.page == 3
+            assert app.query_one("#deck-library").region.height > 0
+            assert app.query_one("#shortcut-footer").region.height == 1
+            assert app.query_one("#shortcut-footer").region.y == height - 1
+            await pilot.click("#deck-f4")
+            await pilot.pause(0.25)
+            assert app.page == 4
+            assert app.query_one("#deck-maintenance").region.height > 0
+            assert app.query_one("#shortcut-footer").region.height == 1
+            assert app.query_one("#shortcut-footer").region.y == height - 1
+            await pilot.press("f1", "1", "2")
+            await pilot.pause()
+            assert app.page == 1 and app.query_one("#detail-tabs", Tabs).active == "terminal-tab"
+            assert app.query_one("#deck-zone").region.height == 0
+            assert app.query_one("#deck-summary").region.height == 0
+            await pilot.press("q")
+        assert not list(Path(tmp_path / ".codex").iterdir())
+
+    asyncio.run(exercise())
+
+
+def test_alt_keys_and_bracket_page_switching_respect_input_focus(tmp_path, monkeypatch):
+    _setup_sandbox(tmp_path, monkeypatch)
+
+    async def exercise():
+        app = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            await pilot.press("alt+3")
+            await pilot.pause(0.2)
+            assert app.page == 3
+
+            # Typing [ or ] inside an Input must NOT switch pages.
+            ws_input = app.query_one("#library-workspace", Input)
+            ws_input.focus()
+            await pilot.pause()
+            await pilot.press("left_square_bracket", "right_square_bracket")
+            await pilot.pause()
+            assert app.page == 3
+            assert ws_input.value == "[]"
+
+            # Moving focus off the Input restores [ / ] page switching.
+            app.query_one("#deck-f3", Button).focus()
+            await pilot.pause()
+            await pilot.press("right_square_bracket")
+            await pilot.pause(0.2)
+            assert app.page == 4
+            await pilot.press("left_square_bracket")
+            await pilot.pause(0.2)
+            assert app.page == 3
+            await pilot.press("alt+2")
+            await pilot.pause(0.2)
+            assert app.page == 2
+            await pilot.press("alt+1")
+            await pilot.pause()
+            assert app.page == 1
+
+    asyncio.run(exercise())
+
+
+def test_navigation_row_context_omits_question_mark_for_unmanaged(tmp_path, monkeypatch):
+    _setup_sandbox(tmp_path, monkeypatch)
+    p_managed = SimpleNamespace(pid=101, identity=ProcessIdentity(pid=101, start_time=1000))
+    p_native = SimpleNamespace(pid=202, identity=ProcessIdentity(pid=202, start_time=2000))
+    s_managed = SimpleNamespace(key="k-managed", instance_id="i1", process=p_managed, process_exited=False)
+    s_native = SimpleNamespace(key="k-native", instance_id="i2", process=p_native, process_exited=False)
+    snapshot = MonitorSnapshot(
+        "",
+        2.0,
+        [
+            SimpleNamespace(
+                instance_id="i1",
+                paths=SimpleNamespace(codex_home=Path("/tmp/work-a")),
+                sessions=[s_managed],
+            ),
+            SimpleNamespace(
+                instance_id="i2",
+                paths=SimpleNamespace(codex_home=Path("/tmp/work-b")),
+                sessions=[s_native],
+            ),
+        ],
+    )
+    monkeypatch.setattr(dashboard, "_managed", lambda proc: proc.pid == 101)
+    app = dashboard.Dashboard(Engine(), snapshot, sampling=False)
+    app._read_contexts()
+    assert app.navigation_row_context(s_managed) == "work-a · Auto"
+    assert app.navigation_row_context(s_native) == "work-b"
+
+
+def test_running_task_displays_spinner_and_elapsed_in_top_capsule(tmp_path, monkeypatch):
+    _setup_sandbox(tmp_path, monkeypatch)
+
+    async def exercise():
+        app = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            assert app.query_one("#deck-summary").region.height == 0
+
+            class DummyTask:
+                title = "预览维护"
+                cancellable = True
+                started = 0.0
+                message = "正在扫描 Home"
+
+            app.deck_task = DummyTask()
+            app._show_progress()
+            await pilot.pause()
+            capsule = str(app.query_one("#deck-count", Static).content)
+            assert any(frame in capsule for frame in BRAILLE_SPINNER)
+            assert "预览维护" in capsule
+            assert "Ctrl+K" in capsule
+            assert app.query_one("#deck-summary").region.height == 1
+            assert "正在扫描 Home" in str(app.query_one("#deck-summary", Static).content)
+
+            app.deck_task = None
+            app._show_progress()
+            await pilot.pause()
+            assert app.query_one("#deck-summary").region.height == 0
+
+    asyncio.run(exercise())
+
+
+def test_bilingual_switching_palette_and_help_modal(tmp_path, monkeypatch):
+    _setup_sandbox(tmp_path, monkeypatch)
+
+    async def exercise():
+        app = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            await pilot.press("f4")
+            await pilot.pause(0.2)
+            assert app.page == 4
+
+            # Switch language dynamically
+            app.language = "en"
+            app._on_language_changed()
+            await pilot.pause()
+            assert str(app.query_one("#deck-f2", Button).label) == "F2 Homes"
+            assert str(app.query_one("#deck-f4", Button).label) == "F4 Maintenance"
+            assert str(app.query_one("#maintenance-scope-title", Static).content) == "Scope"
+
+            cmds = app.deck_palette_commands()
+            titles = [title for title, _, _ in cmds]
+            assert any("Maintenance" in title for title in titles)
+            assert any("Rescan Scope" in title for title in titles)
+
+            # Help modal opens and closes cleanly on F4
+            await pilot.press("question_mark")
+            await pilot.pause()
+            assert len(app.screen_stack) > 1
+            await pilot.press("escape")
+            await pilot.pause()
+            assert len(app.screen_stack) == 1
+            assert isinstance(app.query_one("#deck-maintenance"), MaintenancePage)
+
+            # F3 help entries mention narrow-screen 'o' toggle consistently in both languages
+            for lang_code, expected in (("zh", "o"), ("en", "o")):
+                f3_rows = dict(dict(dashboard.HELP_SECTIONS[lang_code])[
+                    "F3 · 会话库" if lang_code == "zh" else "F3 · Session Library"
+                ])
+                assert ("索引状态" if lang_code == "zh" else "Index Status") in f3_rows
+                assert any("o" in keys and ("选项" in desc or "options" in desc) for keys, desc in f3_rows.items())
+
+            await pilot.press("f3")
+            await pilot.pause(0.2)
+            assert app.page == 3
+            await pilot.press("question_mark")
+            await pilot.pause()
+            assert len(app.screen_stack) > 1
+            await pilot.press("escape")
+            await pilot.pause()
+            assert len(app.screen_stack) == 1
+
+    asyncio.run(exercise())
+
+
+def test_active_homes_require_a_live_session(tmp_path):
+    def instance(name, *exited):
+        return SimpleNamespace(
+            paths=SimpleNamespace(codex_home=tmp_path / name),
+            sessions=[SimpleNamespace(process_exited=value) for value in exited],
+        )
+
+    snapshot = SimpleNamespace(instances=[
+        instance("first", True, False, False), instance("second", False),
+        instance("exited", True), instance("empty"),
+    ])
+    assert dashboard.Dashboard.deck_active_homes.fget(SimpleNamespace(snapshot=snapshot)) == {
+        tmp_path / "first", tmp_path / "second",
+    }
+
+
+def test_busy_warning_survives_screen_composition_and_live_progress(tmp_path, monkeypatch):
+    from codexdeck_management.panel import QuotaPage
+
+    _setup_sandbox(tmp_path, monkeypatch)
+
+    async def exercise():
+        app = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app.run_test(size=(120, 30), notifications=True) as pilot:
+            await pilot.press("f2")
+            await pilot.pause()
+            page = app.query_one(QuotaPage)
+            task = tasks.Task(page, "测试", True)
+            app.deck_task = task
+            summary = app.query_one("#deck-summary", Static)
+
+            def visible():
+                # Widget content alone did not expose broken glyphs in the overlay.
+                return app.screen._compositor.render_strips()[summary.region.y].text
+
+            for width in (120, 105, 80, 60, 50):
+                await pilot.resize_terminal(width, 30 if width >= 100 else 20)
+                assert not tasks.submit(page, "overlap", lambda _: pytest.fail(), lambda _: None)
+                task.progress("进度更新")
+                app._show_progress()
+                await pilot.pause()
+                assert "已有管理任务正在进行" in visible()
+                assert "进度更新" in visible()
+                assert not app.screen.query("Toast")
+
+            task.notice_until = 0
+            app._show_progress()
+            await pilot.pause()
+            assert "已有管理任务" not in visible()
+            assert "进度更新" in visible()
+            app.language = "en"
+            page._start_query(False)
+            await pilot.pause()
+            assert "Management task already running" in visible()
+            app.deck_task = None
+            app._show_progress()
+            await pilot.pause()
+            assert summary.region.height == 0
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(("quit_choice", "language"), [("wait", "zh"), ("stop", "en")])
+def test_parallel_tasks_show_progress_cancel_by_page_and_drain_on_quit(
+    quit_choice, language, tmp_path, monkeypatch,
+):
+    _setup_sandbox(tmp_path, monkeypatch)
+
+    async def exercise():
+        app = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        app.language = language
+        async with app.run_test(size=(50, 20)) as pilot:
+            await pilot.press("f2", "f3")
+            quota = tasks.Task(app.pages[2], "Quota", True, "quota")
+            config = tasks.Task(app.pages[2], "Config", False, "config")
+            library = tasks.Task(app.pages[3], "Library", True, "read")
+            quota.progress("Checking")
+            library.progress("Scanning")
+            active = (quota, config, library)
+            monkeypatch.setattr(dashboard, "running", lambda _: active)
+            app._show_progress()
+            await pilot.pause()
+
+            summary = app.query_one("#deck-summary", Static)
+            rendered = app.screen._compositor.render_strips()
+            lines = [rendered[row].text for row in range(summary.region.y, summary.region.bottom)]
+            assert any("F2 Quota" in line and "Checking" in line for line in lines)
+            assert any("F2 Config" in line for line in lines)
+            assert any("F3 Library" in line and "Ctrl+K" in line for line in lines)
+
+            app.query_one("#library-workspace", Input).focus()
+            await pilot.press("ctrl+k")
+            assert library.stop.is_set() and not quota.stop.is_set()
+            await pilot.press("f1", "ctrl+k")
+            assert not quota.stop.is_set() and not config.stop.is_set()
+
+            await pilot.press("q")
+            assert all(task.title in app.screen.explanation for task in active)
+            await pilot.press("escape", "q")
+            await pilot.click(f"#{quit_choice}")
+            assert app._quit_when_ready and not app._monitor_closing
+            assert quota.stop.is_set() == (quit_choice == "stop")
+            assert not config.stop.is_set()
+
+            active = (config,)
+            app._show_progress()
+            assert not app._monitor_closing
+            active = ()
+            app._show_progress()
+            assert app._monitor_closing
+
+    asyncio.run(exercise())
