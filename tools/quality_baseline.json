@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "review_threshold": {
+    "cyclomatic_complexity": 20,
+    "ruff_hard_limit": 44
+  },
+  "complex_functions": [
+    "codexdeck.codex.events.normalize_rollout_record",
+    "codexdeck.codex.rollout.RolloutReader._terminal_metadata_backfill_step",
+    "codexdeck.codex.terminal.TerminalStore.apply",
+    "codexdeck.codex.terminal.TerminalStore.reconcile_children",
+    "codexdeck.codex.file_tail.RegularFileTailCollector.read",
+    "codexdeck.presentation.text._session_summary_lines",
+    "codexdeck.presentation.tui.activity.timeline_entries",
+    "codexdeck.presentation.tui.activity._timeline_line",
+    "codexdeck.presentation.tui.diagnosis._diagnosis_renderable",
+    "codexdeck.state_summaries.SummaryDerivationMixin._agent_tree",
+    "codexdeck.utils.CommandRunner.run_result"
+  ],
+  "large_module_line_limits": {
+    "src/codexdeck/codex/terminal.py": 1300,
+    "src/codexdeck/state_machine.py": 1600,
+    "src/codexdeck/codex/events.py": 1500,
+    "src/codexdeck/engine.py": 1400,
+    "src/codexdeck/models.py": 1300,
+    "src/codexdeck/presentation/tui/textual_app.py": 1300,
+    "src/codexdeck/codex/rollout.py": 1300
+  }
+}
