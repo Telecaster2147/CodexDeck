@@ -1,0 +1,76 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codexdeck"
+dynamic = ["version"]
+description = "Read-only operations console for Codex sessions, tools, terminals, and network health"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["codex", "network", "monitoring", "terminal", "tui"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: System :: Monitoring",
+]
+dependencies = [
+    "rich==15.0.0",
+    "textual==8.2.8",
+    "tomli==2.4.1; python_version < '3.11'",
+]
+
+[project.urls]
+Homepage = "https://github.com/Telecaster2147/CodexDeck"
+Repository = "https://github.com/Telecaster2147/CodexDeck"
+Issues = "https://github.com/Telecaster2147/CodexDeck/issues"
+
+[project.scripts]
+codexdeck = "codexdeck.cli:run"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["codexdeck*"]
+
+[tool.setuptools.package-data]
+"codexdeck.presentation.tui" = ["*.tcss"]
+
+[tool.setuptools.dynamic]
+version = {attr = "codexdeck.config.VERSION"}
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM", "C90"]
+mccabe.max-complexity = 44
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src"]
+mypy_path = "src"
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[tool.coverage.run]
+source = ["src"]
+
+[tool.coverage.report]
+fail_under = 85
+skip_empty = true
+
+[[tool.mypy.overrides]]
+module = ["rich", "rich.*", "textual", "textual.*", "tomllib", "tomli"]
+ignore_missing_imports = true

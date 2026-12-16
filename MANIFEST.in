@@ -1,0 +1,5 @@
+include LICENSE README.md README.en.md
+include CHANGELOG.md CONTRIBUTING.md SECURITY.md
+include install.sh uninstall.sh
+recursive-include docs *.md
+prune tests
