@@ -1,0 +1,1404 @@
+"""F3 shared and independent Codex session library."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+from codexdeck.presentation.tui.theme import state_colors
+from rich.cells import cell_len
+from rich.text import Text
+from textual import events, on, work
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Container, Horizontal, Vertical, VerticalScroll
+from textual.timer import Timer
+from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
+
+from . import library_data, maintenance_backend
+from .i18n import MAINT, op_description, op_label, prune_hint
+from .library_data import Entry, Library, entry_display_name
+from .maintenance import present_plans
+from .page_help import category_hint, show_page_help
+from .panel_common import MarkedCheckbox
+from .sessions import fmt_size, fmt_ts
+from .tasks import submit
+
+CATEGORIES_ZH = {
+    "main": "主会话树",
+    "all": "全部分类",
+    "empty": "空会话",
+    "archived": "已归档",
+    "review": "自动评审",
+    "sidechat": "旁聊",
+    "ghost": "正文文件缺失",
+    "fork_ancestor": "Fork 祖先",
+    "other": "其他",
+    "unindexed": "索引缺失",
+}
+CATEGORIES_EN = {
+    "main": "Main Tree",
+    "all": "All Sessions",
+    "empty": "Empty",
+    "archived": "Archived",
+    "review": "Guardian Review",
+    "sidechat": "Side Chat",
+    "ghost": "Missing file",
+    "fork_ancestor": "Fork Ancestor",
+    "other": "Other",
+    "unindexed": "Unindexed",
+}
+CATEGORIES = CATEGORIES_ZH
+
+OPERATIONS = (
+    "sync",
+    "align",
+    "repair-spawn-index",
+    "prune",
+    "prune-reviews",
+    "prune-sidechats",
+    "prune-archived",
+    "prune-ghosts",
+    "prune-subagents",
+    "delete",
+)
+
+_INPUT_SAFE_ACTIONS = {"show_library"}
+_NON_TABLE_PASS_ACTIONS = {"toggle_row"}
+
+
+def _category_options(lang: str) -> list[tuple[str, str]]:
+    labels = CATEGORIES_EN if lang == "en" else CATEGORIES_ZH
+    return [(title, key) for key, title in labels.items()]
+
+
+def _operation_options(lang: str) -> list[tuple[str, str]]:
+    return [(op_label(key, lang), key) for key in OPERATIONS]
+
+
+def _tree_branches(entries: list[Entry]) -> list[tuple[Entry, list[tuple[Entry, int]]]]:
+    """Group subagent descendants under each main session root via DFS."""
+    children: dict[str, list[Entry]] = defaultdict(list)
+    for entry in entries:
+        if entry.category == "subagent" and entry.record:
+            for parent in entry.record.parent_ids:
+                children[parent].append(entry)
+
+    branches: list[tuple[Entry, list[tuple[Entry, int]]]] = []
+    visited: set[str] = set()
+    for root in (item for item in entries if item.category == "main"):
+        if root.key in visited:
+            continue
+        descendants: list[tuple[Entry, int]] = []
+        stack = [(root, 0)]
+        while stack:
+            entry, depth = stack.pop()
+            if entry.key in visited:
+                continue
+            visited.add(entry.key)
+            if depth > 0:
+                descendants.append((entry, depth))
+            stack.extend(
+                (child, depth + 1)
+                for child in reversed(children[entry.thread])
+                if child.copies.keys() & entry.copies.keys()
+            )
+        branches.append((root, descendants))
+    return branches
+
+
+def _tree(entries: list[Entry]) -> list[tuple[Entry, int]]:
+    result: list[tuple[Entry, int]] = []
+    for root, descendants in _tree_branches(entries):
+        result.append((root, 0))
+        result.extend(descendants)
+    return result
+
+
+def _unique_prefix(entry: Entry, entries: list[Entry], home: Path) -> str:
+    others = {item.thread for item in entries if item.thread != entry.thread and home in item.copies}
+    length = next(
+        (
+            count
+            for count in range(8, len(entry.thread) + 1)
+            if not any(other.startswith(entry.thread[:count]) for other in others)
+        ),
+        len(entry.thread),
+    )
+    return entry.thread[:length]
+
+
+def _truncate_cells(text: str, max_cells: int, *, middle: bool = False) -> str:
+    if max_cells <= 0:
+        return ""
+    if cell_len(text) <= max_cells:
+        return text
+    if max_cells == 1:
+        return "…"
+    if not middle:
+        out = []
+        used = 0
+        for ch in text:
+            w = cell_len(ch)
+            if used + w > max_cells - 1:
+                break
+            out.append(ch)
+            used += w
+        return "".join(out) + "…"
+    # Middle truncation keeps the path basename visible when space is tight.
+    budget = max_cells - 1
+    head_budget = max(1, budget // 3)
+    tail_budget = max(1, budget - head_budget)
+    head = []
+    used = 0
+    for ch in text:
+        w = cell_len(ch)
+        if used + w > head_budget:
+            break
+        head.append(ch)
+        used += w
+    tail = []
+    used = 0
+    for ch in reversed(text):
+        w = cell_len(ch)
+        if used + w > tail_budget:
+            break
+        tail.append(ch)
+        used += w
+    return "".join(head) + "…" + "".join(reversed(tail))
+
+
+def _compact_ts(ts: int) -> str:
+    raw = fmt_ts(ts)
+    return raw[5:16] if len(raw) >= 16 else raw
+
+
+def _subagent_badge(count: int, expanded: bool, lang: str, *, compact: bool) -> str:
+    prefix = "" if expanded else "+"
+    if compact:
+        return f"({prefix}{count})"
+    if lang == "en":
+        noun = "subagent" if count == 1 else "subagents"
+        return f"({prefix}{count} {noun})"
+    return f"({prefix}{count} 子代理)"
+
+
+class LibraryTable(DataTable):
+    """DataTable that uses left/right arrows for main-tree subagent branches."""
+
+    def _page(self) -> LibraryPage | None:
+        node = self.parent
+        while node is not None:
+            if isinstance(node, LibraryPage):
+                return node
+            node = node.parent
+        return None
+
+    def on_click(self, event: events.Click) -> None:
+        # Leave the selection column, header, leaves and flat views to DataTable.
+        meta = event.style.meta
+        row = meta.get("row")
+        if (event.button != 1 or meta.get("column") != 1 or not isinstance(row, int)
+                or not 0 <= row < self.row_count):
+            return
+        page = self._page()
+        if page is None or not page._in_main_tree():
+            return
+        key = self.ordered_rows[row].key.value
+        if key not in page._branch_roots or key not in page._visible:
+            return
+        event.prevent_default()
+        event.stop()
+        self.focus()
+        page._current = page._visible[key]
+        page.action_toggle_branch()
+
+    def action_cursor_right(self) -> None:
+        page = self._page()
+        if page is not None and page._in_main_tree():
+            page.action_expand_branch()
+            return
+        super().action_cursor_right()
+
+    def action_cursor_left(self) -> None:
+        page = self._page()
+        if page is not None and page._in_main_tree():
+            page.action_collapse_branch()
+            return
+        super().action_cursor_left()
+
+
+class LibraryPage(Container):
+    CSS_PATH = "library.tcss"
+    BINDINGS = [
+        Binding("escape", "show_library", "会话列表", show=False),
+        Binding("space", "toggle_row", "选中当前行", show=False),
+        Binding("ctrl+space", "toggle_row", "选中当前行", show=False),
+        Binding("j", "cursor_down", "下一行", show=False),
+        Binding("k", "cursor_up", "上一行", show=False),
+        Binding("slash", "focus_search", "搜索工作区", show=False),
+        Binding("e", "toggle_branch", "展开/收起子代理", show=False),
+        Binding("E", "toggle_all_branches", "全部展开/收起子代理", show=False),
+        Binding("right", "expand_branch", "展开子代理", show=False),
+        Binding("left", "collapse_branch", "收起子代理", show=False),
+        Binding("a", "select_visible", "选中可见", show=False),
+        Binding("A", "select_all_matching", "选全部匹配", show=False),
+        Binding("u", "clear_selection", "清空选择", show=False),
+        Binding("r", "refresh_library", "刷新", show=False),
+        Binding("p", "preview_action", "预览操作", show=False),
+        Binding("y", "copy_id", "复制 ID", show=False),
+        Binding("Y", "copy_resume", "复制恢复命令", show=False),
+        Binding("o", "toggle_options", "选项", show=False),
+    ]
+
+    def __init__(self) -> None:
+        super().__init__(id="deck-library")
+        self._lang = "zh"
+        self._library: Library | None = None
+        self._visible: dict[str, Entry] = {}
+        self._displayed_keys: list[str] = []
+        self._checked: set[str] = set()
+        self._expanded_roots: set[str] = set()
+        self._branch_roots: set[str] = set()
+        self._parent_by_key: dict[str, str] = {}
+        self._current: Entry | None = None
+        self._command = ""
+        self._details: Entry | None = None
+        self._details_lang = ""
+        self._in_flight: tuple[str, str, int] | None = None
+        self._preview_timer: Timer | None = None
+        self._preview_seq = 0
+        self._base_summary = ""
+        self._col_spec: tuple[tuple[str, str, int], ...] = ()
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="library-header"):
+            yield Static("会话库", id="library-summary")
+            yield Button("用法", id="library-guide", variant="primary")
+            yield Button("全选 A", id="library-select-all")
+            yield Button("清空 u", id="library-select-none")
+        with Horizontal(id="library-filters"):
+            yield Input(placeholder="工作区 /", compact=True, id="library-workspace")
+            yield Select(
+                _category_options("zh"),
+                value="main",
+                allow_blank=False,
+                compact=True,
+                id="library-category",
+            )
+            yield Select([("全部 Home", "")], value="", allow_blank=False, compact=True, id="library-home")
+            yield Button("展开子代理 E", id="library-expand-toggle")
+            yield Button("刷新 r", id="library-refresh")
+        with Horizontal(id="library-area"):
+            with Vertical(id="library-list"):
+                yield LibraryTable(
+                    id="library-table",
+                    cursor_type="row",
+                    cursor_foreground_priority="renderable",
+                )
+            with Vertical(id="library-inspector"):
+                with VerticalScroll(id="library-inspector-scroll"):
+                    yield Static("移动光标自动预览，或按 Enter 查看详情。", id="library-detail")
+                    yield Static("", id="library-health")
+                    yield Static("", id="library-resume")
+                with Horizontal(id="library-inspector-actions"):
+                    yield Button("索引状态", id="library-health-toggle", disabled=True)
+                    yield Button("复制 ID y", id="library-copy-id", disabled=True)
+                    yield Button("复制恢复 Y", id="library-copy-resume", disabled=True)
+                    yield Button("返回 Esc", id="library-return")
+        yield Static("", id="library-action-hint", markup=False)
+        with Vertical(id="library-action-bar"):
+            with Horizontal(id="library-actions"):
+                yield Select(
+                    _operation_options("zh"),
+                    value="repair-spawn-index",
+                    allow_blank=False,
+                    compact=True,
+                    id="library-action",
+                )
+                yield Button("选项", id="library-options-btn")
+                yield Button("预览 p", id="library-preview", variant="primary")
+            with Horizontal(id="library-options"):
+                yield MarkedCheckbox("含子代理", compact=True, id="library-subagents")
+                yield MarkedCheckbox("仅所选树", compact=True, id="library-this-tree", value=True)
+                yield MarkedCheckbox("全量补历史", compact=True, id="library-history")
+            with Horizontal(id="empty-bar"):
+                yield Static(
+                    "仅显示无对话回合的空会话 · 默认保护最近 24 小时 · 预览确认后才会清理",
+                    id="empty-banner",
+                )
+                yield Button("预览清理空会话 · 全部匹配", id="empty-preview", variant="primary")
+        yield Static("", id="library-status")
+
+    def on_mount(self) -> None:
+        self._lang = "en" if getattr(self.app, "language", "zh") == "en" else "zh"
+        self._sync_responsive_classes()
+        self._ensure_table_columns()
+        self.apply_language(self._lang)
+
+    def _table_inner_width(self) -> int:
+        table = self.query_one(DataTable)
+        if table.scrollable_content_region.width > 0:
+            return max(30, table.scrollable_content_region.width - 1)
+        if table.size.width > 0:
+            return max(30, table.size.width - 1)
+        width = self.size.width or 120
+        if width >= 100:
+            return max(30, ((width - 2) * 3 // 5) - 3)
+        return max(30, width - 5)
+
+    def _table_col_spec(self) -> tuple[tuple[str, str, int], ...]:
+        avail = self._table_inner_width()
+        en = self._lang == "en"
+        sel_h = "Sel" if en else "选"
+        sess_h = "Session" if en else "会话"
+        ws_h = "Workspace" if en else "工作区"
+        act_h = "Active" if en else "活动"
+        if avail >= 64:
+            rem = avail - 32  # 5 cols * 2 pad + (3 + 8 + 11)
+            ws_w = max(10, min(20, rem * 2 // 5))
+            sess_w = max(14, rem - ws_w)
+            return (
+                ("sel", sel_h, 3),
+                ("session", sess_h, sess_w),
+                ("id", "ID", 8),
+                ("ws", ws_h, ws_w),
+                ("active", act_h, 11),
+            )
+        if avail >= 48:
+            sess_w = max(16, avail - 30)  # 4 cols * 2 pad + (3 + 8 + 11)
+            return (
+                ("sel", sel_h, 3),
+                ("session", sess_h, sess_w),
+                ("id", "ID", 8),
+                ("active", act_h, 11),
+            )
+        sess_w = max(14, avail - 17)  # 3 cols * 2 pad + (3 + 8)
+        return (
+            ("sel", sel_h, 3),
+            ("session", sess_h, sess_w),
+            ("id", "ID", 8),
+        )
+
+    def _ensure_table_columns(self) -> None:
+        table = self.query_one(DataTable)
+        spec = self._table_col_spec()
+        if spec == self._col_spec and table.columns:
+            return
+        self._col_spec = spec
+        table.clear(columns=True)
+        for key, title, width in spec:
+            table.add_column(title, width=width, key=key)
+
+    def _in_main_tree(self) -> bool:
+        return self.query_one("#library-category", Select).value == "main"
+
+    def _is_tight(self) -> bool:
+        return bool(self.size.width and self.size.width < 72)
+
+    def _is_narrow_bar(self) -> bool:
+        return bool(self.size.width and self.size.width < 96)
+
+    def _sync_responsive_classes(self) -> None:
+        width = self.size.width or 120
+        self.set_class(width < 100, "library-compact")
+        self.set_class(width < 96, "library-narrow-bar")
+        self.set_class(width < 72, "library-tight")
+
+    def _set_button_label(self, selector: str, label: str) -> None:
+        button = self.query_one(selector, Button)
+        if str(button.label) != label:
+            button.label = label
+            button.refresh(layout=True)
+
+    def _set_select_options(
+        self,
+        selector: str,
+        options: list[tuple[str, str]],
+        value: str,
+    ) -> None:
+        select = self.query_one(selector, Select)
+        with select.prevent(Select.Changed):
+            select.set_options(options)
+            select.value = value
+            prompt = next((label for label, opt_val in options if opt_val == value), None)
+            if prompt is not None:
+                try:
+                    select.query_one("SelectCurrent").update(prompt)
+                except Exception:
+                    pass
+
+    def apply_language(self, lang: str) -> None:
+        self._lang = "en" if lang == "en" else "zh"
+        if not self.is_mounted:
+            return
+        en = self._lang == "en"
+        tight = self._is_tight()
+        list_box = self.query_one("#library-list")
+        inspector_box = self.query_one("#library-inspector")
+        list_box.border_title = "Sessions" if en else "会话列表"
+        inspector_box.border_title = "Inspector" if en else "会话详情"
+        list_box.refresh()
+        inspector_box.refresh()
+        self.query_one("#library-workspace", Input).placeholder = "Workspace /" if en else "工作区 /"
+
+        self._set_button_label("#library-guide", "Guide" if en else "用法")
+        self.query_one("#library-guide").tooltip = (
+            "Find, resume and delete sessions. Explain filters and operations." if en
+            else "找回会话、复制恢复命令、按范围删除。点击查看所有分类和操作。"
+        )
+        cat_val = self.query_one("#library-category", Select).value
+        cat_key = cat_val if isinstance(cat_val, str) and cat_val else "main"
+        self._set_select_options("#library-category", _category_options(self._lang), cat_key)
+        self.query_one("#library-category").tooltip = category_hint(cat_key, self._lang)
+
+        home_val = self.query_one("#library-home", Select).value
+        home_label = "All Homes" if en else "全部 Home"
+        homes = self._library.homes if self._library else []
+        valid_home = home_val if isinstance(home_val, str) and home_val in {str(p) for p in homes} else ""
+        self._set_select_options(
+            "#library-home",
+            [(home_label, ""), *((path.name, str(path)) for path in homes)],
+            valid_home,
+        )
+
+        action_val = self.query_one("#library-action", Select).value
+        action_key = action_val if isinstance(action_val, str) and action_val else "repair-spawn-index"
+        self._set_select_options("#library-action", _operation_options(self._lang), action_key)
+        self._action_hint()
+
+        self._set_button_label(
+            "#library-select-all",
+            ("All" if tight else "All A") if en else ("全选" if tight else "全选 A"),
+        )
+        self._set_button_label(
+            "#library-select-none",
+            ("Clr" if tight else "Clear u") if en else ("清空" if tight else "清空 u"),
+        )
+        self._set_button_label(
+            "#library-refresh",
+            "↻" if tight else ("Refresh r" if en else "刷新 r"),
+        )
+        self._set_button_label("#library-options-btn", "Opts" if en else "选项")
+        self._set_button_label(
+            "#library-preview",
+            ("Preview" if tight else "Preview p") if en else ("预览" if tight else "预览 p"),
+        )
+        for cb_id, label in (
+            ("#library-subagents", "Subagents" if en else "含子代理"),
+            ("#library-this-tree", "This tree" if en else "仅所选树"),
+            ("#library-history", "Full history" if en else "全量补历史"),
+        ):
+            cb = self.query_one(cb_id, Checkbox)
+            cb.label = label
+            cb.refresh(layout=True)
+
+        self.query_one("#empty-banner", Static).update(
+            "Empty sessions only (no turns) · 24h grace protected · Preview required"
+            if en
+            else "仅显示无对话回合的空会话 · 默认保护最近 24 小时 · 预览确认后才会清理"
+        )
+        self._set_button_label(
+            "#library-health-toggle",
+            ("Idx" if tight else "Index Status") if en else ("索引" if tight else "索引状态"),
+        )
+        self._set_button_label(
+            "#library-copy-id",
+            "ID y" if tight else ("Copy ID y" if en else "复制 ID y"),
+        )
+        self._set_button_label(
+            "#library-copy-resume",
+            "Cmd Y" if tight else ("Resume Y" if en else "复制恢复 Y"),
+        )
+        self._set_button_label("#library-return", "Back" if en else "返回 Esc")
+        if self._details is None:
+            self._reset_detail()
+
+        self._ensure_table_columns()
+        self._update_expand_button()
+        self._draw()
+        if self._details is not None and self._details.key in self._visible:
+            self._open_detail(self._details, focus_inspector=False)
+
+    def footer_hints(self, lang: str) -> tuple[tuple[str, str, str], ...]:
+        en = lang == "en"
+        if self.has_class("empty-only"):
+            return (
+                ("Space", "Mark" if en else "选中", "space"),
+                ("a", "Visible" if en else "可见", "a"),
+                ("A", "All" if en else "全选", "A"),
+                ("p", "Prune" if en else "预览清理", "p"),
+                ("/", "Filter" if en else "筛选", "slash"),
+                ("?", "Help" if en else "帮助", "question_mark"),
+            )
+        if self._in_main_tree():
+            return (
+                ("Space", "Mark" if en else "选中", "space"),
+                ("e", "Branch" if en else "子代理", "e"),
+                ("E", "All" if en else "全展开", "E"),
+                ("p", "Preview" if en else "预览", "p"),
+                ("/", "Filter" if en else "筛选", "slash"),
+                ("y", "Copy ID" if en else "复制ID", "y"),
+                ("?", "Help" if en else "帮助", "question_mark"),
+            )
+        return (
+            ("Space", "Mark" if en else "选中", "space"),
+            ("a", "Visible" if en else "可见", "a"),
+            ("p", "Preview" if en else "预览", "p"),
+            ("/", "Filter" if en else "筛选", "slash"),
+            ("y", "Copy ID" if en else "复制ID", "y"),
+            ("?", "Help" if en else "帮助", "question_mark"),
+        )
+
+    def palette_commands(self, lang: str) -> list[tuple[str, str, Callable[[], object]]]:
+        en = lang == "en"
+
+        def switch_category(cat: str) -> None:
+            self.query_one("#library-category", Select).value = cat
+
+        return [
+            (
+                "Library: Refresh index (r)" if en else "会话库: 刷新索引 (r)",
+                "Rescan rollout files and SQLite indexes" if en else "重新扫描正文与 SQLite 索引",
+                self.action_refresh_library,
+            ),
+            (
+                "Library: Filter workspace (/)" if en else "会话库: 搜索工作区 (/)",
+                "Focus workspace search input" if en else "聚焦工作区筛选输入框",
+                self.action_focus_search,
+            ),
+            (
+                "Library: Toggle row selection (Space)" if en else "会话库: 选中/取消当前行 (Space)",
+                "Mark or unmark highlighted session" if en else "勾选或取消当前高亮会话",
+                self.action_toggle_row,
+            ),
+            (
+                "Library: Select visible (a)" if en else "会话库: 选中可见行 (a)",
+                "Mark rows currently visible in viewport" if en else "选中当前视口内可见的会话",
+                self.action_select_visible,
+            ),
+            (
+                "Library: Select all matching (A)" if en else "会话库: 选全部匹配 (A)",
+                "Mark all sessions matching current filter" if en else "选中当前筛选条件下全部会话",
+                self.action_select_all_matching,
+            ),
+            (
+                "Library: Clear selection (u)" if en else "会话库: 清空选择 (u)",
+                "Clear all marked sessions" if en else "取消全部勾选",
+                self.action_clear_selection,
+            ),
+            (
+                "Library: Toggle branch subagents (e)" if en else "会话库: 展开/收起当前子代理 (e)",
+                "Expand or collapse subagents under selected main session"
+                if en
+                else "展开或收起当前主会话的子代理分支",
+                self.action_toggle_branch,
+            ),
+            (
+                "Library: Expand/collapse all subagents (E)" if en else "会话库: 全部展开/收起子代理 (E)",
+                "Toggle all subagent branches in main tree" if en else "切换主会话树中全部子代理展开状态",
+                self.action_toggle_all_branches,
+            ),
+            (
+                "Library: Preview operation (p)" if en else "会话库: 预览操作 (p)",
+                "Open safe preview plan before execution" if en else "打开当前维护或空会话清理安全预览",
+                self.action_preview_action,
+            ),
+            (
+                "Library: Copy thread ID (y)" if en else "会话库: 复制会话 ID (y)",
+                "Copy full thread UUID to clipboard" if en else "复制完整线程 UUID 到剪贴板",
+                self.action_copy_id,
+            ),
+            (
+                "Library: Copy resume command (Y)" if en else "会话库: 复制恢复命令 (Y)",
+                "Copy codex-auto resume command" if en else "复制 codex-auto 恢复命令",
+                self.action_copy_resume,
+            ),
+            (
+                "Library: View Main Tree" if en else "会话库: 切换至主会话树",
+                "Show main sessions and grouped subagents" if en else "查看主会话与可折叠子代理树",
+                lambda: switch_category("main"),
+            ),
+            (
+                "Library: View Empty Sessions" if en else "会话库: 切换至空会话独立视图",
+                "Inspect empty initialization-only sessions (24h protected)"
+                if en
+                else "查看仅初始化无回合的空会话（24h 保护）",
+                lambda: switch_category("empty"),
+            ),
+        ]
+
+    def refresh_page(self) -> None:
+        if self._library is None:
+            self._load()
+
+    def _status(self, message: str) -> None:
+        self.query_one("#library-status", Static).update(Text(message))
+
+    def _load(self) -> None:
+        title = "Scan library" if self._lang == "en" else "读取会话库"
+        loading = "Reading session index..." if self._lang == "en" else "正在读取会话索引。"
+        if submit(
+            self, title, self._scan, self._loaded, failed=self._status, cancellable=True, lane="read"
+        ):
+            self._status(loading)
+        else:
+            self._status(MAINT[self._lang]["task_busy"])
+
+    @staticmethod
+    def _scan(task) -> Library:
+        maintenance_backend.check_read_contention(allow_quota=True)
+        result = library_data.read_library()
+        task.checkpoint()
+        return result
+
+    def _loaded(self, library: Library) -> None:
+        self._library = library
+        valid_keys = {item.key for item in library.entries}
+        self._checked.intersection_update(valid_keys)
+        self._expanded_roots.intersection_update(valid_keys)
+        self._details = None
+        self._details_lang = ""
+        self._in_flight = None
+        self._command = ""
+        self._reset_detail()
+        old = self.query_one("#library-home", Select).value
+        all_label = "All Homes" if self._lang == "en" else "全部 Home"
+        valid_home = old if isinstance(old, str) and old in {str(path) for path in library.homes} else ""
+        self._set_select_options(
+            "#library-home",
+            [(all_label, ""), *((path.name, str(path)) for path in library.homes)],
+            valid_home,
+        )
+        self._action_hint()
+        self._draw()
+        if not library.entries:
+            self._status(
+                "No sessions in selected Home scope." if self._lang == "en" else "当前 Home 范围没有会话记录。"
+            )
+        elif str(self.query_one("#library-status", Static).content) in {
+            "正在读取会话索引。",
+            "Reading session index...",
+        }:
+            self._status("")
+
+    def _reset_detail(self) -> None:
+        hint = (
+            "Move cursor to auto-preview (wide) or press Enter for details."
+            if self._lang == "en"
+            else "移动光标自动预览，或按 Enter 查看详情。"
+        )
+        self.query_one("#library-detail", Static).update(hint)
+        self.query_one("#library-health", Static).display = False
+        resume = self.query_one("#library-resume", Static)
+        resume.update("")
+        resume.display = False
+        for name in ("copy-id", "copy-resume", "health-toggle"):
+            self.query_one(f"#library-{name}", Button).disabled = True
+
+    def _selected_home(self) -> Path | None:
+        value = self.query_one("#library-home", Select).value
+        return Path(value) if isinstance(value, str) and value else None
+
+    def _all_branches_expanded(self) -> bool:
+        return bool(self._branch_roots) and self._branch_roots.issubset(self._expanded_roots)
+
+    def _update_expand_button(self) -> None:
+        if not self.is_mounted:
+            return
+        btn = self.query_one("#library-expand-toggle", Button)
+        in_main = self._in_main_tree()
+        has_branches = bool(self._branch_roots)
+        btn.disabled = not (in_main and has_branches)
+        expanded = self._all_branches_expanded()
+        tight = self._is_tight()
+        en = self._lang == "en"
+        if tight:
+            if expanded:
+                label = "-Sub" if en else "-子"
+            else:
+                label = "+Sub" if en else "+子"
+        elif expanded:
+            label = "Collapse E" if en else "收起子代理 E"
+        else:
+            label = "Expand E" if en else "展开子代理 E"
+        self._set_button_label("#library-expand-toggle", label)
+
+    def _update_summary_text(self) -> None:
+        if not self.is_mounted:
+            return
+        selected_count = len(self._checked)
+        if self._lang == "en":
+            suffix = f" · {selected_count} sel" if selected_count else ""
+        else:
+            suffix = f" · 已选 {selected_count}" if selected_count else ""
+        self.query_one("#library-summary", Static).update(self._base_summary + suffix)
+
+    def _cancel_auto_preview(self) -> None:
+        if self._preview_timer is not None:
+            self._preview_timer.stop()
+            self._preview_timer = None
+
+    def _schedule_auto_preview(self, item: Entry | None) -> None:
+        self._cancel_auto_preview()
+        if item is None or (self.size.width or 0) < 100:
+            return
+        self._preview_seq += 1
+        seq = self._preview_seq
+        self._preview_timer = self.set_timer(0.15, lambda: self._run_auto_preview(seq, item))
+
+    def _details_match(self, item: Entry | None) -> bool:
+        return item is not None and self._details == item and self._details_lang == self._lang
+
+    def _run_auto_preview(self, seq: int, item: Entry) -> None:
+        self._preview_timer = None
+        if not self.is_mounted or seq != self._preview_seq:
+            return
+        if (self.size.width or 0) < 100 or self._current != item or item.key not in self._visible:
+            return
+        if self._details_match(item):
+            return
+        self._open_detail(item, seq=seq, focus_inspector=False)
+
+    def _table_colors(self) -> Mapping[str, str]:
+        try:
+            theme = self.app.current_theme
+            return state_colors(theme.dark, theme.name)
+        except Exception:
+            return state_colors(True)
+
+    @staticmethod
+    def _row_mark(checked: bool, info_color: str) -> Text:
+        return Text("[x]", style=f"bold {info_color}") if checked else Text("[ ]", style="dim")
+
+    def _draw(self) -> None:
+        if self._library is None:
+            return
+        table = self.query_one(DataTable)
+        target_key = self._current.key if self._current else None
+        category = self.query_one("#library-category", Select).value
+        workspace = self.query_one("#library-workspace", Input).value.strip().casefold()
+        home = self._selected_home()
+        entries = [
+            item
+            for item in self._library.entries
+            if home is None or home in item.file_homes or home in item.copies
+        ]
+        empty = category == "empty"
+        self.set_class(empty, "empty-only")
+        entries = [item for item in entries if (item.category == "empty") == empty]
+
+        visible_items: dict[str, Entry] = {}
+        display_rows: list[tuple[Entry, int, int, bool, bool]] = []
+        # tuple: (entry, depth, subagent_count, expanded, is_last_child)
+        self._branch_roots = set()
+        self._parent_by_key = {}
+
+        if category == "main":
+            for root, descendants in _tree_branches(entries):
+                root_match = not workspace or workspace in root.workspace.casefold()
+                matched_desc = (
+                    [(d, depth) for d, depth in descendants if workspace in d.workspace.casefold()]
+                    if workspace
+                    else descendants
+                )
+                if workspace and not root_match and not matched_desc:
+                    continue
+                shown_desc = matched_desc if (workspace and matched_desc) else descendants
+                auto_expand = bool(workspace and matched_desc)
+                is_expanded = bool(shown_desc) and (auto_expand or root.key in self._expanded_roots)
+
+                visible_items[root.key] = root
+                for child, _ in shown_desc:
+                    visible_items[child.key] = child
+                    self._parent_by_key[child.key] = root.key
+                if shown_desc:
+                    self._branch_roots.add(root.key)
+
+                display_rows.append((root, 0, len(shown_desc), is_expanded, False))
+                if is_expanded:
+                    last_idx = len(shown_desc) - 1
+                    for idx, (child, depth) in enumerate(shown_desc):
+                        display_rows.append((child, depth, 0, False, idx == last_idx))
+        else:
+            flat = [
+                entry
+                for entry in entries
+                if (category == "all" or entry.category == category)
+                and (not workspace or workspace in entry.workspace.casefold())
+            ]
+            for entry in flat:
+                visible_items[entry.key] = entry
+                display_rows.append((entry, 0, 0, False, False))
+
+        self._visible = visible_items
+        self._displayed_keys = [item.key for item, *_ in display_rows]
+        self._checked.intersection_update(self._visible)
+
+        if self._details and self._details.key not in self._visible:
+            self._details = None
+            self._details_lang = ""
+            self._command = ""
+            self._reset_detail()
+            self.query_one("#library-area").remove_class("show-details")
+
+        en = self._lang == "en"
+        if empty:
+            size = sum(item.size for item in self._visible.values())
+            self._base_summary = (
+                f"Empty {len(self._visible)} · {fmt_size(size)} · 24h protected"
+                if en
+                else f"空会话 {len(self._visible)} · {fmt_size(size)} · 保留最近 24 小时"
+            )
+        else:
+            counts = {
+                key: sum(entry.category == key for entry in entries)
+                for key in ("main", "archived", "subagent")
+            }
+            total_bytes = sum(i.size for i in entries)
+            self._base_summary = (
+                f"Main {counts['main']} · Arch {counts['archived']} · "
+                f"Sub {counts['subagent']} · {fmt_size(total_bytes)}"
+                if en
+                else f"主会话 {counts['main']} · 归档 {counts['archived']} · "
+                f"子代理 {counts['subagent']} · {fmt_size(total_bytes)}"
+            )
+
+        self._update_expand_button()
+        self._update_summary_text()
+
+        # If previously focused row was a collapsed subagent, land on its parent root.
+        if target_key and target_key not in self._displayed_keys:
+            parent_key = self._parent_by_key.get(target_key)
+            if parent_key and parent_key in self._displayed_keys:
+                target_key = parent_key
+
+        compact_badge = self._is_tight()
+        colors = self._table_colors()
+        self._ensure_table_columns()
+        col_widths = {key: width for key, _, width in self._col_spec}
+        sess_w = col_widths["session"]
+        ws_w = col_widths.get("ws")
+        has_active = "active" in col_widths
+        cursor_row = 0
+        with table.prevent(DataTable.RowHighlighted):
+            table.clear()
+            for row_idx, (item, depth, sub_count, expanded, is_last) in enumerate(display_rows):
+                name = entry_display_name(item, self._lang)
+                prefix = ""
+                prefix_style = ""
+                badge = ""
+                if depth > 0:
+                    branch = "└─ " if is_last else "├─ "
+                    prefix = "  " * max(0, depth - 1) + branch
+                    prefix_style = "dim"
+                elif sub_count > 0:
+                    prefix = "▼ " if expanded else "▶ "
+                    prefix_style = "bold"
+                    badge = " " + _subagent_badge(
+                        sub_count, expanded, self._lang, compact=compact_badge
+                    )
+                warn = " !" if (item.missing or item.conflict) else ""
+                name_budget = max(4, sess_w - cell_len(prefix) - cell_len(badge) - cell_len(warn))
+                cell = Text()
+                if prefix:
+                    cell.append(prefix, style=prefix_style)
+                cell.append(_truncate_cells(name, name_budget))
+                if badge:
+                    cell.append(badge, style="dim")
+                if warn:
+                    cell.append(warn, style=f"bold {colors['warning']}")
+
+                mark = self._row_mark(item.key in self._checked, colors["info"])
+                row_cells: list[Text | str] = [mark, cell, item.thread[:8]]
+                if ws_w is not None:
+                    row_cells.append(Text(_truncate_cells(item.workspace, ws_w, middle=True)))
+                if has_active:
+                    row_cells.append(_compact_ts(item.record.updated_at) if item.record else "—")
+                table.add_row(*row_cells, key=item.key)
+                if item.key == target_key:
+                    cursor_row = row_idx
+
+            if display_rows:
+                table.move_cursor(row=cursor_row, scroll=False)
+                self._current = display_rows[cursor_row][0]
+            else:
+                self._current = None
+
+        self._marks()
+        if (self.size.width or 0) >= 100 and self._current is not None and not self._details_match(self._current):
+            self._schedule_auto_preview(self._current)
+
+    def _marks(self) -> None:
+        self._update_summary_text()
+        if self.has_class("empty-only"):
+            en = self._lang == "en"
+            if self._checked:
+                label = (
+                    f"{len(self._checked)} selected" if en else f"已选 {len(self._checked)} 条"
+                )
+            else:
+                label = "All matching" if en else "全部匹配"
+            prefix = "Preview Prune Empty" if en else "预览清理空会话"
+            self._set_button_label("#empty-preview", f"{prefix} · {label}")
+        table = self.query_one(DataTable)
+        column = next(iter(table.columns), None)
+        if column is not None:
+            info_color = self._table_colors()["info"]
+            for key in self._displayed_keys:
+                mark = self._row_mark(key in self._checked, info_color)
+                table.update_cell(key, column, mark)
+
+    @on(Select.Changed, "#library-action")
+    @on(Select.Changed, "#library-home")
+    @on(Checkbox.Changed, "#library-this-tree")
+    def _action_hint(self) -> None:
+        op = self.query_one("#library-action", Select).value
+        if not isinstance(op, str) or op not in OPERATIONS:
+            return
+        tree = op in {"prune-subagents", "repair-spawn-index"}
+        options = {
+            "library-subagents": op == "delete",
+            "library-this-tree": tree,
+            "library-history": op in {"sync", "align"},
+        }
+        for key, enabled in options.items():
+            self.query_one(f"#{key}", Checkbox).display = enabled
+        self.query_one("#library-options-btn", Button).disabled = not any(options.values())
+        en = self._lang == "en"
+        selected = self._selected_home() is not None
+        scope = ("Home + shared copies" if selected else "All Homes") if en else (
+            "所选 Home 及共享副本" if selected else "全部 Home"
+        )
+        if tree:
+            one = self.query_one("#library-this-tree", Checkbox).value
+            if one:
+                scope = "Selected tree" if en else "仅所选主会话树"
+            else:
+                scope += " · All trees" if en else " · 全部主会话树"
+        elif op == "delete":
+            scope = "Selection" if en else "按选择删除"
+        else:
+            if op == "prune":
+                scope = prune_hint(self._lang, selected)
+            scope += " · Ignores row filters and checks" if en else " · 不按筛选或勾选"
+        hint = self.query_one("#library-action-hint", Static)
+        hint.update(f"{scope}\n{op_description(op, self._lang)}")
+
+    @on(Input.Changed, "#library-workspace")
+    @on(Select.Changed, "#library-home")
+    def filters(self) -> None:
+        self._draw()
+
+    @on(Select.Changed, "#library-category")
+    def category_changed(self) -> None:
+        selector = self.query_one("#library-category", Select)
+        selector.tooltip = category_hint(selector.value, self._lang)
+        self._cancel_auto_preview()
+        self._preview_seq += 1
+        self._draw()
+        if hasattr(self.app, "_refresh_page_footer"):
+            self.app._refresh_page_footer()
+
+    @on(Input.Submitted, "#library-workspace")
+    def search_submitted(self) -> None:
+        self.query_one(DataTable).focus()
+
+    @on(DataTable.RowHighlighted, "#library-table")
+    def highlighted(self, event: DataTable.RowHighlighted) -> None:
+        key = event.row_key.value
+        if key in self._visible:
+            item = self._visible[key]
+            self._current = item
+            if (self.size.width or 0) >= 100:
+                if self._details_match(item):
+                    return
+                if self._in_flight and self._in_flight[:2] == (item.key, self._lang):
+                    return
+                self._schedule_auto_preview(item)
+
+    @on(DataTable.RowSelected, "#library-table")
+    def detail_selected(self, event: DataTable.RowSelected) -> None:
+        item = self._visible.get(event.row_key.value)
+        if item:
+            self._open_detail(item)
+
+    def _open_detail(
+        self,
+        item: Entry,
+        *,
+        seq: int | None = None,
+        focus_inspector: bool | None = None,
+    ) -> None:
+        self._cancel_auto_preview()
+        if seq is None:
+            self._preview_seq += 1
+            seq = self._preview_seq
+        if focus_inspector is None:
+            focus_inspector = (self.size.width or 0) < 100
+        self._in_flight = (item.key, self._lang, seq)
+        home = self._selected_home() or item.home
+        self._fetch_detail(item, home, self._lang, seq, focus_inspector)
+
+    @work(thread=True, exclusive=True, group="library-detail")
+    def _fetch_detail(
+        self,
+        item: Entry,
+        home: Path,
+        lang: str,
+        seq: int,
+        focus_inspector: bool,
+    ) -> None:
+        try:
+            data = library_data.detail(item, home, lang=lang)
+        except Exception as exc:
+            self.app.call_from_thread(self._detail_failed, seq, str(exc) or type(exc).__name__)
+            return
+        self.app.call_from_thread(self._apply_detail, item, data, lang, seq, focus_inspector)
+
+    def _detail_failed(self, seq: int, message: str) -> None:
+        if self._in_flight and self._in_flight[2] == seq:
+            self._in_flight = None
+        if seq == self._preview_seq:
+            self._status(message)
+
+    def _apply_detail(
+        self,
+        item: Entry,
+        data: tuple[str, str, str],
+        lang: str,
+        seq: int,
+        focus_inspector: bool,
+    ) -> None:
+        if self._in_flight and self._in_flight[2] == seq:
+            self._in_flight = None
+        if (
+            not self.is_mounted
+            or seq != self._preview_seq
+            or self._current != item
+            or item.key not in self._visible
+        ):
+            return
+        summary, healthy, resume = data
+        self._details = item
+        self._details_lang = lang
+        self._command, suggestion = resume.split("\n", 1)
+        if suggestion:
+            summary += "\n" + suggestion
+        self.query_one("#library-detail", Static).update(Text(summary))
+        health = self.query_one("#library-health", Static)
+        health.update(Text(healthy))
+        health.display = False
+        self.query_one("#library-health-toggle", Button).disabled = not healthy
+        resume_node = self.query_one("#library-resume", Static)
+        resume_node.update(Text(self._command))
+        resume_node.display = bool(self._command)
+        self.query_one("#library-copy-id", Button).disabled = False
+        self.query_one("#library-copy-resume", Button).disabled = item.path is None or not self._command
+        area = self.query_one("#library-area")
+        if focus_inspector:
+            area.add_class("show-details")
+            if self.display:
+                self.query_one("#library-copy-id", Button).focus()
+        elif (self.size.width or 0) >= 100:
+            area.remove_class("show-details")
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        focused = self.app.focused
+        if isinstance(focused, Input) and action not in _INPUT_SAFE_ACTIONS:
+            return False
+        if action in _NON_TABLE_PASS_ACTIONS and isinstance(focused, (Button, Checkbox, Select)):
+            return False
+        return True
+
+    def action_show_library(self) -> None:
+        focused = self.app.focused
+        area = self.query_one("#library-area")
+        if isinstance(focused, Input):
+            self.query_one(DataTable).focus()
+            return
+        if "show-details" in area.classes:
+            area.remove_class("show-details")
+        self.query_one(DataTable).focus()
+
+    def action_focus_search(self) -> None:
+        self.query_one("#library-workspace", Input).focus()
+
+    def action_cursor_down(self) -> None:
+        if self.app.focused is self.query_one("#library-inspector-scroll"):
+            self.query_one("#library-inspector-scroll", VerticalScroll).scroll_down(animate=False)
+            return
+        self.query_one(DataTable).action_cursor_down()
+
+    def action_cursor_up(self) -> None:
+        if self.app.focused is self.query_one("#library-inspector-scroll"):
+            self.query_one("#library-inspector-scroll", VerticalScroll).scroll_up(animate=False)
+            return
+        self.query_one(DataTable).action_cursor_up()
+
+    def action_toggle_row(self) -> None:
+        if self._current:
+            self._checked.symmetric_difference_update({self._current.key})
+            self._marks()
+
+    def action_select_visible(self) -> None:
+        self._select_visible()
+
+    def action_select_all_matching(self) -> None:
+        self._checked = set(self._visible)
+        self._marks()
+
+    def action_clear_selection(self) -> None:
+        self._checked.clear()
+        self._marks()
+
+    def action_refresh_library(self) -> None:
+        self._load()
+
+    def action_preview_action(self) -> None:
+        self._preview()
+
+    def action_copy_id(self) -> None:
+        target = self._details or self._current
+        if target is None:
+            return
+        self.app.copy_to_clipboard(target.thread)
+        self._status("Copied thread ID." if self._lang == "en" else "已复制会话 ID。")
+
+    def action_copy_resume(self) -> None:
+        if self._details and self._command:
+            self.app.copy_to_clipboard(self._command)
+            self._status("Copied resume command." if self._lang == "en" else "已复制恢复命令。")
+            return
+        if self._current and self._current.path is not None:
+            home = self._selected_home() or self._current.home
+            _, _, resume = library_data.detail(self._current, home, lang=self._lang)
+            command = resume.split("\n", 1)[0]
+            if command:
+                self.app.copy_to_clipboard(command)
+                self._status("Copied resume command." if self._lang == "en" else "已复制恢复命令。")
+
+    def action_toggle_options(self) -> None:
+        if self._is_narrow_bar() and not self.has_class("empty-only"):
+            self.toggle_class("show-options")
+
+    def _current_root_key(self) -> str | None:
+        if not self._current:
+            return None
+        if self._current.key in self._branch_roots:
+            return self._current.key
+        return self._parent_by_key.get(self._current.key)
+
+    def action_toggle_branch(self) -> None:
+        if not self._in_main_tree():
+            return
+        root_key = self._current_root_key()
+        if not root_key:
+            return
+        if root_key in self._expanded_roots:
+            self._expanded_roots.discard(root_key)
+            if self._current and self._current.key != root_key:
+                self._current = self._visible.get(root_key, self._current)
+        else:
+            self._expanded_roots.add(root_key)
+        self._draw()
+
+    def action_expand_branch(self) -> None:
+        if not self._in_main_tree() or not self._current:
+            return
+        root_key = self._current_root_key()
+        if not root_key:
+            return
+        if root_key not in self._expanded_roots:
+            self._expanded_roots.add(root_key)
+            self._draw()
+        elif self._current.key == root_key:
+            # Move cursor to first child when already expanded.
+            idx = self._displayed_keys.index(root_key) if root_key in self._displayed_keys else -1
+            if idx >= 0 and idx + 1 < len(self._displayed_keys):
+                next_key = self._displayed_keys[idx + 1]
+                if self._parent_by_key.get(next_key) == root_key:
+                    self.query_one(DataTable).move_cursor(row=idx + 1, scroll=True)
+
+    def action_collapse_branch(self) -> None:
+        if not self._in_main_tree() or not self._current:
+            return
+        root_key = self._current_root_key()
+        if not root_key:
+            return
+        if root_key in self._expanded_roots or self._current.key != root_key:
+            self._expanded_roots.discard(root_key)
+            self._current = self._visible.get(root_key, self._current)
+            self._draw()
+
+    def action_toggle_all_branches(self) -> None:
+        if not self._in_main_tree() or not self._branch_roots:
+            return
+        if self._all_branches_expanded():
+            self._expanded_roots.clear()
+            if self._current and self._current.key in self._parent_by_key:
+                parent_key = self._parent_by_key[self._current.key]
+                self._current = self._visible.get(parent_key, self._current)
+        else:
+            self._expanded_roots.update(self._branch_roots)
+        self._draw()
+
+    def on_resize(self) -> None:
+        old_tight = self.has_class("library-tight")
+        self._sync_responsive_classes()
+        if not self.has_class("library-narrow-bar"):
+            self.remove_class("show-options")
+        if (self.size.width or 0) >= 100:
+            self.query_one("#library-area").remove_class("show-details")
+            if self._current is not None and not self._details_match(self._current):
+                self._schedule_auto_preview(self._current)
+        if old_tight != self.has_class("library-tight"):
+            self.apply_language(self._lang)
+        elif self._library is not None:
+            self.call_after_refresh(self._sync_table_layout)
+
+    def _sync_table_layout(self) -> None:
+        if self.is_mounted and self._library is not None and self._table_col_spec() != self._col_spec:
+            self._draw()
+
+    def _select_visible(self) -> None:
+        table = self.query_one(DataTable)
+        count = max(0, table.scrollable_content_region.height - table.header_height)
+        start = table.scroll_offset.y
+        self._checked.update(self._displayed_keys[start:start + count])
+        self._marks()
+
+    def _delete(self, selected: Path | None) -> None:
+        entries = [self._visible[key] for key in self._visible if key in self._checked]
+        if not entries and self._current:
+            entries = [self._current]
+        if not entries or self._library is None:
+            self._status(
+                "Select sessions to preview deletion." if self._lang == "en" else "请选择要预览删除的会话。"
+            )
+            return
+        steps_by_home: dict[Path, dict] = {}
+        confirmations = []
+        subagents = self.query_one("#library-subagents", Checkbox).value
+        for entry in entries:
+            home = selected or entry.home
+            row = entry.copies.get(home)
+            if row is None:
+                msg = (
+                    f"{entry.thread} lacks an index in {home}. Preview Align session indexes on F4."
+                    if self._lang == "en"
+                    else f"{entry.thread} 缺索引。到 F4 选 {home.name} → 补齐会话索引 → 预览单项。"
+                )
+                self._status(msg)
+                return
+            step = steps_by_home.setdefault(
+                home,
+                {"op": "delete", "home": str(home), "targets": [], "subagents": subagents},
+            )
+            step["targets"].append(entry.thread)
+            if row.category == "main":
+                step["allow_main"] = True
+            if row.category == "main" or row.thread_source == "user":
+                confirmations.append(_unique_prefix(entry, self._library.entries, home))
+        present_plans(
+            self,
+            list(steps_by_home.values()),
+            self._status,
+            phrase=" ".join(dict.fromkeys(confirmations)),
+            refreshed=self._load,
+        )
+
+    def _preview_empty(self) -> None:
+        entries = [
+            item
+            for key, item in self._visible.items()
+            if item.empty and (not self._checked or key in self._checked)
+        ]
+        if not entries:
+            self._status(
+                "No empty sessions in current filter." if self._lang == "en" else "当前筛选范围内没有空会话。"
+            )
+            return
+        selected = self._selected_home()
+        if any(e.conflict or not e.record or (selected and selected not in e.copies) for e in entries):
+            self._status(
+                "Check the Home and preview Align session indexes on F4. Resolve file conflicts first."
+                if self._lang == "en"
+                else "缺索引请到 F4 预览「补齐会话索引」。正文冲突请先核对各 Home 文件。"
+            )
+            return
+        step = {
+            "op": "prune-empty",
+            "home": str(selected) if selected else None,
+            "targets": [entry.thread for entry in entries],
+        }
+        present_plans(self, [step], self._status, refreshed=self._load)
+
+    def _selected_tree(self, selected: Path | None) -> tuple[Path, str] | None:
+        entry = self._current
+        if not self._library or not entry or entry.key not in self._visible or entry.conflict:
+            return None
+        home = selected or entry.home
+        row = entry.copies.get(home)
+        if not row:
+            return None
+        if row.category == "main":
+            return home, row.id
+        root_id = row.root_main_id
+        for root in self._library.entries:
+            if root.thread == root_id and not root.conflict:
+                root_row = root.copies.get(home)
+                if root_row and root_row.category == "main":
+                    return home, root_row.id
+        return None
+
+    def _preview(self) -> None:
+        if self.has_class("empty-only"):
+            self._preview_empty()
+            return
+        operation = self.query_one("#library-action", Select).value
+        selected = self._selected_home()
+        if operation == "delete":
+            self._delete(selected)
+            return
+        step = {"op": operation, "home": str(selected) if selected else None}
+        if operation in {"sync", "align"}:
+            step["history"] = self.query_one("#library-history", Checkbox).value
+        if operation in {"repair-spawn-index", "prune-subagents"}:
+            if self.query_one("#library-this-tree", Checkbox).value:
+                tree = self._selected_tree(selected)
+                if not tree:
+                    self._status(
+                        "Select Main Tree and a root. For missing indexes, preview Align session indexes on F4."
+                        if self._lang == "en"
+                        else "选「主会话树」并定位主会话，缺索引到 F4 补齐。"
+                    )
+                    return
+                home, thread = tree
+                step.update(home=str(home), thread=thread)
+            else:
+                step["all"] = True
+        present_plans(self, [step], self._status, refreshed=self._load)
+
+    @on(Button.Pressed)
+    def choose(self, event: Button.Pressed) -> None:
+        name = event.button.id
+        actions = {
+            "library-guide": lambda: show_page_help(self, OPERATIONS, _category_options(self._lang)),
+            "library-refresh": self._load,
+            "library-return": self.action_show_library,
+            "library-select-all": self.action_select_all_matching,
+            "library-select-none": self.action_clear_selection,
+            "library-expand-toggle": self.action_toggle_all_branches,
+            "library-options-btn": self.action_toggle_options,
+            "library-preview": self._preview,
+            "empty-preview": self._preview_empty,
+            "library-copy-id": self.action_copy_id,
+            "library-copy-resume": self.action_copy_resume,
+        }
+        if name in actions:
+            actions[name]()
+        if name == "library-health-toggle":
+            health = self.query_one("#library-health", Static)
+            health.display = not health.display

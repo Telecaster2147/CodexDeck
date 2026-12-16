@@ -1,0 +1,438 @@
+import asyncio
+import json
+import sqlite3
+import time
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from test_sessions import CHILD, MAIN, library
+from textual.app import App, ComposeResult
+from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
+
+from codexdeck_management import library_data, tasks
+from codexdeck_management.library import LibraryPage
+
+
+def test_library_groups_shared_body_and_keeps_independent_same_id(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    first, shared, independent = library(tmp_path, 3)
+    (shared / "sessions").symlink_to(first / "sessions")
+    (shared / "archived_sessions").symlink_to(first / "archived_sessions")
+    (independent / "sessions").mkdir()
+    original = next((first / "sessions").glob(f"*{MAIN}*"))
+    extra = independent / "sessions" / original.name
+    extra.write_bytes(original.read_bytes())
+    with sqlite3.connect(independent / "state_5.sqlite") as db:
+        db.execute(
+            "INSERT INTO threads VALUES(?,?,?,?,?,?,?,?)",
+            (MAIN, str(extra), 99, "cli", "user", 0, "openai", "independent"),
+        )
+    data = library_data.read_library()
+    rows = [entry for entry in data.entries if entry.thread == MAIN]
+    assert len(rows) == 2 and data.total_files == 4
+    assert all(row.conflict for row in rows)
+    assert rows[0].home == independent
+    assert rows[1].missing == {shared}
+    assert len([entry for entry in data.entries if entry.thread == CHILD and entry.path]) == 1
+    detail, _, command = library_data.detail(rows[1], first)
+    assert "缺失 SQLite 索引" in detail
+    assert "Goal" in detail
+    assert MAIN in command
+    assert command.startswith("codex-auto --auto-home .codex ")
+
+
+class LibraryHarness(App):
+    CSS_PATH = Path(library_data.__file__).with_name("library.tcss")
+    language = "zh"
+
+    def compose(self) -> ComposeResult:
+        yield LibraryPage()
+
+
+def _add_session(
+    home: Path,
+    tid: str,
+    *,
+    cwd: str = "",
+    updated_at: int = 10,
+    thread_source: str = "user",
+    parent_id: str | None = None,
+    empty: bool = False,
+) -> Path:
+    path = home / "sessions" / f"rollout-{tid}.jsonl"
+    meta = {
+        "type": "session_meta",
+        "payload": {
+            "id": tid,
+            "source": "cli",
+            "thread_source": thread_source,
+            "cwd": cwd,
+            **({"timestamp": "2020-01-01T00:00:00Z"} if empty else {}),
+        },
+    }
+    lines = [json.dumps(meta)]
+    if not empty:
+        lines.append(json.dumps({"type": "response_item"}))
+    path.write_text("\n".join(lines) + "\n")
+    if empty:
+        old = time.time() - 90000
+        import os
+
+        os.utime(path, (old, old))
+    with sqlite3.connect(home / "state_5.sqlite") as db:
+        db.execute(
+            "INSERT INTO threads VALUES(?,?,?,?,?,?,?,?)",
+            (tid, str(path), updated_at, "cli", thread_source, 0, "openai", None),
+        )
+        if parent_id:
+            db.execute("INSERT INTO thread_spawn_edges VALUES(?,?)", (parent_id, tid))
+    return path
+
+
+def test_library_keyboard_detail_and_explicit_batch_scope(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    library(tmp_path, 1)
+
+    async def check():
+        app = LibraryHarness()
+        async with app.run_test(size=(80, 26)) as pilot:
+            page = app.query_one(LibraryPage)
+            page.refresh_page()
+            await pilot.pause(0.2)
+            table = page.query_one(DataTable)
+            # Main tree defaults collapsed: only MAIN row displayed, CHILD grouped under it.
+            assert table.row_count == 1
+            assert len(page._visible) == 2
+            table.focus()
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            detail = page.query_one("#library-detail", Static)
+            assert MAIN in str(detail.content)
+            assert "show-details" in page.query_one("#library-area").classes
+            await pilot.press("escape")
+            assert "show-details" not in page.query_one("#library-area").classes
+
+            # Space and ctrl+space toggle row check; u clears; A selects all matching.
+            await pilot.press("space")
+            assert len(page._checked) == 1
+            assert "[x]" in str(table.get_cell_at((0, 0)))
+            assert "已选 1" in str(page.query_one("#library-summary", Static).content)
+            await pilot.press("ctrl+space")
+            assert not page._checked
+            assert "[ ]" in str(table.get_cell_at((0, 0)))
+            await pilot.press("A")
+            assert len(page._checked) == 2
+            await pilot.press("u")
+            assert not page._checked
+
+            await pilot.click("#library-select-all")
+            assert len(page._checked) == 2
+            page.query_one("#library-workspace", Input).value = "a missing workspace"
+            await pilot.pause()
+            assert table.row_count == 0 and not page._checked
+            page.query_one("#library-workspace", Input).value = ""
+            page.query_one("#library-category", Select).value = "archived"
+            await pilot.pause()
+            assert table.row_count == 1
+
+    asyncio.run(check())
+
+
+def test_subagent_expand_collapse_and_search_auto_expand(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    (root,) = library(tmp_path, 1)
+    second_main = str(UUID(int=20))
+    _add_session(root, second_main, cwd="/ws/alpha", updated_at=50)
+    with sqlite3.connect(root / "state_5.sqlite") as db:
+        db.execute("ALTER TABLE threads ADD COLUMN cwd TEXT DEFAULT ''")
+        db.execute("UPDATE threads SET cwd=? WHERE id=?", ("/ws/parent", MAIN))
+        db.execute("UPDATE threads SET cwd=? WHERE id=?", ("/ws/sub-target", CHILD))
+        db.execute("UPDATE threads SET cwd=? WHERE id=?", ("/ws/alpha", second_main))
+
+    async def check():
+        app = LibraryHarness()
+        async with app.run_test(size=(100, 26)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            await pilot.pause(0.05)
+            table = page.query_one(DataTable)
+            table.focus()
+            assert table.row_count == 2  # second_main + MAIN (collapsed)
+
+            # Move to MAIN row (row 1, updated_at=1 < 50)
+            await pilot.press("j")
+            await pilot.pause(0.05)
+            assert page._current is not None and page._current.thread == MAIN
+
+            # Right arrow expands subagents; left arrow collapses.
+            await pilot.press("right")
+            await pilot.pause(0.05)
+            assert table.row_count == 3
+            await pilot.press("left")
+            await pilot.pause(0.05)
+            assert table.row_count == 2
+
+            # 'e' expands, moving into child with 'j' then pressing 'e' collapses back to parent.
+            await pilot.press("e")
+            await pilot.pause(0.05)
+            assert table.row_count == 3
+            await pilot.press("j")
+            await pilot.pause(0.05)
+            assert page._current is not None and page._current.thread == CHILD
+            await pilot.press("e")
+            await pilot.pause(0.05)
+            assert table.row_count == 2
+            assert page._current is not None and page._current.thread == MAIN
+
+            # 'E' expands all / collapses all.
+            await pilot.press("E")
+            await pilot.pause(0.05)
+            assert table.row_count == 3
+            await pilot.press("E")
+            await pilot.pause(0.05)
+            assert table.row_count == 2
+
+            # Workspace search matching a subagent auto-expands its parent branch.
+            await pilot.press("slash")
+            assert app.focused is page.query_one("#library-workspace", Input)
+            page.query_one("#library-workspace", Input).value = "sub-target"
+            await pilot.pause(0.05)
+            assert table.row_count == 2  # MAIN parent + matching CHILD subagent
+            assert CHILD in {page._visible[k].thread for k in page._displayed_keys}
+
+            # Clearing search restores collapsed default.
+            page.query_one("#library-workspace", Input).value = ""
+            await pilot.pause(0.05)
+            assert table.row_count == 2
+
+    asyncio.run(check())
+
+
+def test_wide_auto_preview_debounce_stale_and_bilingual_hooks(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    (root,) = library(tmp_path, 1)
+    second_main = str(UUID(int=21))
+    _add_session(root, second_main, cwd="/ws/beta", updated_at=50)
+
+    calls: list[str] = []
+    real_detail = library_data.detail
+
+    def tracked_detail(entry, home, *, lang="zh"):
+        calls.append(entry.thread)
+        return real_detail(entry, home, lang=lang)
+
+    monkeypatch.setattr(library_data, "detail", tracked_detail)
+
+    copied: list[str] = []
+
+    async def check():
+        app = LibraryHarness()
+        monkeypatch.setattr(app, "copy_to_clipboard", copied.append)
+        async with app.run_test(size=(120, 30)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            await pilot.pause(0.25)
+            assert page._details is not None
+            assert second_main in str(page.query_one("#library-detail", Static).content)
+            assert "show-details" not in page.query_one("#library-area").classes
+
+            calls.clear()
+            table = page.query_one(DataTable)
+            table.focus()
+            # Rapid cursor movements cancel earlier debounce and load only final row.
+            await pilot.press("j")
+            await pilot.pause(0.04)
+            await pilot.press("k")
+            await pilot.pause(0.04)
+            await pilot.press("j")
+            assert calls == []
+            await pilot.pause(0.25)
+            assert calls == [MAIN]
+            assert MAIN in str(page.query_one("#library-detail", Static).content)
+
+            # Stale completion with older seq is ignored.
+            old_item = next(item for item in page._visible.values() if item.thread == second_main)
+            page._apply_detail(old_item, ("STALE", "", "\n"), "zh", page._preview_seq - 1, False)
+            assert "STALE" not in str(page.query_one("#library-detail", Static).content)
+
+            # Copy ID (y) and copy resume (Y).
+            await pilot.press("y", "Y")
+            assert copied[0] == MAIN
+            assert MAIN in copied[1]
+
+            # Bilingual hooks + Dashboard interface.
+            assert page.footer_hints("zh")
+            assert page.footer_hints("en")
+            assert len(page.palette_commands("en")) >= 10
+            page.apply_language("en")
+            await pilot.pause(0.25)
+            assert "Body" in str(page.query_one("#library-detail", Static).content)
+            assert "Main" in str(page.query_one("#library-summary", Static).content)
+
+    asyncio.run(check())
+
+
+def test_empty_view_isolation_and_banner(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    (root,) = library(tmp_path, 1)
+    empty_id = str(UUID(int=99))
+    _add_session(root, empty_id, updated_at=99, empty=True)
+
+    async def check():
+        app = LibraryHarness()
+        async with app.run_test(size=(110, 28)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            await pilot.pause(0.05)
+            # main & all must exclude empty sessions.
+            assert empty_id not in {e.thread for e in page._visible.values()}
+            select = page.query_one("#library-category", Select)
+            select.value = "all"
+            await pilot.pause(0.05)
+            assert empty_id not in {e.thread for e in page._visible.values()}
+
+            # empty shows only empty sessions, banner, and dedicated button.
+            select.value = "empty"
+            await pilot.pause(0.22)
+            assert [e.thread for e in page._visible.values()] == [empty_id]
+            assert page.query_one("#empty-banner", Static).display
+            assert page.query_one("#empty-preview", Button).display
+            assert not page.query_one("#library-actions").display
+            assert not page.query_one("#library-options").display
+
+            page.query_one(DataTable).focus()
+            await pilot.press("space")
+            await pilot.pause(0.05)
+            assert "已选 1 条" in str(page.query_one("#empty-preview", Button).label)
+
+            # Switching back clears invisible selection, details, and resume command.
+            select.value = "main"
+            await pilot.pause(0.05)
+            assert not page._checked
+            assert page._details is None
+            assert not page._command
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("height", [17, 20])
+def test_all_controls_fit_supported_widths(height, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    (root,) = library(tmp_path, 1)
+    _add_session(root, str(UUID(int=99)), updated_at=99, empty=True)
+
+    async def check():
+        app = LibraryHarness()
+        async with app.run_test(size=(50, height)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            for width in (50, 60, 72, 80, 96, 120):
+                await pilot.resize_terminal(width, height)
+                await pilot.pause(0.05)
+                for mode in ("main", "empty"):
+                    page.query_one("#library-category", Select).value = mode
+                    await pilot.pause(0.05)
+                    assert page.query_one(DataTable).region.height >= 4
+                    assert page.query_one(DataTable).max_scroll_x == 0, f"h-overflow at {width}x{height}"
+                    for selector in ("#library-select-all", "#library-select-none", "#library-refresh"):
+                        btn = page.query_one(selector, Button)
+                        assert btn.region.right <= width, f"{selector} overflow at {width}x{height}"
+                        assert btn.region.bottom <= height
+                    if mode == "main":
+                        preview = page.query_one("#library-preview", Button)
+                        assert preview.region.right <= width
+                        assert preview.region.bottom <= height
+                        if width < 96:
+                            page.action_toggle_options()
+                            await pilot.pause(0.05)
+                            for cb_id in ("#library-subagents", "#library-this-tree", "#library-history"):
+                                cb = page.query_one(cb_id, Checkbox)
+                                assert cb.region.right <= width
+                                assert cb.region.bottom <= height
+                            page.action_toggle_options()
+                    else:
+                        empty_btn = page.query_one("#empty-preview", Button)
+                        assert empty_btn.region.right <= width
+                        assert empty_btn.region.bottom <= height
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", [(50, 20), (110, 32)])
+def test_click_session_toggles_its_own_branch(tmp_path, monkeypatch, size):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    (root,) = library(tmp_path, 1)
+    _add_session(root, str(UUID(int=20)), cwd="/ws/alpha", updated_at=50)
+
+    async def check():
+        app = LibraryHarness()
+        async with app.run_test(size=size) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            await pilot.pause()
+            table = page.query_one(DataTable)
+            assert table.row_count == 2 and table.cursor_row == 0
+            opened = []
+            monkeypatch.setattr(page, "_open_detail", lambda item, **kw: None if kw else opened.append(item.thread))
+            x = table.content_region.x - table.region.x + 8
+            y = table.content_region.y - table.region.y + table.header_height + 1
+            assert await pilot.click(table, offset=(x, y))
+            assert table.row_count == 3 and page._current.thread == MAIN
+            assert await pilot.click(table, offset=(x, y))
+            assert table.row_count == 2 and table.cursor_row == 1
+            await pilot.press("e")
+            assert table.row_count == 3
+            assert await pilot.click(table, offset=(x, y + 1))
+            assert table.row_count == 3 and page._current.thread == CHILD
+            assert await pilot.click(table, offset=(x, y))
+            assert table.row_count == 2 and not page._checked and not opened
+            await pilot.press("enter")
+            assert opened == [MAIN]
+
+    asyncio.run(check())
+
+
+def test_index_status_button_labels_and_fit(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    (root,) = library(tmp_path, 1)
+
+    async def check():
+        app = LibraryHarness()
+        async with app.run_test(size=(100, 30)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            await pilot.pause()
+            btn = page.query_one("#library-health-toggle", Button)
+            assert str(btn.label) == "索引状态"
+            assert btn.region.right <= 100
+            page.apply_language("en")
+            await pilot.pause()
+            assert str(btn.label) == "Index Status"
+            assert btn.region.right <= 100
+
+            await pilot.resize_terminal(50, 20)
+            await pilot.pause(0.05)
+            page.apply_language("zh")
+            await pilot.pause()
+            assert str(btn.label) == "索引"
+            page.apply_language("en")
+            await pilot.pause()
+            assert str(btn.label) == "Idx"
+
+    asyncio.run(check())

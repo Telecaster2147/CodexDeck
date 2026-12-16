@@ -1,0 +1,459 @@
+LibraryPage {
+    height: 1fr;
+    padding: 0 1;
+    background: $background;
+}
+
+LibraryPage Button {
+    width: auto;
+    min-width: 0;
+    height: 1;
+    margin-right: 1;
+    padding: 0;
+    border: none;
+    background: $panel;
+    color: $text;
+}
+
+LibraryPage Button:hover {
+    background: $boost;
+    color: $text;
+    text-style: bold;
+}
+
+LibraryPage Button:focus {
+    background: $primary;
+    color: auto;
+    text-style: bold;
+}
+
+LibraryPage Button.-primary {
+    background: $primary 22%;
+    color: $primary;
+    text-style: bold;
+}
+
+LibraryPage Button.-primary:hover {
+    background: $primary 32%;
+    color: $primary;
+    text-style: bold;
+}
+
+LibraryPage Button.-primary:focus {
+    background: $primary;
+    color: auto;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi LibraryPage Button {
+    border: none;
+    background: ansi_black;
+    color: ansi_default;
+}
+
+.-theme-terminal-ansi LibraryPage Button:hover {
+    background: ansi_black;
+    color: ansi_default;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi LibraryPage Button.-primary {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi LibraryPage Button:focus,
+.-theme-terminal-ansi LibraryPage Button.-primary:focus {
+    background: ansi_blue;
+    color: ansi_bright_white;
+    text-style: bold;
+}
+
+Screen.monochrome LibraryPage Button:focus,
+Screen.monochrome LibraryPage Button:hover,
+Screen.monochrome LibraryPage Button.-primary:focus,
+Screen.monochrome LibraryPage Button.-primary:hover {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+LibraryPage Button:disabled,
+.-theme-terminal-ansi LibraryPage Button:disabled {
+    color: $text-muted;
+    background: $surface;
+    opacity: 0.55;
+}
+
+#library-header {
+    height: 1;
+    width: 1fr;
+}
+
+#library-summary {
+    width: 1fr;
+    height: 1;
+    color: $text;
+    text-style: bold;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+    margin-right: 1;
+}
+
+#library-select-none {
+    margin-right: 0;
+}
+
+#library-filters {
+    height: 1;
+    width: 1fr;
+}
+
+#library-filters Input,
+#library-filters Select,
+#library-actions Select {
+    width: 1fr;
+    min-width: 7;
+    height: 1;
+    margin-right: 1;
+    border: none;
+    padding: 0;
+    background: $panel;
+    color: $text;
+}
+
+#library-filters Select > SelectCurrent,
+#library-actions Select > SelectCurrent {
+    background: $panel;
+    color: $text;
+    border: none;
+    padding: 0 1 0 0;
+}
+
+#library-workspace > .input--placeholder {
+    color: $text-muted;
+}
+
+#library-filters Input:focus,
+#library-filters Select:focus > SelectCurrent,
+#library-actions Select:focus > SelectCurrent {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #library-filters Input:focus,
+.-theme-terminal-ansi #library-filters Select:focus > SelectCurrent,
+.-theme-terminal-ansi #library-actions Select:focus > SelectCurrent {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+LibraryPage Select > SelectOverlay {
+    background: $surface;
+    color: $text;
+    border: round $primary;
+}
+
+#library-refresh {
+    margin-right: 0;
+}
+
+LibraryPage SelectCurrent > Static#label {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#library-area {
+    height: 1fr;
+    min-height: 4;
+}
+
+#library-list {
+    width: 3fr;
+    height: 1fr;
+    border: round $border;
+    border-title-color: $text-muted;
+    border-title-style: bold;
+    background: $surface;
+    padding: 0;
+}
+
+#library-list:focus-within {
+    border: round $primary;
+    border-title-color: $primary;
+}
+
+#library-table {
+    height: 1fr;
+    background: transparent;
+    scrollbar-size: 1 1;
+}
+
+#library-table > .datatable--header,
+#library-table:ansi > .datatable--header {
+    background: $surface;
+    color: $text-muted;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #library-table:ansi > .datatable--header {
+    background: ansi_default;
+    color: ansi_bright_black;
+    text-style: bold;
+}
+
+#library-table > .datatable--header-hover,
+#library-table > .datatable--header-cursor,
+#library-table:ansi > .datatable--header-hover,
+#library-table:ansi > .datatable--header-cursor {
+    background: $panel;
+    color: $text;
+    text-style: bold;
+}
+
+#library-table > .datatable--odd-row,
+#library-table > .datatable--even-row {
+    background: transparent;
+}
+
+#library-table > .datatable--hover {
+    background: $panel 50%;
+}
+
+#library-table > .datatable--cursor {
+    background: $panel;
+    color: $text;
+    text-style: bold;
+}
+
+#library-table:focus > .datatable--cursor {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #library-table > .datatable--cursor,
+.-theme-terminal-ansi #library-table:focus > .datatable--cursor {
+    background: ansi_black;
+    color: ansi_default;
+    text-style: bold;
+}
+
+Screen.monochrome #library-table > .datatable--cursor,
+Screen.monochrome #library-table:focus > .datatable--cursor {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+#library-inspector {
+    width: 2fr;
+    height: 1fr;
+    border: round $border;
+    border-title-color: $text-muted;
+    border-title-style: bold;
+    background: $surface;
+    padding: 0 1;
+}
+
+#library-inspector:focus-within {
+    border: round $primary;
+    border-title-color: $primary;
+}
+
+#library-inspector-scroll {
+    height: 1fr;
+    scrollbar-size: 1 1;
+}
+
+#library-detail {
+    color: $text;
+}
+
+#library-health {
+    display: none;
+    margin-top: 1;
+    color: $text-muted;
+}
+
+#library-resume {
+    display: none;
+    margin: 1 0 0 0;
+    padding: 0 1;
+    background: $panel;
+    color: $primary;
+}
+
+#library-inspector-actions {
+    height: auto;
+    margin-top: 1;
+}
+
+#library-return {
+    display: none;
+    margin-right: 0;
+}
+
+.library-compact #library-inspector {
+    display: none;
+}
+
+.library-compact #library-area.show-details #library-inspector {
+    display: block;
+    width: 1fr;
+}
+
+.library-compact #library-area.show-details #library-list {
+    display: none;
+}
+
+.library-compact #library-return {
+    display: block;
+}
+
+#library-action-bar {
+    layout: horizontal;
+    height: 1;
+    width: 1fr;
+}
+
+#library-actions {
+    width: 1fr;
+    height: 1;
+}
+
+#library-options-btn {
+    display: none;
+}
+
+#library-preview {
+    margin-right: 1;
+}
+
+#library-options {
+    width: auto;
+    height: 1;
+}
+
+LibraryPage Checkbox {
+    height: 1;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: $text;
+    margin-right: 1;
+}
+
+LibraryPage Checkbox:focus {
+    background: $panel;
+    color: $primary;
+    text-style: bold;
+}
+
+LibraryPage Checkbox:focus > .toggle--label {
+    background: transparent;
+    color: $primary;
+    text-style: bold;
+}
+
+LibraryPage.library-narrow-bar #library-action-bar {
+    layout: vertical;
+    height: auto;
+}
+
+LibraryPage.library-narrow-bar #library-actions {
+    width: 1fr;
+    height: 1;
+}
+
+LibraryPage.library-narrow-bar #library-preview {
+    margin-right: 0;
+}
+
+LibraryPage.library-narrow-bar #library-options-btn {
+    display: block;
+}
+
+LibraryPage.library-narrow-bar #library-options {
+    display: none;
+    width: 1fr;
+    height: auto;
+}
+
+LibraryPage.library-narrow-bar.show-options #library-options {
+    display: block;
+}
+
+LibraryPage.library-tight #library-options {
+    layout: vertical;
+    height: auto;
+}
+
+#empty-bar,
+#empty-preview {
+    display: none;
+}
+
+LibraryPage.empty-only #library-action-bar {
+    layout: vertical;
+    height: auto;
+}
+
+LibraryPage.empty-only #library-actions,
+LibraryPage.empty-only #library-options,
+LibraryPage.library-narrow-bar.empty-only #library-options {
+    display: none;
+}
+
+LibraryPage.empty-only #empty-bar {
+    display: block;
+    layout: horizontal;
+    width: 1fr;
+    height: 1;
+}
+
+LibraryPage.library-narrow-bar.empty-only #empty-bar {
+    layout: vertical;
+    height: auto;
+}
+
+#empty-banner {
+    width: 1fr;
+    height: 1;
+    padding: 0 1;
+    background: $warning 12%;
+    color: $warning;
+    text-style: bold;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+    margin-right: 1;
+}
+
+.-theme-terminal-ansi #empty-banner {
+    background: ansi_black;
+    color: ansi_yellow;
+}
+
+LibraryPage.empty-only #empty-preview {
+    display: block;
+    margin-right: 0;
+}
+
+#library-status {
+    height: 1;
+    color: $text-muted;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#library-action-hint {
+    height: auto;
+    color: $warning;
+}
+
+LibraryPage.empty-only #library-action-hint {
+    display: none;
+}
