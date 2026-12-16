@@ -58,6 +58,7 @@ The Full edition includes `codexdeck auto` for starting and resuming Codex, `cod
 
 - **Monitoring stays read-only**: F1, `monitor`, `doctor`, and `export` never inject stdin, send process signals, modify Codex files, or include terminal transcript bodies in JSON or export outputs.
 - **Explicit management actions** work with the current user’s Homes and shared session library. Session sync, index alignment, and cleanup preview by default. Pass `-e` / `--execute` to apply them from the command line.
+- **Review before sharing.** Diagnostics and exports may contain local paths, command arguments, or unrecognized tokens. Redact sensitive details and keep `auth.json`, `.env`, and private session logs out of public issues.
 
 ## Documentation
 

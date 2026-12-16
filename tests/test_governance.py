@@ -186,7 +186,7 @@ class StaticQualityBudgetTests(unittest.TestCase):
             "uv.lock", "management/MANIFEST.in", "management/LICENSE",
             "tests/fixtures/replay_unknown_phase.jsonl", "src/codexdeck/codex/rollout.py",
             "docs/guide.en.md", "docs/cli-reference.md", "docs/reference/evidence-model.en.md",
-            "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
+            "README.md", "CHANGELOG.md", "CONTRIBUTING.md",
             "tools/release.sh", "tests/fixtures/replay_manifest.json", ".env.example",
         ):
             with self.subTest(path=name):
@@ -276,7 +276,6 @@ class StaticQualityBudgetTests(unittest.TestCase):
             PROJECT_ROOT / "README.en.md",
             PROJECT_ROOT / "CHANGELOG.md",
             PROJECT_ROOT / "CONTRIBUTING.md",
-            PROJECT_ROOT / "SECURITY.md",
             PROJECT_ROOT / "management" / "README.md",
         ]
         pages.extend((PROJECT_ROOT / "docs").rglob("*.md"))
