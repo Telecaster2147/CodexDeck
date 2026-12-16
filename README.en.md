@@ -1,0 +1,78 @@
+<div align="center">
+
+# CodexDeck
+
+**Non-invasive terminal observability and multi-Home management for Codex CLI.**
+
+[简体中文](README.md) · **English**
+
+![Version](https://img.shields.io/badge/version-1.0.0-2563eb?style=flat-square)
+![Platform](https://img.shields.io/badge/Linux-WSL-334155?style=flat-square)
+[![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
+
+[Why CodexDeck](#why-codexdeck) · [Four Pages](#four-pages) · [Install](#install) · [Documentation](#documentation)
+
+</div>
+
+CodexDeck is built for developers running multiple Codex CLI terminals at once. Keep your existing shell, tmux, or SSH workflow while seeing in one dashboard which workspace is running tests, waiting for approval, or stalled on the network—plus optional multi-account directory (**Home**) management, automatic quota rotation, and preview-first maintenance.
+
+![CodexDeck F1 Monitor: live multi-workspace status and approval alerts](assets/screenshots/overview.png)
+*F1 · Monitor — Live session states, approval alerts, and activity timelines grouped by workspace*
+
+![CodexDeck F2 Homes & Quota: multi-Home quota bars and rotation](assets/screenshots/homes.png)
+*F2 · Homes — Compare 5-hour and weekly quotas, set the default Home, and manage rotation groups*
+
+## Why CodexDeck
+
+- **Non-invasive, read-only observation**: Unlike PTY wrappers or network proxies, CodexDeck never attaches to or wraps PTYs, hijacks running terminal windows, intercepts/decrypts API traffic, or replaces the native `codex` binary. Closing CodexDeck leaves all running sessions untouched.
+- **Evidence-based multi-axis state awareness**: Relying only on process liveness or idle stdout turns long test runs into false stall alerts. CodexDeck combines Codex protocol phases, process liveness, persisted command output, socket flow progress, and SQLite metadata to distinguish waiting for approval, active tool execution, upstream waiting, and confirmed network stalls.
+- **Multi-Home isolation with conversation continuity**: Simple `CODEX_HOME` wrapper scripts only affect new launches and lose continuity when quota runs out. CodexDeck isolates logins, configs, quotas, and SQLite indexes per account directory (**Home**) while sharing session files; `codexdeck auto` rotates in group order and resumes the active conversation (aligning cross-Home session database indexes, preserving active task **Goals**, and checking running subagents) without disturbing other open windows.
+- **Preview-first session library and safe maintenance**: Instead of blind `pkill` commands or manual file deletion, F3 groups thread trees by workspace, deduplicates shared sessions across Homes, isolates 24h-protected empty sessions, and previews cleanup and index alignment, then checks locks and active clients before writing.
+- **Modular two-tier design and scriptable output**: The base Monitor edition runs standalone on Python 3.10+ with machine-readable `monitor --once --format json`, `--watch --format ndjson`, `doctor`, and `export`. The optional Full package (Python 3.11+) adds F2–F4 and companion CLIs sharing the same backend.
+
+> CodexDeck is an independent project unaffiliated with OpenAI. Only group Homes you are authorized to use together. Shared session content may be sent to the destination workspace when you resume. Respect account and workspace limits. Do not use rotation to circumvent usage restrictions.
+
+## Four pages
+
+| Page | What it does |
+| --- | --- |
+| **F1 · Monitor** | Read-only workspace view of sessions, activity timelines, command output, and subagents; jump to pending requests with `!` and copy terminal clues with `y` |
+| **F2 · Homes** | Track 5-hour and weekly quotas, wake reset accounts on demand (sending a lightweight `hi` to start a new 5h window), create/switch isolated Homes, and configure rotation groups |
+| **F3 · Library** | Search conversations and parent/child trees by workspace, copy resume commands, or inspect and preview empty-session cleanup |
+| **F4 · Maintenance** | Preview directory sync, cross-Home index alignment, stale history/subagent cleanup, and idle daemon cleanup with explicit blockers and scope |
+
+## Install
+
+Run CodexDeck on the same Linux host (same WSL distro or SSH host) under the same user as Codex. Monitor requires Python 3.10+ and `ps` (`ss` recommended); Full requires Python 3.11+, `ps`, and the official `codex` CLI.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Telecaster2147/CodexDeck/main/install.sh -o install.sh
+sh install.sh
+```
+
+The installer downloads release wheels, verifies their SHA-256 checksums (e.g. `codexdeck-1.0.0-py3-none-any.whl.sha256`), installs them into an isolated user-owned environment, and links commands into `~/.local/bin`. The bilingual wizard checks the environment and asks for confirmation after showing planned changes. Pass `--yes` for scripts. See [Getting Started](docs/getting-started.en.md) for local wheel/offline installs, `uv` source installs, the optional Bash wrapper (`--wrap-codex`), upgrading, and uninstalling.
+
+The Full edition includes `codexdeck auto` for starting and resuming Codex, `codexdeck sessions` for the session library, and `codexdeck clean` for idle daemon maintenance. The standalone commands remain available. [CLI Reference](docs/cli-reference.en.md)
+
+## Safety boundary
+
+- **Monitoring stays read-only**: F1, `monitor`, `doctor`, and `export` never inject stdin, send process signals, modify Codex files, or include terminal transcript bodies in JSON or export outputs.
+- **Explicit management actions** work with the current user’s Homes and shared session library. Session sync, index alignment, and cleanup preview by default. Pass `-e` / `--execute` to apply them from the command line.
+
+## Documentation
+
+| Topic | 简体中文 | English |
+| --- | --- | --- |
+| Full documentation index | [文档目录](docs/README.md) | [Documentation Portal](docs/README.md) |
+| Install, upgrade & uninstall | [安装与入门](docs/getting-started.md) | [Getting Started](docs/getting-started.en.md) |
+| F1 monitor, shortcuts & export | [使用指南](docs/guide.md) | [User Guide](docs/guide.en.md) |
+| Homes & account rotation | [Home 与轮换](docs/homes-and-rotation.md) | [Homes & Rotation](docs/homes-and-rotation.en.md) |
+| Session library & maintenance | [会话与维护](docs/sessions-and-maintenance.md) | [Sessions & Maintenance](docs/sessions-and-maintenance.en.md) |
+| CLI, exit codes & XDG paths | [CLI 参考](docs/cli-reference.md) | [CLI Reference](docs/cli-reference.en.md) |
+| Release notes | [1.0.0 发布说明](docs/releases/v1.0.0.md) | [1.0.0 Release Notes](docs/releases/v1.0.0.en.md) |
+
+Run `codexdeck doctor` first when troubleshooting, or open an issue on [GitHub Issues](https://github.com/Telecaster2147/CodexDeck/issues).
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,78 @@
+<div align="center">
+
+# CodexDeck
+
+**非侵入式 Codex CLI 终端观测与多 Home 管理看板。**
+
+**简体中文** · [English](README.en.md)
+
+![Version](https://img.shields.io/badge/version-1.0.0-2563eb?style=flat-square)
+![Platform](https://img.shields.io/badge/Linux-WSL-334155?style=flat-square)
+[![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
+
+[核心特点](#核心特点与差异) · [四个页面](#四个页面) · [安装](#安装) · [文档导航](#文档导航)
+
+</div>
+
+CodexDeck 面向同时运行多个 Codex CLI 终端的开发者：无需改变原有的终端与启动习惯，在一个看板里就能看清各工作区会话是在跑测试、等待审批还是遇到网络阻塞；安装可选管理组件后，还可以管理多个独立账号目录（Home）、在额度用尽时自动切换账号续接对话，并安全预览维护操作。
+
+![CodexDeck F1 运行监控：跨工作区实时状态与审批提醒](assets/screenshots/overview.png)
+*F1 · 运行监控 — 按工作区聚合会话状态、审批提醒与动态时间线*
+
+![CodexDeck F2 Home 与额度：多账号额度对比与自动轮换](assets/screenshots/homes.png)
+*F2 · Home 切换 — 查看各账号 5 小时与每周额度、切换默认 Home 与轮换组*
+
+## 核心特点与差异
+
+- **不接管终端，也不代理流量**：相比 PTY 包装器或网络中间层，CodexDeck 不附着或重写伪终端、不劫持已有窗口、不解密或转发 API 流量，也不会替换原生 `codex` 二进制文件。日常继续用原来的终端、tmux 或 SSH，关闭看板不影响正在运行的会话。
+- **基于多源证据区分真实状态**：单靠进程存活或输出静默很容易把“安静跑测试”误判成卡死。CodexDeck 组合协议阶段、进程状态、已保存的命令输出、套接字流进展和 SQLite 元数据，把“等待审批”“工具执行中”“等待上游响应”和“确认网络阻塞”区分开来。
+- **多 Home 隔离与自动续接**：简单的 `CODEX_HOME` 切换脚本只改变新启动的进程，额度用尽后仍需手动重开。CodexDeck 为每个账号目录（Home）隔离登录态、配置、额度和索引，同时共享会话正文；配合 `codexdeck auto`，在额度耗尽时按组内顺序恢复原对话（自动对齐跨账号的会话数据库索引、延续原有任务目标 Goal 并检查子代理状态），不影响其他终端窗口。
+- **预览先行的会话库与守护清理**：比对直接 `pkill` 或手工删文件的脚本，F3 会话库按工作区组织父子线程树并对共享会话去重，将 24 小时内的空会话单列保护；索引对齐与清理操作默认先预览范围，写入前复核线程锁和活跃客户端。
+- **双版本模块化与可脚本化输出**：监控核心可独立运行（Python 3.10+），提供 `monitor --once --format json`、`--watch --format ndjson`、`doctor` 与 `export`；完整管理版（Python 3.11+）作为可选包提供 F2–F4 与共用同一后端的轻量命令行。
+
+> CodexDeck 是独立开源项目，与 OpenAI 无隶属关系。请仅将获准共用会话的 Home 放入同一组。续接时，对话内容可能发送到目标工作区。请遵守账号与工作区的使用限制，勿用轮换规避限额。
+
+## 四个页面
+
+| 页面 | 主要用途 |
+| --- | --- |
+| **F1 · 运行** | 只读查看工作区会话、动态时间线、命令输出与子代理，按 `!` 定位待处理请求，按 `y` 复制来源终端线索 |
+| **F2 · Home 切换** | 查看 5 小时与每周额度、按需唤醒（发送轻量 `hi` 提前开启新 5h 窗口）、创建和切换独立 Home 并管理轮换组 |
+| **F3 · 会话库** | 按工作区检索历史对话与父子关系，复制恢复命令，或单列检查与预览清理空会话 |
+| **F4 · 维护** | 预览共享目录同步、跨 Home 索引对齐、过期历史与子代理清理及空闲后台服务停止，核对阻塞与影响范围 |
+
+## 安装
+
+在运行 Codex 的同一台 Linux 主机（WSL 同一发行版或 SSH 远端）使用同一用户安装。监控版需 Python 3.10+ 与 `ps`（安装 `ss` 可补充套接字观测）；完整版需 Python 3.11+、`ps` 与官方 `codex` CLI。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Telecaster2147/CodexDeck/main/install.sh -o install.sh
+sh install.sh
+```
+
+安装脚本从 GitHub Release 下载 wheel 并校验 SHA-256（如 `codexdeck-1.0.0-py3-none-any.whl.sha256`）后装入用户隔离环境，默认将命令链接到 `~/.local/bin`。双语向导会检测环境、展示变更清单并询问是否继续。自动化安装可加 `--yes`。本地 wheel 离线安装、`uv` 源码安装、可选 Bash 接管（`--wrap-codex`）、升级与卸载方式见[安装与入门](docs/getting-started.md)。
+
+完整版在同一入口提供 `codexdeck auto`（启动与续接）、`codexdeck sessions`（会话库）和 `codexdeck clean`（空闲服务维护）。原有命令行入口仍可使用。[CLI 参考](docs/cli-reference.md)
+
+## 安全边界
+
+- **监控保持只读**：F1 看板、`monitor`、`doctor` 与 `export` 不向会话写入输入、不发送进程信号、不改写 Codex 文件，且在 JSON 与导出报告中省略终端输出正文。
+- **管理操作显式触发**：F2–F4 与管理命令作用于当前用户的 Home 和共享会话库。会话合并、索引对齐和维护清理默认预览，命令行加 `-e` / `--execute` 才会执行。
+
+## 文档导航
+
+| 主题 | 简体中文 | English |
+| --- | --- | --- |
+| 全部文档目录 | [文档目录](docs/README.md) | [Documentation Portal](docs/README.md) |
+| 安装、升级与卸载 | [安装与入门](docs/getting-started.md) | [Getting Started](docs/getting-started.en.md) |
+| F1 监控、快捷键与导出 | [使用指南](docs/guide.md) | [User Guide](docs/guide.en.md) |
+| Home 管理与账号轮换 | [Home 与轮换](docs/homes-and-rotation.md) | [Homes & Rotation](docs/homes-and-rotation.en.md) |
+| 会话库、空会话与维护 | [会话与维护](docs/sessions-and-maintenance.md) | [Sessions & Maintenance](docs/sessions-and-maintenance.en.md) |
+| 命令行、退出码与 XDG 路径 | [CLI 参考](docs/cli-reference.md) | [CLI Reference](docs/cli-reference.en.md) |
+| 版本发布说明 | [1.0.0 发布说明](docs/releases/v1.0.0.md) | [1.0.0 Release Notes](docs/releases/v1.0.0.en.md) |
+
+遇到问题可先运行 `codexdeck doctor` 检查环境，或在 [GitHub Issues](https://github.com/Telecaster2147/CodexDeck/issues) 反馈。
+
+## 许可证
+
+[MIT](LICENSE)

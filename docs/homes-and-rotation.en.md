@@ -1,0 +1,183 @@
+# Homes & Rotation
+
+[Home](../README.en.md) · [Docs Portal](README.md) · [简体中文](homes-and-rotation.md) / **English**
+
+[What a Home Is](#what-a-home-is) · [Creating & Logging Into Homes](#creating--logging-into-homes) · [New-Home Auto-Alignment](#new-home-auto-alignment) · [Removing or Archiving Sub-Homes](#removing-or-archiving-sub-homes) · [Project Trust Preflight](#project-trust-preflight) · [Quota Queries vs. Wake](#quota-queries-vs-wake) · [Rotation Groups & Sorting](#rotation-groups--sorting) · [Automatic Handoff, Goal Recovery & Subagents](#automatic-handoff-goal-recovery--subagents)
+
+The Full edition of CodexDeck manages multiple isolated Codex directories as managed Homes. The dashboard and `codex-auto` manage Home configuration, quota checks, rotation groups, and automatic handoff; actual Codex sessions always run in their original work terminals, and opening or closing the dashboard never takes over or terminates existing clients.
+
+## What a Home Is
+
+- **Main Home**: `~/.codex`.
+- **Sub-Homes**: `~/.multicodex/<name>`. Names are 1–48 characters, starting with an ASCII letter or digit and containing only letters, digits, `_`, or `-`.
+- **What stays separate vs. shared**: Each Home keeps its own credentials, config, `state_*.sqlite` index, paged history DB, and skill caches; shared user skills belong in `~/.agents/skills/`. New sub-Homes inherit only allowlisted preferences with startup update and quota model-switch prompts disabled, and symlink `sessions` and `archived_sessions` to the main Home by default.
+
+Launch Home resolution follows this precedence order:
+
+1. Explicit `--auto-home <name>` on the command line
+2. `CODEX_HOME` environment variable
+3. Saved default Home
+4. Main Home `~/.codex`
+
+`codex-auto home-path` prints the resolved absolute path. Auto-rotation updates the saved default only after the target session opens successfully; already-open terminals keep their original Home and do not migrate when the default changes.
+
+On **F2 Homes**:
+
+- **●** and bold highlighting mark every Home where F1 Monitor detects an active session process (including Homes outside the active group).
+- The cursor row is the inspected target, not necessarily the default Home for future launches (shown separately in the details pane).
+
+| F2 Shortcut | Action |
+| --- | --- |
+| `j` / `k` / `↑` / `↓` | Move selection |
+| `r` / `W` | `r` refresh quota only; `W` refresh quota and wake eligible Homes |
+| `d` / `c` | `d` set default Home; `c` clear limit or error markers |
+| `n` / `x` | `n` create sub-Home; `x` delete or archive sub-Home |
+| `t` / `g` / `h` / `i` | `t` toggle rotation; `g` manage groups; `h` rotation log; `i` Auto config |
+
+## Creating & Logging Into Homes
+
+Press `n` on F2 to create a sub-Home, or run:
+
+```bash
+codex-a use
+codex-auto --auto-home work login
+codex-auto home-path
+```
+
+In `codex-a use`, press `n` and enter a name. Log in separately for each Home—never copy credentials across Homes or share login outputs publicly. Then use `g` on F2 (or `codex-a`) to add Homes to a rotation group, select the group, and enable automatic rotation.
+
+Start sessions in your work terminal with `codex-auto resume` (or `codex resume` if the Bash wrapper is enabled). If `CODEX_HOME` is set in that shell, the explicit override wins and auto-rotation stays inactive for that launch.
+
+## New-Home Auto-Alignment
+
+Auto-alignment on new Home creation is **off** by default. Toggle it in either place:
+
+- Press `i` on F2 to open **Auto config** and toggle the switch.
+- Run `codex-a` (or `codex-auto -ac`) and choose item `7`.
+
+Both write `CODEX_AUTO_ALIGN_NEW_HOME` (`"1"` or `"0"`) in Auto's `settings.json` (inspect with `codex-auto show`). Changes affect only Homes created afterward.
+
+- **When off**: New sub-Homes symlink `sessions` and `archived_sessions` to `~/.codex`. To align indexes later, preview **Align** in F4 or run:
+
+```bash
+codex-s --codex-home "$HOME/.multicodex/work" align
+codex-s --codex-home "$HOME/.multicodex/work" align -e
+```
+
+- **When on**: Initializes independent session and Goal DBs in a staging directory, reading only peer Homes that share the same session directories to verify active/archived indexes, names, and subagent relations. Rollouts missing usable indexes are temporarily copied for the native server to index (which can require extra disk space). Does not copy credentials, legacy account bindings, or full paged history, does not rewrite shared rollouts, and does not close open windows; you still log in separately.
+- Only records readable at creation time are aligned; later sessions in the main Home require subsequent sync or resume checks. If an index conflict, manifest drift, or verification failure occurs, creation aborts cleanly without altering your existing default Home or groups.
+
+## Removing or Archiving Sub-Homes
+
+The main Home (`~/.codex`) cannot be removed. Press `x` on F2 (or `d` inside `codex-a use`), choose a removal mode, review the inventory, affected groups, and default status, then type the exact Home name to confirm (cancelling leaves everything untouched).
+
+| Mode | CLI choice | Behavior & safeguards |
+| --- | --- | --- |
+| Permanent delete | `1` | Permanently removes credentials, config, images, skills, caches, and local DBs inside the sub-Home; unlinks shared `sessions` / `archived_sessions` without deleting shared rollouts. Checks running processes, standalone rollouts, paged history, and Goals (protecting to main Home via `preserve-home` when needed), and aborts on history conflicts, pending deletion recovery records, migration backups, or uncertain DBs. Irreversible; if interrupted mid-way, re-inspect the inventory. |
+| Archive | `2` | Moves the Home directory on the same filesystem to private `~/.multicodex/.retired/<name>/home`. Stops if an archive with that name already exists. Retains credentials (keep private) and does not free disk space; shared rollouts remain in the original location, so verify symlinks and path references before restoring. |
+
+Removing the active group or its last member clears the group selection, reverting quota totals to all managed Homes. Passing an invalid group explicitly still raises an error.
+
+## Project Trust Preflight
+
+By default, auto-rotation only carries over existing project trust decisions from the source Home.
+
+Setting `"CODEX_AUTO_TRUST_CWD": "1"` in Auto's `settings.json` enables preflight trust checks before switching Homes and before the native UI checks project permissions: if the target Home lacks an exact trust entry for that directory (even if a parent Git root entry exists), Auto marks that directory `trusted` so project-level configuration can apply on first open.
+
+- **Safeguards**: Explicitly denied directories (and their subdirectories), filesystem root `/`, and unverifiable configs retain native handling. Because trust propagates across Homes, verify your trust scope before enabling.
+- **Temporary bypass**: Override per command without erasing saved trust entries:
+
+```bash
+CODEX_AUTO_TRUST_CWD=0 codex resume
+```
+
+## Quota Queries vs. Wake
+
+Codex's 5-hour rolling quota window starts counting down only when the first message is sent. **Wake** sends a lightweight `hi` message to eligible reset sub-Homes ahead of time so their 5h window is already active when rotation needs them. Pressing `W` on F2 always opens a confirmation dialog before queuing any message (`r` only refreshes readings).
+
+F2 lists all managed Homes. Summary totals cover the selected group, or all Homes if no group is selected.
+
+- **Totals**: The `5h` total sums available Homes only; the weekly total includes all valid readings in scope. Combined percentages can exceed `100%`, and multiple Homes logged into the same account share upstream quota. Timeouts or missing readings do not equal zero.
+- **Display**: Unavailable Homes in the active group stay red; stale numbers and bars turn gray. Valid 5h and weekly reset times are shown when available and omitted when missing or expired.
+
+| Goal | Action | Network probe? | Sends messages? |
+| --- | --- | --- | --- |
+| Read cached values | Default F2 view / `codex-a list` | No | No |
+| Refresh selected row only | **Refresh this Home** in F2 details (below list on narrow screens) | Yes | No (does not overwrite batch time/count) |
+| Batch refresh | `r` on F2 | Yes (up to 3 concurrent) | No |
+| Refresh & wake | `W` on F2 / `codex-a quota` | Yes | **May send `hi` to eligible Homes** |
+
+Normal monitoring, launch rechecks, and exhausted-group rechecks never send `hi`. `W` on F2 and `codex-a quota` queue eligible Homes in the background after the batch refresh to send a real `hi` message and start a new 5h window, which can consume quota.
+
+### Wake verification & deduplication
+
+- Passing an estimated reset time moves a Home to **Due check** rather than marking it ready. Launch rotation uses known available Homes first and rechecks due markers in the background; if none are ready, it rechecks group members (without `hi`) before stopping.
+- Confirmed query count reflects quota reads, not successful wakes. Check Auto logs for wake confirmations and post-queue skip reasons.
+
+<details>
+<summary>Internal deduplication &amp; pre-send check thresholds (60s / 10s)</summary>
+
+- A new full 5h window on the same account is recognized only when 5h usage is `0` and the reset time advances by at least 60 seconds (queued candidates allow up to 10 seconds of natural clock drift while waiting, without relaxing initial detection or already-woken deduplication).
+- Before sending, Auto skips the wake if account identity, quota markers, or usage changed, if an active client is running in that Home, or if a wake confirmation is still pending. Post-send verification by the native server determines final wake status.
+
+</details>
+
+## Rotation Groups & Sorting
+
+Press `g` on F2 and click **Edit**, or enter item `3` in `codex-a` (`-ac`), to edit members and sort the current draft by cached local quota:
+
+| Sort action | Metric | Order |
+| --- | --- | --- |
+| `w+` / `w-` | Weekly remaining % | Ascending / Descending |
+| `h+` / `h-` | 5h remaining % | Ascending / Descending |
+| `r+` / `r-` | Weekly reset time | Soonest first / Furthest first |
+
+- Sorting modifies only the draft until saved. On F2, click Undo or press `Esc` to cancel; in CLI, use `u` to undo, `Enter` to save, or `q` to cancel.
+- Ties preserve relative order; `0%` is a valid reading; missing, stale, or invalid-version entries always sort last.
+- Sorting never queries quota, sends messages, or removes unavailable Homes, and subsequent refreshes do not reorder saved groups.
+
+## Automatic Handoff, Goal Recovery & Subagents
+
+When rotation is enabled, Auto watches its connection to the active interactive session for genuine main-thread quota errors, distinguishing them from subagent errors, capacity busy responses, and normal exits. Concurrent windows never steal from one another.
+
+```bash
+codex-auto --watch
+codex-auto show
+```
+
+### Target preparation & fallback
+
+1. When the main thread hits a quota limit, Auto selects the next available Home in the active group (rechecking group quota once if none appear ready).
+2. For each candidate target, Auto checks project trust, thread readability, on-demand index alignment if missing, single-thread subagent index repair (acquiring only the target thread lock so unrelated Homes and daemons stay running; full alignment still requires idle check), paged history, Goal state, and a compatible model.
+3. Explicit `--model`/`-m`/`-p`/`-c` flags take priority over historical model fallback.
+4. If a candidate cannot resume the thread, Auto skips to the next member. If the global maintenance write lock remains busy after a short wait, Auto pauses rotation and prints `codex resume <thread_id>`.
+
+### Goal recovery after quota limit
+
+Standard `usageLimited` handoffs follow normal Goal recovery. If the native server marks the Goal `paused` on quota interruption, Auto reactivates it during rotation only when evidence confirms the pause came from that interruption on the matching turn and thread; manual pauses, clears, interrupts, or normal manual `resume` launches never reactivate paused Goals.
+
+<details>
+<summary>Exact conditions for reactivating a <code>paused</code> Goal (5s window)</summary>
+
+All of the following must hold simultaneously:
+
+- The source window observed an active Goal in the interrupted turn;
+- The pause occurred within 5 seconds of the quota failure;
+- Source and target Homes have matching Goal identity and timestamps;
+- The target thread is idle and its latest turn is still the interrupted turn.
+
+</details>
+
+### Subagent handoff
+
+- **Concrete items only**: Normal continuation relies on Goal recovery or `continue`; no generic reminder is appended when nothing is pending. Legacy open edges, in-progress turns, or empty completion timestamps never trigger alerts, and handoff never bulk-rewrites history.
+- **Pre-close check**: Before closing the old frontend connection, Auto queries loaded threads on the original server to inspect active subagents without shutting down shared daemons.
+- **Verify on disk**: Auto logs record candidate, loaded, silent, and alert counts per main session. A handoff prompt does not mean old subagents were restarted; the resumed model should inspect workspace outputs and only recover stopped subagents whose work remains unfinished.
+
+<details>
+<summary>Late-failure tracking &amp; pre-close verification details (15s / 5min windows)</summary>
+
+- **Original-server verification**: Auto verifies main-thread ownership, unique parent edges, shared files, and latest turn state (disk state alone never proves a subagent is alive). Only confirmed active subagents without pending user waits are interrupted and rechecked.
+- **Late-failure tracking**: Handoff checks quota failures from the last 15 seconds and monitors locally for late subagent quota failures for up to 5 minutes while the resumed main turn remains active and un-interrupted, deduplicating by `(child_thread, turn)` and stopping if a new main turn starts or lineage/files diverge.
+
+</details>
