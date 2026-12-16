@@ -1,0 +1,3 @@
+{"timestamp":1,"type":"event_msg","payload":{"type":"task_started","turn_id":"TURN_ID"}}
+{"timestamp":2,"type":"event_msg","payload":{"type":"agent_reasoning","text":"Working"}}
+{"timestamp":3,"type":"event_msg","payload":{"type":"raw_response_completed","response_id":"RESPONSE_ID","token_usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12},"usage_metadata":null,"guardian":{"model":"fixture-model","parent_turn_id":"TURN_ID","incomplete_error":false}}}

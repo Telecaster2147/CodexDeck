@@ -1,0 +1,7 @@
+{"timestamp":1,"type":"event_msg","payload":{"type":"task_started","turn_id":"TURN_ID"}}
+{"timestamp":2,"type":"event_msg","payload":{"type":"item_completed","turn_id":"TURN_ID","completed_at_ms":2000,"item":{"type":"Plan","id":"PLAN_ID","text":"Review test output"}}}
+{"timestamp":3,"type":"event_msg","payload":{"type":"item_completed","turn_id":"TURN_ID","started_at_ms":2400,"completed_at_ms":3000,"item":{"type":"CommandExecution","id":"COMMAND_ID","command":["printf","ready"],"cwd":"file:///workspace-a","source":"agent","parsed_cmd":[],"status":"completed","exit_code":0,"aggregated_output":"ready"}}}
+{"timestamp":4,"type":"event_msg","payload":{"type":"item_completed","turn_id":"TURN_ID","completed_at_ms":4000,"item":{"type":"DynamicToolCall","id":"TOOL_ID","tool":"lookup","arguments":{},"status":"completed","success":true}}}
+{"timestamp":5,"type":"event_msg","payload":{"type":"item_completed","turn_id":"TURN_ID","completed_at_ms":5000,"item":{"type":"Extension","kind":"clock.sleep","id":"SLEEP_ID","durationMs":1000}}}
+{"timestamp":6,"type":"response_item","payload":{"type":"additional_tools","role":"developer","tools":[]}}
+{"timestamp":7,"type":"event_msg","payload":{"type":"task_complete","turn_id":"TURN_ID"}}
