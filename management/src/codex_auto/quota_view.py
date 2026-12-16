@@ -1,0 +1,234 @@
+"""Read-only quota rows and totals shared by the CLI and management panel."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from collections import defaultdict
+from collections.abc import Collection
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from .cli import parse_wrapper_args
+from .constants import AUTO_DIR
+from .home_wake import load_snapshots
+from .homes import home_path, list_homes
+from .rotation import RotationState
+
+_MAX_RESET = 253402214400
+
+
+@dataclass(frozen=True)
+class QuotaTotal:
+    remaining: int | None
+    confirmed: int
+    total: int
+
+
+@dataclass(frozen=True)
+class QuotaRow:
+    name: str
+    status: str
+    in_scope: bool
+    available: bool
+    short: int | None
+    week: int | None
+    checked_at: int | None
+    duplicate_account: bool
+    short_reset: int | None
+    week_reset: int | None
+    previous_short: int | None
+    previous_week: int | None
+    stale: bool
+    exists: bool
+    blocked_until: int | None
+
+
+@dataclass(frozen=True)
+class QuotaView:
+    group: str | None
+    issue: str | None
+    rows: tuple[QuotaRow, ...]
+    short: QuotaTotal
+    week: QuotaTotal
+    checked_at: int | None
+    batch_scope: str | None
+    batch_confirmed: int | None
+    batch_total: int | None
+    batch_interrupted: bool
+    rotation_enabled: bool
+    available_count: int
+
+
+def _integer(value: object) -> int | None:
+    return value if type(value) is int and 0 <= value < _MAX_RESET else None
+
+
+def _window(value: object) -> tuple[int | None, int | None]:
+    if not isinstance(value, dict):
+        return None, None
+    used, reset = _integer(value.get("used")), _integer(value.get("reset"))
+    if used is None or (value.get("reset") is not None and not reset):
+        return None, None
+    return max(0, 100 - used), reset
+
+
+def _current(remaining: int | None, reset: int | None, now: float) -> int | None:
+    return remaining if reset is None or now < reset else None
+
+
+def quota_row(
+    state: RotationState, name: str, now: float, entry: object, *, exists: bool, in_scope: bool,
+) -> QuotaRow:
+    entry = entry if isinstance(entry, dict) else {}
+    windows = entry.get("status")
+    windows = windows if isinstance(windows, dict) else {}
+    previous_short, short_reset = _window(windows.get("short"))
+    previous_week, week_reset = _window(windows.get("week"))
+    recorded_revision = entry.get("quota_revision")
+    revision = state.quota_revision.get(name)
+    matching = revision == recorded_revision
+    short = _current(previous_short, short_reset, now) if matching and exists else None
+    week = _current(previous_week, week_reset, now) if matching and exists else None
+    others = windows.get("other")
+    current_other_limits = (
+        _current(*_window(value), now) for value in others if isinstance(value, dict)
+    ) if isinstance(others, list) else ()
+    workspace = matching and any(
+        windows.get(key) is True for key in ("hard_stop", "workspace_credits_depleted")
+    )
+    stopped = matching and any(windows.get(key) is True for key in ("denied", "limit_reached"))
+    exhausted = 0 in (short, week, *current_other_limits)
+    status = state.marker_status(name, now) if exists else "目录缺失"
+    if status == "可用" and (workspace or stopped or exhausted):
+        status = "不可用 · 工作区受限" if workspace else "不可用 · 额度耗尽"
+    return QuotaRow(
+        name=name,
+        status=status,
+        in_scope=in_scope,
+        available=status == "可用",
+        short=short,
+        week=week,
+        checked_at=_integer(entry.get("checked_at")),
+        duplicate_account=False,
+        short_reset=short_reset,
+        week_reset=week_reset,
+        previous_short=previous_short,
+        previous_week=previous_week,
+        stale=bool(windows) and (
+            not matching or (short is None and previous_short is not None)
+            or (week is None and previous_week is not None)
+        ),
+        exists=exists,
+        blocked_until=state.blocked.get(name),
+    )
+
+
+def _home_identity(name: str, managed: Collection[str]) -> tuple[int, int] | None:
+    try:
+        path = home_path(name) if name in managed else None
+        if path is not None and path.is_dir():
+            info = path.stat()
+            return info.st_dev, info.st_ino
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def quota_names(group: str | None, state: RotationState, names: Collection[str]) -> list[str]:
+    members = state.groups.get(group, ()) if group else ()
+    return list(dict.fromkeys((*members, *names)))
+
+
+def quota_batch(directory: Path) -> dict:
+    try:
+        batch = json.loads((directory / "quota-query.json").read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return batch if isinstance(batch, dict) else {}
+
+
+def read_quota(
+    *,
+    state: RotationState | None = None,
+    directory: Path = AUTO_DIR,
+    group: str | None = None,
+    confirmed: Collection[str] | None = None,
+    now: float | None = None,
+) -> QuotaView:
+    """Reuse the authoritative marker revision and physical Home identity for totals."""
+    if state is None:
+        state = RotationState(directory)
+    directory = state.path.parent
+    now = time.time() if now is None else now
+    config, _, _ = parse_wrapper_args([], directory=directory)
+    if group is None:
+        override = config["home_group"]
+        group = state.selected if override is None else override
+    group = group or None
+    managed = list_homes()
+    scope = managed if group is None else state.groups.get(group, [])
+    issue = f"轮换组不存在：{group}" if group and group not in state.groups else None
+    snapshots = load_snapshots(directory)
+    accounts: dict[str, str] = {}
+    home_ids = {}
+    rows = []
+    for name in quota_names(group, state, managed):
+        home_ids[name] = _home_identity(name, managed)
+        entry = snapshots.get(name)
+        row = quota_row(
+            state, name, now, entry, exists=home_ids[name] is not None, in_scope=name in scope,
+        )
+        if row.exists and isinstance(entry, dict):
+            identity = entry.get("identity")
+            if isinstance(identity, str) and identity:
+                accounts[name] = identity
+        rows.append(row)
+    account_homes = defaultdict(set)
+    for name, account in accounts.items():
+        account_homes[account].add(home_ids[name])
+    rows = [replace(row, duplicate_account=len(account_homes[accounts[row.name]]) > 1)
+            if row.name in accounts else row for row in rows]
+
+    scope_ids = {home_ids[name] or name for name in scope}
+    available = set()
+    short: dict[tuple[int, int], int] = {}
+    week: dict[tuple[int, int], int] = {}
+    blocked_ids = {home_ids[row.name] for row in rows if row.exists and not row.available}
+    for row in rows:
+        identity = home_ids[row.name]
+        if not row.in_scope or identity is None:
+            continue
+        if identity not in blocked_ids:
+            available.add(identity)
+        if confirmed is not None and row.name not in confirmed:
+            continue
+        # Weekly balance survives temporary blocks. Only usable Homes contribute 5h.
+        if identity in available and row.short is not None:
+            short.setdefault(identity, row.short)
+        if row.week is not None:
+            week.setdefault(identity, row.week)
+
+    def total(windows: dict[tuple[int, int], int]) -> QuotaTotal:
+        return QuotaTotal(sum(windows.values()) if windows else None, len(windows), len(scope_ids))
+
+    batch = quota_batch(directory)
+    scope_label = batch.get("scope")
+    checked_at = _integer(batch.get("finished_at"))
+    if checked_at is None:
+        checked_at = max((row.checked_at for row in rows if row.checked_at is not None), default=None)
+    return QuotaView(
+        group=group,
+        issue=issue,
+        rows=tuple(rows),
+        short=total(short),
+        week=total(week),
+        checked_at=checked_at,
+        batch_scope=scope_label if isinstance(scope_label, str) else None,
+        batch_confirmed=_integer(batch.get("confirmed")),
+        batch_total=_integer(batch.get("total")),
+        batch_interrupted=batch.get("interrupted") is True,
+        rotation_enabled=config["account_switch"] and os.environ.get("CODEX_NO_AUTO_SWITCH") != "1",
+        available_count=len(available),
+    )

@@ -1,0 +1,435 @@
+"""Recognize terminal Codex usage errors and parse the retry time in their message."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from .goal_handoff import QuotaPause
+from .storage import latest_log_db
+
+if TYPE_CHECKING:
+    from .child_review import Review
+
+_CLOCK = r"\d{1,2}:\d{2}\s*(?:[AP]M)?"
+_DATE = r"[A-Za-z]{3}\s+\d{1,2}(?:st|nd|rd|th)?,\s+\d{4}\s+"
+_ISO = r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?"
+_AT = re.compile(rf"\btry again at\s+({_ISO}|(?:{_DATE})?{_CLOCK})", re.I)
+_AFTER = re.compile(r"\btry again (?:in|after)\s+(\d+)\s+(seconds?|minutes?|hours?|days?)\b", re.I)
+_UNITS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400}
+_WORKSPACE_HARD_STOPS = {
+    "workspace_owner_credits_depleted",
+    "workspace_member_credits_depleted",
+    "workspace_owner_usage_limit_reached",
+    "workspace_member_usage_limit_reached",
+}
+_WORKSPACE_ERROR = re.compile(
+    r"^Your workspace is out of credits\b|^You hit your spend cap set (?:in|by)\b", re.I
+)
+_USAGE_ERROR = re.compile(r"^You['’]ve hit your usage limit\b", re.I)
+
+
+def recovery_time(message: str, observed: datetime) -> int | None:
+    """Codex formats date-free times in the server's local timezone."""
+    match = _AT.search(message)
+    if match:
+        text = re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", match[1], flags=re.I).strip()
+        text = " ".join(text.split())
+        if re.match(r"^\d{4}-", text):
+            try:
+                return int(datetime.fromisoformat(text).timestamp())
+            except ValueError:
+                return None
+        for form in ("%b %d, %Y %I:%M %p", "%b %d, %Y %H:%M", "%I:%M %p", "%H:%M"):
+            try:
+                result = datetime.strptime(text.upper(), form)
+            except ValueError:
+                continue
+            if result.year == 1900:
+                result = datetime.combine(observed.date(), result.time())
+                # Codex only omits the date for a reset on the same local day.
+                # Preserve already-expired times, including the current minute.
+            return (
+                int(result.timestamp())
+                if observed.tzinfo is None
+                else int(result.replace(tzinfo=observed.tzinfo).timestamp())
+            )
+    match = _AFTER.search(message)
+    if match:
+        seconds = int(match[1]) * _UNITS[match[2].lower().rstrip("s")]
+        if seconds <= 365 * 86400:
+            return int((observed + timedelta(seconds=seconds)).timestamp())
+    return None
+
+
+@dataclass(frozen=True)
+class QuotaFailure:
+    thread_id: str
+    cwd: Path
+    until: int | None
+    workspace: bool = False
+    interrupted_turn: str | None = None
+    model: str | None = None
+    effort: str | None = None
+    pause: QuotaPause | None = None
+    children: Review | None = None
+
+
+@dataclass(frozen=True)
+class LoggedQuota:
+    until: int | None
+    workspace: bool
+
+
+def read_exit_quota(
+    home: Path, started_ns: int, *, thread_id: str | None = None, turn_id: str | None = None
+) -> LoggedQuota | None:
+    """Find a quota failure emitted by the native core during this invocation."""
+    path = latest_log_db(home)
+    if path is None:
+        return None
+    seconds, nanos = divmod(started_ns, 1_000_000_000)
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+            sql = (
+                "SELECT ts, feedback_log_body FROM logs "
+                "WHERE (ts, ts_nanos) >= (?, ?) AND target = 'codex_core::session::turn' "
+                "AND feedback_log_body LIKE '%: Turn error: %'"
+            )
+            params = (seconds, nanos)
+            if thread_id is not None:
+                sql += " AND thread_id = ?"
+                params += (thread_id,)
+            for stamp, body in db.execute(sql + " ORDER BY ts DESC, id DESC", params):
+                context, _, message = body.partition(": Turn error: ")
+                if turn_id is not None and not re.search(
+                    r'\bturn\.id="?' + re.escape(turn_id) + r'(?=["}\s])', context,
+                ):
+                    continue
+                message = message.split("\n", 1)[0]
+                workspace = _WORKSPACE_ERROR.match(message) is not None
+                if workspace or _USAGE_ERROR.match(message):
+                    return LoggedQuota(
+                        recovery_time(message, datetime.fromtimestamp(stamp)), workspace
+                    )
+    except sqlite3.Error:
+        pass
+    return None
+
+
+def _quota_error(value: object) -> bool:
+    if not isinstance(value, dict):
+        return False
+    category = value.get("codexErrorInfo")
+    message = value.get("message")
+    return (
+        category in ("usageLimitExceeded", "usage_limit_exceeded")
+        or _workspace_error(message)
+        or (isinstance(message, str) and bool(_USAGE_ERROR.match(message)))
+    )
+
+
+def _workspace_error(message: object) -> bool:
+    return isinstance(message, str) and (
+        "your workspace is out of credits" in message.casefold()
+        or bool(_WORKSPACE_ERROR.match(message))
+    )
+
+
+def _workspace_hard_stop(snapshot: object) -> bool:
+    if not isinstance(snapshot, dict):
+        return False
+    reason = snapshot.get("rateLimitReachedType")
+    return (isinstance(reason, str) and reason in _WORKSPACE_HARD_STOPS) or (
+        snapshot.get("limitId") in (None, "codex") and snapshot.get("spendControlReached") is True
+    )
+
+
+def status_reset(result: object, now: float, *, workspace: bool) -> int | None:
+    if not isinstance(result, dict):
+        return None
+    buckets = result.get("rateLimitsByLimitId")
+    snapshot = buckets.get("codex") if isinstance(buckets, dict) else None
+    if not isinstance(snapshot, dict):
+        snapshot = result.get("rateLimits")
+    if not isinstance(snapshot, dict):
+        return None
+    windows = [
+        snapshot[key] for key in ("primary", "secondary") if isinstance(snapshot.get(key), dict)
+    ]
+    if workspace or _workspace_hard_stop(snapshot):
+        candidates = [window for window in windows if window.get("windowDurationMins") == 300]
+    else:
+        candidates = [
+            window
+            for window in windows
+            if type(window.get("usedPercent")) is int and window["usedPercent"] >= 100
+        ]
+    resets = [window.get("resetsAt") for window in candidates]
+    if not resets or any(
+        type(reset) is not int or not now < reset < 253402214400 for reset in resets
+    ):
+        return None
+    # Both rolling windows can be exhausted. The later one controls availability.
+    return max(resets)
+
+
+def _main_thread(thread: dict) -> bool:
+    source = thread.get("source")
+    return (
+        not thread.get("parentThreadId")
+        and not thread.get("attachedThreadParentId")
+        and not thread.get("ephemeral")
+        and thread.get("threadSource") not in (
+            "subagent", "subAgent", "guardian_review", "guardianReview", "tui_side_chat", "tuiSideChat",
+        )
+        and not (isinstance(source, dict) and ("subAgent" in source or "subagent" in source))
+    )
+
+
+class TurnEvents:
+    """Track only threads opened by this native TUI connection."""
+
+    def __init__(
+        self, *, observe_only: bool = False,
+        logged_failure: Callable[[str, str], LoggedQuota | None] | None = None,
+    ) -> None:
+        self.observe_only = observe_only
+        self.logged_failure = logged_failure
+        self.requests: dict[int | str, tuple[str, str | None, int]] = {}
+        self.selection = 0
+        self.bound_at = 0
+        self.active: tuple[str, Path] | None = None
+        self.open_threads: dict[str, Path] = {}
+        self.goal_thread: str | None = None
+        self.model: str | None = None
+        self.effort: str | None = None
+        self.running_turn: str | None = None
+        self.last_turn: str | None = None
+        self.user_interrupt: str | None = None
+        self.workspace_blocked = False
+        self.rotating = False
+        self.withhold = False
+
+    def _model_settings(self, settings: dict, effort_key: str) -> None:
+        if isinstance(settings.get("model"), str) and settings["model"]:
+            self.model = settings["model"]
+        if effort_key in settings:
+            effort = settings[effort_key]
+            self.effort = effort if isinstance(effort, str) and effort else None
+
+    def client(self, message: dict) -> None:
+        method, request_id = message.get("method"), message.get("id")
+        params = message.get("params")
+        thread_id = params.get("threadId") if isinstance(params, dict) else None
+        if method in ("thread/start", "thread/resume", "thread/fork"):
+            self.selection += 1
+        if method in ("thread/goal/set", "turn/start", "turn/steer"):
+            if isinstance(thread_id, str) and thread_id in self.open_threads:
+                self.selection += 1
+                self.bound_at = self.selection
+                if self.active is None or self.active[0] != thread_id:
+                    self.goal_thread = None
+                    self.active = (thread_id, self.open_threads[thread_id])
+                    self.running_turn = self.user_interrupt = None
+                    self.last_turn = None
+                    self.model = self.effort = None
+                if method == "thread/goal/set":
+                    self.goal_thread = thread_id
+        if (
+            method == "turn/interrupt"
+            and self.active is not None
+            and isinstance(params, dict)
+            and params.get("threadId") == self.active[0]
+            and isinstance(params.get("turnId"), str)
+        ):
+            self.user_interrupt = params["turnId"]
+        active_turn_request = (
+            method in ("turn/start", "turn/steer")
+            and self.active is not None
+            and isinstance(params, dict)
+            and params.get("threadId") == self.active[0]
+        )
+        if active_turn_request and method == "turn/start":
+            self._model_settings(params, "effort")
+        if self.observe_only and active_turn_request and method == "turn/start" and self.rotating:
+            self.rotating = self.workspace_blocked = False
+        if request_id is not None and (
+            active_turn_request
+            or method in ("thread/start", "thread/resume", "thread/fork", "account/rateLimits/read")
+        ):
+            self.requests[request_id] = (method, thread_id, self.selection)
+
+    def server(self, message: dict, observed: datetime) -> QuotaFailure | None:
+        self.withhold = False
+        method = message.get("method")
+        params = message.get("params")
+        rolling = method == "account/rateLimits/updated" and isinstance(params, dict)
+        notification_stop = rolling and _workspace_hard_stop(params.get("rateLimits"))
+        if self.rotating:
+            self.withhold = notification_stop
+            return None
+        result = message.get("result")
+        request, owner, sequence = self.requests.pop(message.get("id"), (None, None, 0))
+        if request in ("thread/start", "thread/resume", "thread/fork") and isinstance(result, dict):
+            thread = result.get("thread")
+            if (
+                isinstance(thread, dict) and isinstance(thread.get("id"), str)
+                and _main_thread(thread)
+                and (request != "thread/resume" or not owner or owner == thread["id"])
+            ):
+                cwd = thread.get("cwd") or result.get("cwd")
+                if isinstance(cwd, str) and Path(cwd).is_absolute():
+                    tid = thread["id"]
+                    self.open_threads[tid] = Path(cwd)
+                    # A late open response cannot take focus from a newer user action.
+                    if sequence >= self.bound_at:
+                        self.bound_at = sequence
+                        if self.active is None or self.active[0] != tid:
+                            self.goal_thread = None
+                            self.model = self.effort = None
+                            self.running_turn = self.user_interrupt = None
+                            self.last_turn = None
+                        self.active = (tid, Path(cwd))
+                        self._model_settings(result, "reasoningEffort")
+                        if self.running_turn is None:
+                            for turn in reversed(thread.get("turns") or []):
+                                if isinstance(turn, dict) and turn.get("status") == "inProgress":
+                                    self.running_turn = turn.get("id")
+                                    break
+
+        if (
+            method == "thread/settings/updated"
+            and self.active is not None
+            and isinstance(params, dict)
+            and params.get("threadId") == self.active[0]
+            and isinstance(params.get("threadSettings"), dict)
+        ):
+            self._model_settings(params["threadSettings"], "effort")
+
+        if (
+            request == "turn/start" and isinstance(result, dict)
+            and self.active is not None and owner == self.active[0]
+            and sequence == self.bound_at and self.running_turn is None
+        ):
+            turn = result.get("turn")
+            if isinstance(turn, dict) and turn.get("status") == "inProgress" and isinstance(turn.get("id"), str):
+                self.running_turn = turn["id"]
+                self.last_turn = turn["id"]
+
+        rpc_error = message.get("error")
+        if (
+            self.active is not None
+            and request in ("turn/start", "turn/steer")
+            and owner == self.active[0]
+            and _quota_error(rpc_error)
+        ):
+            self.rotating = self.withhold = True
+            return QuotaFailure(
+                *self.active,
+                recovery_time(str(rpc_error.get("message") or ""), observed),
+                workspace=_workspace_error(rpc_error.get("message")),
+                model=self.model, effort=self.effort,
+            )
+
+        read_stop = (
+            request == "account/rateLimits/read"
+            and isinstance(result, dict)
+            and _workspace_hard_stop(result.get("rateLimits"))
+        )
+        if notification_stop or read_stop:
+            self.workspace_blocked = True
+            # Only suppress the notification. RPC replies must reach the native client.
+            self.withhold = self.active is not None and notification_stop
+        if self.workspace_blocked and self.active is not None and self.running_turn is None:
+            self.rotating = True
+            return QuotaFailure(*self.active, None, workspace=True, model=self.model, effort=self.effort)
+        if notification_stop or read_stop:
+            return None
+
+        if (
+            self.active is None
+            or not isinstance(params, dict)
+            or params.get("threadId") != self.active[0]
+        ):
+            return None
+        if method == "thread/goal/updated":
+            goal = params.get("goal")
+            if isinstance(goal, dict) and goal.get("threadId") == self.active[0]:
+                if goal.get("status") == "active":
+                    self.goal_thread = self.active[0]
+                elif goal.get("status") == "usageLimited" and self.goal_thread == self.active[0]:
+                    self.rotating = True
+                    return QuotaFailure(
+                        *self.active, None, model=self.model, effort=self.effort,
+                    )
+                elif goal.get("status") in ("complete", "paused", "blocked"):
+                    self.goal_thread = None
+        if method == "thread/goal/cleared":
+            self.goal_thread = None
+        error = params.get("error")
+        turn = params.get("turn")
+        if method == "turn/started" and isinstance(turn, dict) and isinstance(turn.get("id"), str):
+            self.running_turn = turn["id"]
+            self.last_turn = turn["id"]
+            return None
+        if method in ("error", "turn/completed") and self.running_turn is not None:
+            reported = turn.get("id") if isinstance(turn, dict) else params.get("turnId")
+            if reported and reported != self.running_turn:
+                return None
+        if method == "error" and params.get("willRetry") is False and _quota_error(error):
+            turn_id = params.get("turnId")
+            if isinstance(turn_id, str):
+                self.rotating = self.withhold = True
+                text = error.get("message")
+                return QuotaFailure(
+                    *self.active, recovery_time(str(text or ""), observed),
+                    workspace=self.workspace_blocked or _workspace_error(text),
+                    interrupted_turn=turn_id if self.user_interrupt != turn_id else None,
+                    model=self.model, effort=self.effort,
+                )
+        if method != "turn/completed" or not isinstance(turn, dict):
+            return None
+        turn_id = turn.get("id")
+        if not isinstance(turn_id, str):
+            return None
+        was_running = turn_id == self.running_turn
+        if was_running:
+            self.running_turn = None
+        prior = None
+        error = turn.get("error")
+        status = turn.get("status")
+        if (
+            not _quota_error(error) and was_running
+            and status in ("completed", "failed", "interrupted") and self.logged_failure is not None
+        ):
+            prior = self.logged_failure(self.active[0], turn_id)
+        until = prior.until if prior is not None else None
+        workspace = self.workspace_blocked or (prior is not None and prior.workspace)
+        # Native Codex can close a quota-stopped turn with a regular completion.
+        quota_failed = status in ("completed", "failed", "interrupted") and (
+            _quota_error(error) or prior is not None
+            or (status != "completed" and error is None and self.workspace_blocked and was_running)
+        )
+        if not quota_failed and not (self.workspace_blocked and self.running_turn is None):
+            return None
+        self.rotating = True
+        self.withhold = True
+        if _quota_error(error):
+            parsed = recovery_time(str(error.get("message") or ""), observed)
+            if parsed is not None:
+                until = parsed
+            workspace = workspace or _workspace_error(error.get("message"))
+        return QuotaFailure(
+            *self.active,
+            until,
+            workspace=workspace,
+            interrupted_turn=turn_id if quota_failed and self.user_interrupt != turn_id else None,
+            model=self.model, effort=self.effort,
+        )
