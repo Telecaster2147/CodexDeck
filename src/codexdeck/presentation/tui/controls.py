@@ -526,8 +526,8 @@ class ShortcutFooter(Horizontal):
     width_budget = reactive(80)
     back_available = reactive(False)
 
-    def __init__(self, *args: object, **kwargs: object) -> None:
-        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+    def __init__(self, *, id: str | None = None) -> None:
+        super().__init__(id=id)
         self._custom_mode: str = ""
         self._custom_hints: tuple[tuple[str, str, str], ...] = ()
         self._custom_quit_label: str | None = None
