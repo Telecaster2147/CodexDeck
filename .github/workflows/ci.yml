@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  lint-types:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uvx ruff check src tests tools
+      - run: uvx mypy
+      - run: uvx ruff check management/src management/tests
+
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run --with coverage coverage run -m unittest discover -s tests -v
+      - run: uv run --with coverage coverage report
+
+  latest-smoke:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: >
+          uv run python -m unittest
+          tests.test_app
+          tests.test_adapters
+          tests.test_governance
+          tests.test_replay
+          tests.test_temporal
+          tests.test_terminal
+
+  performance-pty:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv pip install . ./management pytest
+      - run: .venv/bin/python -m pytest management/tests -q
+      - run: uv run python tools/check_performance.py --output performance-report.json
+      - run: uv run python tools/verify_pty.py --output pty-report.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-pty-${{ github.sha }}
+          path: |
+            performance-report.json
+            pty-report.json
+
+  supply-chain:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - run: uv lock --check
+      - run: mkdir -p build && uv export --frozen --no-dev --no-emit-project -o build/requirements.txt
+      - run: printf '%s\n' . ./management > build/full.in
+      - run: uv pip compile build/full.in --no-emit-package codexdeck --no-emit-package codexdeck-management -o build/full-requirements.txt
+      - run: uvx pip-audit -r build/requirements.txt
+      - run: uvx pip-audit -r build/full-requirements.txt
+      - if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+
+  nightly-matrix:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run python -m unittest discover -s tests -v
+
+  build:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - run: uv run --locked --with build python tools/build_suite.py
+      - run: uv run --locked python tools/verify_suite.py
+      - run: uv run --locked python tools/verify_suite.py --custom-xdg
