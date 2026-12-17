@@ -36,6 +36,7 @@ from .constants import SESSIONS_MODULE
 from .goal_handoff import RunningGoal
 from .handoff import Handoff
 from .quota_events import QuotaFailure, TurnEvents, read_exit_quota, status_reset
+from .reconnect_replay import ReconnectReplay
 from .rotation_window import RotationWindow, supports_input_recovery
 from .runtime import temporary_runtime
 from .storage import log_note
@@ -126,7 +127,6 @@ class ResumeGoal:
         self.reminder_turn: str | None = None
         self.handoff_summary = ""
         self.continuation_accepted = False
-        self.followup_id: int | str | None = None
         self.expected_continue_turn: str | None = None
 
     def _activate(self, thread_id: str, message: dict):
@@ -202,9 +202,7 @@ class ResumeGoal:
         response_id = message.get("id")
         if response_id == self.reminder_id:
             return None, None
-        followup = self.followup_id is not None and response_id == self.followup_id
-        if response_id == self.continue_id or followup:
-            self.followup_id = None
+        if response_id == self.continue_id:
             result = message.get("result")
             turn = result.get("turn") if isinstance(result, dict) else None
             turn_id = turn.get("id") if isinstance(turn, dict) else None
@@ -213,7 +211,7 @@ class ResumeGoal:
             else:
                 self.continuation_accepted = True
                 self.expected_continue_turn = turn_id
-            return message if followup else None, self.subagent_reminder()
+            return None, self.subagent_reminder()
         if response_id == self.request_id and self.original is not None:
             original, self.original = self.original, None
             result = message.get("result")
@@ -690,22 +688,20 @@ class LocalServer:
                 reset = status_reset(result, time.time(), workspace=failure.workspace)
                 self.failures.put(replace(failure, until=reset))
 
-        def resume_if_quiet() -> None:
-            # Native follow-ups take precedence. A real turn/start cancels
-            # ResumeGoal under this same lock, even while the read is in flight.
-            if stopped.wait(1.5):
-                return
+        replay = ReconnectReplay(self.goal)
+
+        def expire_replay() -> None:
             with lock:
-                if stopped.is_set() or self.closed or events.rotating or events.running_turn:
+                if stopped.is_set() or events.rotating or self.closed:
                     return
-                request = self.goal.reconnect_lookup(events.active[0] if events.active else None)
-                if request:
-                    with suppress(OSError, WebSocketException):
-                        send(json.dumps(request).encode())
+                failure = replay.fail()
+            if failure:
+                with suppress(OSError, ConnectionClosed):
+                    connection.send(json.dumps(failure))
 
         def downstream() -> None:
             nonlocal pending
-            timer = None
+            timer = deadline = None
             try:
                 while line := receive():
                     if len(line) > _MAX_MESSAGE:
@@ -764,8 +760,20 @@ class LocalServer:
                                 log_note(Path(self.env["CODEX_HOME"]), f"{action} · 会话={events.active[0]}")
                         was_resumed = self.goal.resumed
                         reply, request = self.goal.server(message)
+                        release = None
                         if self.reconnecting and self.goal.resumed and not was_resumed:
-                            threading.Thread(target=resume_if_quiet, daemon=True).start()
+                            if not events.running_turn and not events.rotating:
+                                active = events.active[0] if events.active else None
+                                request = replay.begin(message, active)
+                                if request:
+                                    reply = None
+                                    deadline = threading.Timer(12, expire_replay)
+                                    deadline.daemon = True
+                                    deadline.start()
+                        elif replay.held is not None:
+                            release = replay.observe(message, request)
+                            if release and deadline:
+                                deadline.cancel()
                         if self.reconnecting and self.goal.rejected:
                             continue
                         if self.resume_thread and self.env.get("CODEX_HOME"):
@@ -803,6 +811,8 @@ class LocalServer:
                     # from opening a recovery prompt while the wrapper reads status.
                     if not self.rotate or not (events.withhold or (events.rotating and self.recoverable)):
                         try:
+                            if release is not None:
+                                connection.send(json.dumps(release))
                             if reply is message:
                                 connection.send(line.strip(), text=True)
                             elif reply is not None:
@@ -813,6 +823,8 @@ class LocalServer:
             except (OSError, ConnectionClosed):
                 pass
             finally:
+                if deadline is not None:
+                    deadline.cancel()
                 if timer is not None:
                     timer.cancel()
                 finish_status()
@@ -926,21 +938,11 @@ class LocalServer:
                     ):
                         self.resume_model = None
                         data = json.dumps(decoded).encode()
+                    if replay.refresh_page(decoded):
+                        data = json.dumps(decoded).encode()
                     running_goal.client(decoded)
                     events.client(decoded)
-                    goal = self.goal
-                    queued_followup = (
-                        self.reconnecting and goal.resumed and goal.thread_id is not None
-                        and method == "turn/start" and isinstance(decoded.get("params"), dict)
-                        and decoded["params"].get("threadId") == goal.thread_id
-                        and isinstance(request_id, (str, int))
-                    )
-                    goal.client(decoded)
-                    if queued_followup and goal.handoff_summary:
-                        # Native queued input replaces synthetic continue. Keep
-                        # the same receipt check for the child handoff reminder.
-                        goal.reminder_thread = self.resume_thread
-                        goal.followup_id = request_id
+                    self.goal.client(decoded)
                     send(data)
         except (OSError, ConnectionClosed):
             pass
