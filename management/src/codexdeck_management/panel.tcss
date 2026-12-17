@@ -20,21 +20,37 @@ QuotaPage #quota-config {
     text-overflow: ellipsis;
 }
 
-QuotaPage #quota-toolbar {
-    layout: vertical;
-    height: auto;
-    margin-bottom: 0;
+QuotaPage #quota-tabs,
+QuotaPage #quota-memberships {
+    height: 1;
+    scrollbar-size-horizontal: 0;
 }
 
-QuotaPage #quota-toolbar-left,
-QuotaPage #quota-toolbar-right {
-    width: 100%;
+QuotaPage #quota-memberships .quota-membership-tag {
+    width: auto;
+    min-width: 0;
     height: 1;
+    padding: 0 1;
+    border: none;
+    background: $panel;
+    color: $text;
+}
+
+QuotaPage #quota-tabs .quota-tab-active,
+QuotaPage #quota-memberships .membership-active,
+QuotaPage #quota-memberships Button:focus {
+    text-style: reverse bold;
 }
 
 QuotaPage .quota-actions {
     height: 1;
     align-vertical: middle;
+}
+
+QuotaPage .quota-actions Button,
+QuotaPage #quota-memberships Button {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 QuotaPage .quota-actions Button,
@@ -164,69 +180,39 @@ QuotaPage .quota-actions Button:disabled,
     opacity: 0.45;
 }
 
-QuotaPage #quota-stop {
+QuotaPage #quota-batch-scope {
     height: 1;
-    margin-right: 1;
-}
-
-QuotaPage #quota-scope {
-    height: 1;
-    padding: 0;
-    margin-right: 1;
-    border: none;
-    background: transparent;
-}
-
-QuotaPage #quota-scope:focus,
-.quota-dialog #quota-auto-join:focus {
-    background: $primary 18%;
-    color: $primary;
-    text-style: bold;
-}
-
-QuotaPage #quota-scope:focus > .toggle--label,
-.quota-dialog #quota-auto-join:focus > .toggle--label {
-    background: transparent;
-    color: $primary;
-    text-style: bold;
-}
-
-Screen.monochrome QuotaPage #quota-scope:focus,
-Screen.monochrome .quota-dialog #quota-auto-join:focus {
-    background: transparent;
-    color: $text;
-    text-style: reverse bold;
+    color: $text-muted;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 QuotaPage #quota-workspace {
     layout: vertical;
     height: 1fr;
-    min-height: 6;
-}
-
-QuotaPage #quota-list-panel {
-    width: 100%;
-    height: 1fr;
-    min-height: 5;
-    padding: 0;
-}
-
-QuotaPage #quota-detail-panel {
-    width: 100%;
-    height: auto;
-    margin-left: 0;
-    padding: 0 1;
 }
 
 QuotaPage #quota-list-panel,
 QuotaPage #quota-detail-panel {
-    border: round $border;
+    width: 100%;
+    height: 1fr;
+    border-left: solid $border;
+    border-right: solid $border;
     background: $surface;
+}
+
+QuotaPage #quota-list-panel {
+    min-height: 7;
+}
+
+QuotaPage #quota-detail-panel {
+    min-height: 6;
 }
 
 QuotaPage #quota-list-panel:focus-within,
 QuotaPage #quota-detail-panel:focus-within {
-    border: round $primary;
+    border-left: solid $primary;
+    border-right: solid $primary;
 }
 
 QuotaPage #quota-table {
@@ -376,6 +362,24 @@ QuotaPage.quota-wide #quota-card-actions {
     grid-rows: 1;
     grid-gutter: 0 1;
     margin-top: 1;
+}
+
+.quota-dialog #quota-auto-join:focus {
+    background: $primary 18%;
+    color: $primary;
+    text-style: bold;
+}
+
+.quota-dialog #quota-auto-join:focus > .toggle--label {
+    background: transparent;
+    color: $primary;
+    text-style: bold;
+}
+
+Screen.monochrome .quota-dialog #quota-auto-join:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
 }
 
 QuotaPage.quota-narrow #quota-toolbar {
