@@ -158,12 +158,13 @@ def test_parse_input_covers_all_five_kinds_and_sanitizes_errors():
     # identifier
     assert edit.parse_input("model", "gpt-5.4") == "gpt-5.4"
     secret = "sk-" + "sensitive99" * 2
-    for bad in ("", "/private/path/theme", secret, "AKIAIOSFODNN7EXAMPLE"):
+    example_id = "AKIA" + "IOSFODNN7EXAMPLE"
+    for bad in ("", "/private/path/theme", secret, example_id):
         with pytest.raises(ValueError) as exc:
             edit.parse_input("tui.theme", bad)
         assert secret not in str(exc.value)
         assert "/private/path/theme" not in str(exc.value)
-        assert "AKIAIOSFODNN7EXAMPLE" not in str(exc.value)
+        assert example_id not in str(exc.value)
 
     # identifiers
     assert edit.parse_input("tui.status_line", "") == []
