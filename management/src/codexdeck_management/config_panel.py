@@ -1,33 +1,129 @@
-"""F4 configuration sync dialog backed by the shared config sync service."""
+"""Embedded F4 Shared Config Center (live inspection, conflict resolution, direct editing, sync)."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
+from codexdeck.presentation.tui.theme import state_colors
+from codexdeck.utils import operator_text
 from textual import events, on
 from textual.app import ComposeResult
-from textual.containers import Vertical
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
-from textual.widgets import Button, Checkbox, Select, Static
+from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
 
-from codex_auto import config_sync
-from codex_auto.config_fields import GROUPS
+from codex_auto import config_edit, config_sync
+from codex_auto.config_fields import DEFAULT_GROUPS, GROUPS
+from codex_auto.constants import auto_directory
 
 from . import config_panel_view as view
-from .panel_common import Choice, ChoiceDialog
+from .i18n import normalize_lang
+from .panel_common import Choice, ChoiceDialog, MarkedCheckbox
 from .tasks import submit
 
 _STATUS_CLASSES = {
     "failed": "status-error",
-    "refresh": "status-warning",
+    "edit_invalid": "status-error",
+    "refresh_needed": "status-warning",
+    "group_changed": "status-warning",
+    "edit_stale": "status-warning",
     "busy": "status-warning",
     "empty_groups": "status-warning",
     "applied": "status-success",
+    "edit_applied": "status-success",
     "saved": "status-success",
     "working": "status-info",
+    "edit_preview_ready": "status-info",
+    "review": "status-info",
 }
 _ALL_STATUS_CLASSES = ("status-error", "status-warning", "status-success", "status-info")
+_ALL_TARGETS = "__all__"
+
+
+def _theme_colors(widget: Any) -> Mapping[str, str]:
+    try:
+        theme = widget.app.current_theme
+        return state_colors(theme.dark, theme.name)
+    except Exception:
+        return state_colors(True)
+
+
+def _refresh_select(selector: Select[Any], options: list[tuple[Any, str]], value: Any) -> None:
+    with selector.prevent(Select.Changed):
+        selector.set_options(options)
+        selector.value = value
+        if value is Select.NULL:
+            label = selector.prompt
+        else:
+            label = next((prompt for prompt, opt_val in options if opt_val == value), "")
+        try:
+            selector.query_one("SelectCurrent").update(label)
+        except NoMatches:
+            pass
+
+
+class _FieldTable(DataTable):
+    """Field inventory table with vim-style j/k row navigation."""
+
+    BINDINGS = [
+        Binding("j", "cursor_down", "Next Field", show=False),
+        Binding("k", "cursor_up", "Previous Field", show=False),
+    ]
+
+
+class ConfigPanel(Vertical):
+    """Embedded F4 Configuration Center widget."""
+
+    def __init__(
+        self,
+        directory: Path | None = None,
+        *,
+        lang: str = "zh",
+        auto_load: bool = False,
+        id: str | None = None,
+        directory_provider: Callable[[], Path] | None = None,
+    ) -> None:
+        super().__init__(id=id)
+        self._explicit_directory = directory
+        self._directory_provider = directory_provider or auto_directory
+        self._lang = normalize_lang(lang)
+        self._auto_load = auto_load
+        self._loaded = False
+        self._available = True
+        self._enabled = False
+        self._saved_groups: tuple[str, ...] = tuple(DEFAULT_GROUPS)
+        self._working = False
+        self._rebuilding_table = False
+        self._syncing_editor = False
+
+        self._snapshot: config_edit.ConfigSnapshot | None = None
+        self._selected_field: str | None = None
+        self._revealed_field: str | None = None
+
+        self._plan: config_sync.Plan | None = None
+        self._conflict_options: dict[str, dict[str, bool]] = {}
+        self._resolutions: dict[str, str] = {}
+
+        self._edit_plan: config_edit.EditPlan | None = None
+        self._edit_target: str = _ALL_TARGETS
+
+        self._status_key: str = "ready"
+        self._status_raw: str | None = None
+        self._status_tone: str | None = None
+        self._last_width: int = 120
+
+    @property
+    def directory(self) -> Path:
+        if self._explicit_directory is not None:
+            return self._explicit_directory
+        return self._directory_provider()
+
+    def _text(self, key: str) -> str:
+        return view.config_text(self._lang, key)
 
 
 class ConfigSyncScreen(ModalScreen):
