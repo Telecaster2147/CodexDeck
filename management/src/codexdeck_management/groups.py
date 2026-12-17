@@ -73,9 +73,12 @@ def describe_group(value: GroupValue | None, lang: str = "zh") -> str:
     return f"{' → '.join(value.members)} · 自动加入 {automatic}"
 
 
-def apply_group(directory: Path, edit: GroupEdit) -> str | GroupConflict:
+def apply_group(directory: Path, edit: GroupEdit, *, en: bool = False) -> str | GroupConflict:
     if not HOME_NAME.fullmatch(edit.name):
-        raise ValueError("组名须为 1–48 位英文字母、数字、下划线或短横线")
+        raise ValueError(
+            "Group name must be 1-48 ASCII letters, digits, underscores, or hyphens"
+            if en else "组名须为 1–48 位英文字母、数字、下划线或短横线"
+        )
     state = RotationState(directory)
     try:
         with state.edit():
@@ -84,7 +87,7 @@ def apply_group(directory: Path, edit: GroupEdit) -> str | GroupConflict:
                 raise GroupConflict(current)
             if edit.value is None:
                 if current is None:
-                    raise ValueError("该组已不存在")
+                    raise ValueError("Group no longer exists" if en else "该组已不存在")
                 del state.groups[edit.name]
                 state.auto_join.discard(edit.name)
             else:
@@ -93,7 +96,9 @@ def apply_group(directory: Path, edit: GroupEdit) -> str | GroupConflict:
                     or len(set(edit.value.members)) != len(edit.value.members)
                     or tuple(ref.name for ref in edit.targets) != edit.value.members
                 ):
-                    raise ValueError("请选择有效且互不重复的 Home")
+                    raise ValueError(
+                        "Select valid, distinct Homes" if en else "请选择有效且互不重复的 Home"
+                    )
                 for target in edit.targets:
                     verify_home(target)
                 state.groups[edit.name] = list(edit.value.members)
@@ -105,11 +110,16 @@ def apply_group(directory: Path, edit: GroupEdit) -> str | GroupConflict:
         return conflict
     value = None if edit.value is None else group_value(RotationState(directory), edit.name)
     if value != edit.value:
-        raise ValueError("刚保存的轮换组已变更，请重新读取")
+        raise ValueError(
+            "Saved rotation group changed. Reload and verify."
+            if en else "刚保存的轮换组已变更，请重新读取"
+        )
+    if en:
+        return f"{'Deleted group' if edit.value is None else 'Saved group'} · {edit.name}"
     return f"{'已删除组' if edit.value is None else '已保存组'} · {edit.name}"
 
 
-def choose_group(directory: Path, choice: GroupChoice) -> str:
+def choose_group(directory: Path, choice: GroupChoice, *, en: bool = False) -> str:
     state = RotationState(directory)
     with state.edit():
         if (
@@ -118,8 +128,13 @@ def choose_group(directory: Path, choice: GroupChoice) -> str:
                 choice.group is None or group_value(state, choice.name) != choice.group
             ))
         ):
-            raise ValueError("轮换组已在其他窗口更改，请重新查看后选择")
+            raise ValueError(
+                "Rotation groups changed in another window. Review and select again."
+                if en else "轮换组已在其他窗口更改，请重新查看后选择"
+            )
         state.selected = choice.name
+    if en:
+        return f"Selected group · {choice.name}" if choice.name else "Cleared group selection"
     return f"已选择组 · {choice.name}" if choice.name else "已取消选组"
 
 
@@ -130,15 +145,21 @@ def group_choice(state: RotationState, name: str | None) -> GroupChoice:
     return GroupChoice(state.selected, name, value)
 
 
-def apply_group_name_change(directory: Path, change: GroupNameChange) -> str:
+def apply_group_name_change(directory: Path, change: GroupNameChange, *, en: bool = False) -> str:
     if not HOME_NAME.fullmatch(change.name):
-        raise ValueError("组名须为 1–48 位英文字母、数字、下划线或短横线")
+        raise ValueError(
+            "Group name must be 1-48 ASCII letters, digits, underscores, or hyphens"
+            if en else "组名须为 1–48 位英文字母、数字、下划线或短横线"
+        )
     state = RotationState(directory)
     with state.edit():
         if group_value(state, change.source) != change.expected:
-            raise ValueError("原组已在其他窗口更改，请重新打开后操作")
+            raise ValueError(
+                "Source group changed in another window. Reopen and try again."
+                if en else "原组已在其他窗口更改，请重新打开后操作"
+            )
         if change.name in state.groups:
-            raise ValueError("该组名已存在")
+            raise ValueError("Group name already exists" if en else "该组名已存在")
         state.groups[change.name] = list(change.expected.members)
         if change.expected.auto_join:
             state.auto_join.add(change.name)
@@ -147,6 +168,8 @@ def apply_group_name_change(directory: Path, change: GroupNameChange) -> str:
             state.auto_join.discard(change.source)
             if state.selected == change.source:
                 state.selected = change.name
+    if en:
+        return f"{'Duplicated group' if change.copy else 'Renamed group'} · {change.source} → {change.name}"
     return f"{'已复制组' if change.copy else '已重命名组'} · {change.source} → {change.name}"
 
 

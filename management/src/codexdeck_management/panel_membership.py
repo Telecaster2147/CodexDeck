@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from textual.app import ComposeResult
-from textual.containers import HorizontalScroll, VerticalScroll
+from textual.containers import Horizontal, HorizontalScroll, Vertical, VerticalScroll
 from textual.reactive import reactive
 from textual.widgets import Button, OptionList, Static
 from textual.widgets.option_list import Option
 
 from codex_auto.cli import load_settings
+from codex_auto.config_ui import cell_width, fit
 from codex_auto.quota_view import QuotaRow
 from codex_auto.rotation import RotationState
 
@@ -31,14 +32,17 @@ class _JoinPicker(QuotaDialog):
 
     def compose(self) -> ComposeResult:
         en = self._lang() == "en"
-        with VerticalScroll(classes="quota-dialog-body"):
+        with Vertical(classes="quota-dialog-card"):
             title = f"Join group · {self.home}" if en else f"加入轮换组 · {self.home}"
             yield Static(title, classes="quota-dialog-title")
-            yield OptionList(*(
-                Option(f"{group} · {len(value.members)}", id=group)
-                for group, value in self.groups.items()
-            ), id="quota-join-options")
-            yield Button("Back" if en else "返回", id="quota-cancel")
+            with VerticalScroll(classes="quota-dialog-body"):
+                yield OptionList(*(
+                    Option(f"{group} · {len(value.members)}", id=group)
+                    for group, value in self.groups.items()
+                ), id="quota-join-options")
+            with Vertical(classes="quota-dialog-footer"):
+                with Horizontal(classes="quota-dialog-actions"):
+                    yield Button("Back Esc" if en else "返回 Esc", id="quota-cancel")
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         self.dismiss(event.option_id)
@@ -133,11 +137,13 @@ class Memberships(HorizontalScroll):
 
     def compose(self) -> ComposeResult:
         for name, label, active, joining, tooltip in self.tags:
-            yield Button(
+            button = Button(
                 label, name=name, id="quota-join-other" if joining else None,
                 classes="quota-membership-tag membership-active" if active else "quota-membership-tag",
                 tooltip=tooltip,
             )
+            button.styles.line_pad = 0
+            yield button
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
@@ -163,14 +169,75 @@ def update_memberships(page: QuotaPage, row: QuotaRow | None) -> None:
         button.label = "Remove" if en else "移出本组"
     else:
         button.label = "Join" if en else "加入本组"
-    tags = []
+    tags: list[tuple[str, str, bool, bool, str]] = []
     if row is not None:
-        for group, members in sorted(groups.items()):
-            if row.name in members:
-                active = group == page._active_group
+        member_groups = [
+            (group, members) for group, members in sorted(groups.items()) if row.name in members
+        ]
+        can_join = row.exists and any(row.name not in members for members in groups.values())
+        avail = strip.content_size.width
+        if avail <= 0:
+            width = page._width()
+            if width >= 100:
+                usable = max(96, width - 2) - 1
+                avail = min(48, max(34, (usable * 3) // 8)) - 4
+            else:
+                avail = max(24, width - 4)
+        # Each Textual Button adds 2 cols internal label padding even with CSS padding: 0, plus 1 col margin-right.
+        # Put active group first when truncating so it stays visible even with many groups.
+        raw_items = [
+            (group, members, group == page._active_group, f"{members.index(row.name) + 1}/{len(members)}")
+            for group, members in member_groups
+        ]
+        join_w = 4 if can_join else 0
+
+        def _chip_width(label_text: str, *, last: bool) -> int:
+            return cell_width(label_text) + 2 + (0 if last else 1)
+
+        total_w = sum(
+            _chip_width(f"{'*' if active else ''}{group} {pos}", last=(i == len(raw_items) - 1 and not can_join))
+            for i, (group, _, active, pos) in enumerate(raw_items)
+        ) + join_w
+        if total_w <= avail:
+            for group, _, active, pos in raw_items:
                 marker = "*" if active else ""
                 tooltip = ("Active rotation group" if en else "生效轮换组") if active else group
-                tags.append((group, f"{marker}{group} {members.index(row.name) + 1}/{len(members)}", active, False, tooltip))
-        if row.exists and any(row.name not in members for members in groups.values()):
+                tags.append((group, f"{marker}{group} {pos}", active, False, tooltip))
+        else:
+            # First try shrinking group names while keeping all chips + '+'.
+            overhead = sum(
+                (1 if active else 0) + 1 + len(pos) + 3 for _, _, active, pos in raw_items
+            ) - (1 if raw_items and not can_join else 0) + join_w
+            per_name = (avail - overhead) // len(raw_items) if raw_items else 0
+            if per_name >= 4:
+                for group, _, active, pos in raw_items:
+                    marker = "*" if active else ""
+                    tooltip = ("Active rotation group" if en else "生效轮换组") if active else group
+                    tags.append((group, f"{marker}{fit(group, per_name)} {pos}", active, False, tooltip))
+            else:
+                # Too many groups to fit every chip in one row: fit active first, then others, keeping '+'.
+                prioritized = sorted(raw_items, key=lambda item: (not item[2], item[0]))
+                used = join_w
+                shown_items = []
+                for idx, item in enumerate(prioritized):
+                    group, _, active, pos = item
+                    remaining_more = len(prioritized) - (idx + 1)
+                    reserve_more = (cell_width(f"+{remaining_more}") + 3) if remaining_more > 0 else 0
+                    label_full = f"{'*' if active else ''}{fit(group, 10)} {pos}"
+                    w = cell_width(label_full) + 3
+                    if used + w + reserve_more <= avail or not shown_items:
+                        shown_items.append((group, label_full, active))
+                        used += w
+                    else:
+                        break
+                for group, label_text, active in shown_items:
+                    tooltip = ("Active rotation group" if en else "生效轮换组") if active else group
+                    tags.append((group, label_text, active, False, tooltip))
+                omitted = len(prioritized) - len(shown_items)
+                if omitted > 0:
+                    extra_names = ", ".join(item[0] for item in prioritized[len(shown_items):])
+                    tags.append((row.name, f"+{omitted}", False, False, extra_names))
+        if can_join:
             tags.append((row.name, "+", False, True, "Join another group" if en else "加入其他轮换组"))
     strip.tags = tuple(tags)
+    strip.display = bool(tags)
