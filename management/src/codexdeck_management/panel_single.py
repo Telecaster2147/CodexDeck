@@ -50,6 +50,8 @@ def wake_one(page: QuotaPage) -> None:
         from .panel import RowProgress
 
         page._query_running = False
+        if status == "confirmed" and page._batch_confirmed is not None:
+            page._batch_confirmed = page._batch_confirmed.union({name})
         page.refresh_page()
         label = _WAKE_LABELS[status]
         page._display_progress(name, RowProgress(label, reason or ""))

@@ -17,11 +17,10 @@ from rich.text import Text
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Horizontal, Vertical
-from textual.widgets import Button, Checkbox, DataTable, Static
+from textual.containers import Vertical
+from textual.widgets import Button, DataTable, Static
 
 from codex_auto import cli, quota
-from codex_auto.config_ui import fit
 from codex_auto.constants import AUTO_DIR, config_directory
 from codex_auto.home_archive import archive_path
 from codex_auto.home_wake import wake_skip_reason
@@ -57,7 +56,7 @@ from .homes import (
     verify_home,
 )
 from .page_help import show_quota_help
-from .panel_common import CSS_PATH, Choice, ChoiceDialog, MarkedCheckbox
+from .panel_common import CSS_PATH, Choice, ChoiceDialog
 from .panel_data import (
     SWITCH,
     PanelConfig,
@@ -109,6 +108,11 @@ class QuotaPage(Vertical):
     BINDINGS = [
         Binding("j", "cursor_down", "下一行", show=False),
         Binding("k", "cursor_up", "上一行", show=False),
+        Binding("left_square_bracket", "cycle_group(-1)", "上一组", show=False),
+        Binding("right_square_bracket", "cycle_group(1)", "下一组", show=False),
+        Binding("o", "toggle_outsiders", "组外", show=False),
+        Binding("R", "refresh_one", "刷新当前 Home", show=False),
+        Binding("w", "wake_one", "唤醒当前 Home", show=False),
         Binding("r", "refresh_quota", "只查额度", show=False),
         Binding("W", "wake_quota", "查询并唤醒", show=False),
         Binding("d", "set_default", "设为默认", show=False),
@@ -165,39 +169,7 @@ class QuotaPage(Vertical):
         return 80
 
     def compose(self) -> ComposeResult:
-        yield Static("Home 切换与额度", id="quota-summary", markup=False)
-        yield Static("", id="quota-config", markup=False)
-        with Container(id="quota-toolbar"):
-            with Horizontal(id="quota-toolbar-left", classes="quota-actions"):
-                yield Button("只查额度 r", id="quota-refresh", variant="primary")
-                yield Button("查询并唤醒 W", id="quota-wake")
-                yield MarkedCheckbox("只查组内", value=False, id="quota-scope")
-                yield Button("停止", id="quota-stop", variant="error", disabled=True)
-                yield Button("用法", id="quota-guide")
-            with Horizontal(id="quota-toolbar-right", classes="quota-actions"):
-                yield Button("自动轮换: 开 t", id="quota-toggle")
-                yield Button("轮换组: 全部 g", id="quota-groups")
-        with Container(id="quota-workspace"):
-            with Vertical(id="quota-list-panel"):
-                yield DataTable(
-                    id="quota-table",
-                    cursor_type="row",
-                    zebra_stripes=True,
-                    cursor_foreground_priority="renderable",
-                )
-            with Vertical(id="quota-detail-panel"):
-                yield Static("Home 详情", id="quota-detail-title", markup=False)
-                yield Static("", id="quota-detail", markup=False)
-                with Horizontal(id="quota-single-action", classes="quota-actions"):
-                    yield Button("刷新此 Home 额度", id="quota-refresh-one", variant="primary")
-                with Container(id="quota-card-actions", classes="quota-actions"):
-                    yield Button("设为默认 d", id="quota-default")
-                    yield Button("清除标记 c", id="quota-clear")
-                    yield Button("新建 Home n", id="quota-create")
-                    yield Button("删除 Home x", id="quota-delete", variant="error")
-                    yield Button("轮换记录 h", id="quota-history")
-                    yield Button("Auto 配置 i", id="quota-settings")
-        yield Static("", id="quota-receipt", markup=False)
+        yield from compose_workspace()
 
     @property
     def _table(self) -> DataTable:
@@ -290,61 +262,58 @@ class QuotaPage(Vertical):
         if not self.is_mounted:
             return
         en = self._en()
-        mini = self._width() < 60
+        mini = self._width() < 70
         if en:
             labels = {
-                "#quota-refresh-one": "Refresh this Home",
+                "#quota-refresh-one": "Refresh R",
                 "#quota-refresh": "Refresh r",
                 "#quota-wake": "Wake W",
                 "#quota-guide": "Guide",
                 "#quota-stop": "Stop",
                 "#quota-default": "Default d",
                 "#quota-clear": "Clear c",
-                "#quota-create": "New Home n",
+                "#quota-create": "New n",
                 "#quota-delete": "Delete x",
                 "#quota-history": "History h",
                 "#quota-settings": "Settings i",
             }
-            scope_label = "Group" if mini else "Group only"
             detail_title = "Home Details"
             guide_tip = "3-step onboarding & 5h wake explanation"
         else:
             labels = {
-                "#quota-refresh-one": "刷新此 Home 额度",
-                "#quota-refresh": "只查 r" if mini else "只查额度 r",
-                "#quota-wake": "唤醒 W" if mini else "查询并唤醒 W",
+                "#quota-refresh-one": "刷新额度 R",
+                "#quota-refresh": "只查额度 r",
+                "#quota-wake": "查询并唤醒 W",
                 "#quota-guide": "用法",
                 "#quota-stop": "停止",
                 "#quota-default": "设为默认 d",
                 "#quota-clear": "清除标记 c",
-                "#quota-create": "新建 Home n",
+                "#quota-create": "新建 n",
                 "#quota-delete": "删除 Home x",
                 "#quota-history": "轮换记录 h",
-                "#quota-settings": "Auto 配置 i",
+                "#quota-settings": "配置 i",
             }
-            scope_label = "组内" if mini else "只查组内"
             detail_title = "Home 详情"
             guide_tip = "查看三步上手流程与 5h 窗口唤醒说明"
 
+        labels.update({
+            "#quota-activate": "Activate" if en else "启用本组",
+            "#quota-edit": "Edit group" if en else "编辑本组",
+            "#quota-copy": "Copy path" if en else "复制路径",
+            "#quota-wake-one": "Wake w" if en else "单独唤醒 w",
+        })
         for selector, text in labels.items():
             btn = self.query_one(selector, Button)
             if str(btn.label) != text:
                 btn.label = text
         self.query_one("#quota-guide", Button).tooltip = guide_tip
-        scope = self.query_one("#quota-scope", Checkbox)
-        if str(scope.label) != scope_label:
-            scope.label = scope_label
         self._update_text("quota-detail-title", detail_title)
+        self.query_one("#quota-more-tabs", Button).tooltip = "Browse groups" if en else "浏览全部轮换组"
+
+        self.query_one("#quota-create-group", Button).tooltip = "New group" if en else "新建轮换组"
 
         toggle_text = self._rotation_toggle_label(en=en, mini=mini)
-        if en:
-            group_raw = (self._view.group if self._view else None) or "All"
-            group_fit = fit(group_raw, 9 if mini else 14)
-            group_text = f"Grp: {group_fit} g" if mini else f"Group: {group_fit} g"
-        else:
-            group_raw = (self._view.group if self._view else None) or "全部"
-            group_fit = fit(group_raw, 8 if mini else 14)
-            group_text = f"组: {group_fit} g" if mini else f"轮换组: {group_fit} g"
+        group_text = "Manage g" if en else "管理 g"
         toggle_btn = self.query_one("#quota-toggle", Button)
         if str(toggle_btn.label) != toggle_text:
             toggle_btn.label = toggle_text
@@ -362,6 +331,8 @@ class QuotaPage(Vertical):
     def on_resize(self, event: events.Resize) -> None:
         self._sync_layout()
         self._show_detail()
+        if self._view:
+            update_tabs(self)
 
     def apply_language(self, lang: str) -> None:
         self._lang_override = norm_lang(lang)
@@ -401,10 +372,14 @@ class QuotaPage(Vertical):
         en = norm_lang(lang) == "en"
         if en:
             return [
+                ("Home: Refresh (R)", "Only the selected Home", self.action_refresh_one),
+                ("Home: Wake (w)", "Check one Home and confirm before sending hi", self.action_wake_one),
+                ("Home: Copy path", "Copy the selected Home path", lambda: copy_path(self)),
+                ("Home: Membership", "Join or leave the displayed group", lambda: change_membership(self)),
+                ("Quota: Outside Homes (o)", "Toggle out-of-group rows", self.action_toggle_outsiders),
                 ("Quota: Refresh quota (r)", "Probe remaining 5h & week quota across Homes", self.action_refresh_quota),
                 ("Quota: Refresh and wake (W)", "Probe quota and wake eligible Homes", self.action_wake_quota),
                 ("Quota: Stop running query", "Cancel active quota probe while keeping confirmed results", self._stop_query),
-                ("Quota: Toggle group-only scope", "Switch between current rotation group and all Homes", self._toggle_scope),
                 ("Quota: Set selected Home as default (d)", "Set highlighted Home as next default launch Home", self.action_set_default),
                 ("Quota: Clear quota marker (c)", "Clear blocked marker on highlighted Home", self.action_clear_marker),
                 ("Quota: Create managed Home (n)", "Create a new isolated Home under ~/.multicodex", self.action_create_home),
@@ -417,10 +392,14 @@ class QuotaPage(Vertical):
                 ("Quota: Usage guide", "View 3-step onboarding and 5h wake guide", lambda: show_quota_help(self)),
             ]
         return [
+            ("Home: 刷新额度 (R)", "仅查询选中 Home", self.action_refresh_one),
+            ("Home: 单独唤醒 (w)", "确认后尝试唤醒选中 Home", self.action_wake_one),
+            ("Home: 复制路径", "复制选中的 Home 路径", lambda: copy_path(self)),
+            ("Home: 组成员", "加入或移出当前查看的组", lambda: change_membership(self)),
+            ("额度: 组外 Home (o)", "展开或收起组外成员", self.action_toggle_outsiders),
             ("额度: 只查额度 (r)", "并发探测各 Home 的 5h 与周剩余额度", self.action_refresh_quota),
             ("额度: 查询并唤醒 (W)", "探测额度并唤醒符合条件的 Home", self.action_wake_quota),
             ("额度: 停止正在进行的查询", "中断当前额度探测并保留已确认结果", self._stop_query),
-            ("额度: 切换只查组内", "切换仅查当前轮换组或全部 Home", self._toggle_scope),
             ("额度: 设为默认 Home (d)", "将当前选中 Home 设为下次默认启动目录", self.action_set_default),
             ("额度: 清除额度标记 (c)", "清除当前选中 Home 的受限标记", self.action_clear_marker),
             ("额度: 新建 Home (n)", "在 ~/.multicodex 下新建独立管理 Home", self.action_create_home),
@@ -695,6 +674,8 @@ class QuotaPage(Vertical):
                     meta.append(translate_status(progress.reason, lang))
             if meta:
                 out.append("\n" + safe(" · ".join(meta)), style="dim")
+            if extra := extra_detail(self, row):
+                out.append("\n" + safe(extra))
             return out
 
         windows = (
@@ -716,10 +697,14 @@ class QuotaPage(Vertical):
 
     def _show_detail(self) -> None:
         row = self._rows.get(self._selected_name() or "")
+        update_memberships(self, row)
         if row is None:
             self._update_text("quota-detail", "No Homes found" if self._en() else "暂无 Home")
             return
         wide = self._width() >= 100
+        if getattr(self, "_detail_name", None) != row.name:
+            self._detail_name = row.name
+            self.query_one("#quota-detail-scroll").scroll_home(animate=False)
         self._update_text("quota-detail", self._detail_renderable(row, full=wide))
 
     def _update_controls(self) -> None:
@@ -727,17 +712,22 @@ class QuotaPage(Vertical):
         selected = self._rows.get(self._selected_name() or "")
         has_home = bool(selected and selected.exists)
         loaded = self._config is not None
+        group = self._view.group if self._view else None
+        valid = group in self._groups
+        batch_blocked = not loaded or running or bool(self._view.issue)
         stopper = self.query_one("#quota-stop", Button)
         stopper.display = running
         stopper.disabled = not running
-        scope = self.query_one("#quota-scope", Checkbox)
-        scope.disabled = running or self._view is None or not self._view.group or bool(self._view.issue)
-        if scope.disabled and not running:
-            scope.value = False
         for key, disabled in (
-            ("refresh", running or not loaded),
+            ("refresh", batch_blocked),
+            ("wake-one", running or not loaded or not has_home),
+            ("copy", not has_home),
+            ("create-group", not loaded),
+            ("more-tabs", not loaded),
+            ("activate", not valid or group == self._active_group or "CODEX_AUTO_HOME_GROUP" in os.environ),
+            ("edit", not valid),
             ("refresh-one", running or not loaded or not has_home),
-            ("wake", running or not loaded),
+            ("wake", batch_blocked),
             ("default", not loaded or not has_home),
             ("groups", not loaded),
             ("create", running or not loaded),
@@ -829,7 +819,9 @@ class QuotaPage(Vertical):
                 if not acquired:
                     raise quota.ProbeError("已有额度查询或 Home 操作正在进行，请稍后重试")
                 verify_home(target)
-                result = quota._refresh_home(binary, self.directory, name, stop=task.stop)
+                result = quota._refresh_home(
+                    binary, self.directory, name, stop=task.stop, verify_target=lambda: verify_home(target),
+                )
                 if result.reason:
                     raise quota.ProbeError(result.reason)
                 # Single-Home probes never dispatch a wake or publish a batch receipt.
@@ -880,6 +872,20 @@ class QuotaPage(Vertical):
                 "若只需查看剩余额度，请使用「只查额度」(r)。"
             )
             label = "确认唤醒"
+        expected = _view_scope(self._view)
+        target = self._view.group or ("All Homes" if en else "全部 Home")
+        count = sum(r.exists and r.in_scope for r in self._view.rows)
+        detail = f"{target} · {count} Home\n{detail}"
+
+        def confirm(choice):
+            if choice != "quota-confirm-wake":
+                return
+            self.refresh_page()
+            if not self._view or _view_scope(self._view) != expected:
+                self._notice("Scope changed. Retry." if en else "查询范围已变化，请重新确认", severity="warn")
+                return
+            self._start_query(True)
+
         self.app.push_screen(
             ChoiceDialog(
                 title,
@@ -887,7 +893,7 @@ class QuotaPage(Vertical):
                 (Choice("quota-confirm-wake", label, "warning"),),
                 tone="warning",
             ),
-            lambda choice: self._start_query(True) if choice == "quota-confirm-wake" else None,
+            confirm,
         )
 
     def _start_query(self, wake: bool) -> None:
@@ -899,11 +905,13 @@ class QuotaPage(Vertical):
             self._notice("Loading Homes" if en else "正在加载 Home", severity="warn")
             return
         scope = _view_scope(self._view)
-        restricted = self.query_one("#quota-scope", Checkbox).value
-        group = self._view.group if restricted else None
-        targets = tuple(
-            row.name for row in self._view.rows if row.exists and (not restricted or row.in_scope)
-        )
+        group = self._view.group
+        targets = tuple(row.name for row in self._view.rows if row.exists and row.in_scope)
+        if self._view.issue or not targets:
+            self._notice("No targets" if en else "无可查询目标，请选择有效的组或全部 Home", severity="warn")
+            return
+        self._query_target = f"{group or ('All' if en else '全部')} ({len(targets)})"
+        update_tabs(self)
         self._query_running = True
         self._progress.clear()
         for row in self._rows.values():
@@ -911,6 +919,7 @@ class QuotaPage(Vertical):
 
         def finished(result: BatchResult) -> None:
             self._query_running = False
+            self._query_target = ""
             current_version = self._batch_file_version()
             is_current = result.version is not None and result.version == current_version
             if is_current:
@@ -933,6 +942,7 @@ class QuotaPage(Vertical):
             else:
                 label = "No Homes to probe" if en_now else "没有可查询的 Home"
                 sev = "warn"
+            label += " · " + (group or ("All" if en_now else "全部"))
             if en_now:
                 suffix = f" · wake incomplete · {result.wake_error}" if result.wake_error else ""
                 self._notice(f"{label} · confirmed {len(result.confirmed)}/{result.total}{suffix}", severity=sev)
@@ -942,6 +952,7 @@ class QuotaPage(Vertical):
 
         def failed(message: str) -> None:
             self._query_running = False
+            self._query_target = ""
             self.refresh_page()
             prefix = "Query failed" if self._en() else "查询未完成"
             self._notice(f"{prefix} · {message}", severity="error")
@@ -952,6 +963,9 @@ class QuotaPage(Vertical):
             finished, cancellable=True, failed=failed, lane="quota",
         )
         self._query_running = started
+        if not started:
+            self._query_target = ""
+            update_tabs(self)
         if started:
             self._notice(
                 "Querying · preserving previous totals" if en else "正在查询 · 保留上次合计",
@@ -1434,11 +1448,6 @@ class QuotaPage(Vertical):
             msg = "Stopping · keeping confirmed results" if self._en() else "正在停止 · 已提交的结果会保留"
             self._notice(msg, severity="warn")
 
-    def _toggle_scope(self) -> None:
-        scope = self.query_one("#quota-scope", Checkbox)
-        if not scope.disabled:
-            scope.toggle()
-
     def action_cursor_down(self) -> None:
         if self._table.row_count > 0:
             self._table.action_cursor_down()
@@ -1454,6 +1463,14 @@ class QuotaPage(Vertical):
     def action_wake_quota(self) -> None:
         if not self.query_one("#quota-wake", Button).disabled:
             self._confirm_wake()
+
+    def action_refresh_one(self) -> None:
+        if not self.query_one("#quota-refresh-one", Button).disabled:
+            self._safe_invoke(self._refresh_one)
+
+    def action_wake_one(self) -> None:
+        if not self.query_one("#quota-wake-one", Button).disabled:
+            self._safe_invoke(lambda: wake_one(self))
 
     def action_set_default(self) -> None:
         if not self.query_one("#quota-default", Button).disabled:
@@ -1510,6 +1527,14 @@ class QuotaPage(Vertical):
         else:
             action = {
                 "quota-refresh-one": self._refresh_one,
+                "quota-wake-one": self.action_wake_one,
+                "quota-more-tabs": lambda: browse_menu(self),
+                "quota-outsiders": self.action_toggle_outsiders,
+                "quota-membership": lambda: change_membership(self),
+                "quota-copy": lambda: copy_path(self),
+                "quota-activate": self._activate,
+                "quota-create-group": lambda: self._editor(None),
+                "quota-edit": lambda: self._editor(self._view.group),
                 "quota-default": self._set_default,
                 "quota-groups": self._pick_group,
                 "quota-create": self._create_home,

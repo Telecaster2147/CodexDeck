@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 from test_panel import Harness, rendered, snapshot, wait_for
 from test_panel import auto_state as auto_state
-from textual.widgets import Button, Checkbox, DataTable
+from textual.widgets import Button, DataTable
 
 from codex_auto import cli, quota
 from codex_auto.home_wake import Snapshot, Window
@@ -49,7 +49,7 @@ def test_detail_refresh_only_probes_original_selection(auto_state, monkeypatch, 
             await pilot.pause()
             page = app.quota_page
             table = page.query_one(DataTable)
-            page.query_one("#quota-scope", Checkbox).value = True
+            assert page._view.group == "work"
             table.move_cursor(row=index, animate=False)
             await pilot.pause()
             button = page.query_one("#quota-refresh-one", Button)
