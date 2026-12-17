@@ -22,7 +22,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Topic :: System :: Monitoring",
 ]
-dependencies = ["codexdeck==1.1.0", "websockets>=17.4,<18"]
+dependencies = ["codexdeck==1.1.0", "websockets>=17.4,<18", "tomlkit>=0.13.2,<1"]
 
 [project.urls]
 Homepage = "https://github.com/Telecaster2147/CodexDeck"
