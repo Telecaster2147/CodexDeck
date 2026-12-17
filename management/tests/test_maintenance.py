@@ -272,8 +272,10 @@ def test_maintenance_bilingual_hooks_and_single_tool_description():
             )
             hints = page.footer_hints("en")
             assert any(key == "p" for key, _, _ in hints)
+            assert any(key == "c" for key, _, _ in hints)
             cmds = page.palette_commands("en")
-            assert len(cmds) == 3
+            assert len(cmds) == 4
+            assert any(cb == page.action_open_config_sync for _, _, cb in cmds)
 
             page.apply_language("zh")
             await pilot.pause()
@@ -508,3 +510,107 @@ def test_cli_commands_match_human_preview_and_execute_across_all_actions(sandbox
     clean_plan = backend.preview([{"op": "clean"}])[0]
     assert clean_plan["cli_preview"] == "codex-clean"
     assert clean_plan["cli"] == "codex-clean -e"
+
+
+def test_planscreen_english_badges_render_verbatim_and_sync_monochrome():
+    async def check():
+        app = MaintenanceHarness()
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.default_screen.add_class("monochrome")
+            blocked = {
+                "step": {"op": "delete"},
+                "scope": ["/fixture/h1"],
+                "issues": ["PID 99 active client"],
+                "details": {"targets": [], "protected": {"recent": 1}},
+            }
+            screen = PlanScreen([blocked], "abcd1234", lang="en")
+            app.push_screen(screen)
+            await pilot.pause()
+            assert screen.has_class("monochrome")
+            assert not screen.query("#plan-phrase-prompt")
+            rendered = "\n".join(line.text for line in screen._compositor.render_strips())
+            assert "[BLOCKED]" in rendered
+            assert "[PROTECTED]" in rendered
+            assert "[Locked]" in rendered
+            await pilot.press("escape")
+            await pilot.pause()
+
+            ready = {
+                "step": {"op": "delete"},
+                "scope": ["/fixture/h1"],
+                "issues": [],
+                "details": {"targets": [{"id": "t1", "category": "main"}]},
+            }
+            screen = PlanScreen([ready], "abcd1234", lang="en")
+            app.push_screen(screen)
+            await pilot.pause()
+            assert screen.query("#plan-phrase-prompt")
+            rendered = "\n".join(line.text for line in screen._compositor.render_strips())
+            assert "[CONFIRM ID]" in rendered
+            assert "[READY]" in rendered
+            assert "[Locked]" in rendered
+            screen.query_one("#plan-phrase", Input).value = "abcd1234"
+            await pilot.pause()
+            rendered = "\n".join(line.text for line in screen._compositor.render_strips())
+            assert "[Unlocked]" in rendered
+            await pilot.press("escape")
+
+    asyncio.run(check())
+
+
+def test_maintenance_narrow_layout_notifications_and_status_language_switch(monkeypatch):
+    async def check():
+        notices: list[tuple[str, str]] = []
+        app = MaintenanceHarness()
+        app.language = "zh"
+        orig_notify = app.notify
+
+        def capture(message, *args, severity="information", **kwargs):
+            notices.append((str(message), severity))
+            return orig_notify(message, *args, severity=severity, **kwargs)
+
+        monkeypatch.setattr(app, "notify", capture)
+        async with app.run_test(size=(50, 20)) as pilot:
+            await pilot.pause()
+            page = app.query_one(MaintenancePage)
+            assert page.has_class("narrow") and page.has_class("very-narrow")
+            actions = page.query_one("#maintenance-config-actions")
+            scope = page.query_one("#maintenance-config-scope")
+            assert scope.region.right <= actions.content_region.right
+            single = page.query_one("#maintenance-single", Select)
+            preview = page.query_one("#maintenance-preview", Button)
+            assert single.region.width >= 36
+            assert preview.region.y > single.region.y
+
+            # Trigger validation error while #maintenance-summary-card is off-screen
+            page.action_preview_combo()
+            await pilot.pause()
+            assert notices and notices[-1][1] == "warning"
+            assert "勾选" in str(page.query_one("#maintenance-status", Static).content)
+
+            # Language switch re-renders fixed status keys in the new language
+            app.language = "en"
+            page.apply_language("en")
+            await pilot.pause()
+            assert "Select at least one" in str(page.query_one("#maintenance-status", Static).content)
+
+            # Execution rows also re-render when language changes
+            page._record_rows([{"op": "clean", "state": "已完成", "result": {"deleted": 2}}])
+            await pilot.pause()
+            assert "Stop Daemons" in str(page.query_one("#maintenance-status", Static).content)
+            app.language = "zh"
+            page.apply_language("zh")
+            await pilot.pause()
+            assert "停止后台服务" in str(page.query_one("#maintenance-status", Static).content)
+
+            # Pressing c inside restore-history input does NOT open ConfigSyncScreen
+            single.value = "restore-history"
+            await pilot.pause()
+            thread_input = page.query_one("#maintenance-history-thread", Input)
+            thread_input.focus()
+            await pilot.press("c")
+            await pilot.pause()
+            assert thread_input.value == "c"
+            assert app.screen is app.default_screen
+
+    asyncio.run(check())
