@@ -402,133 +402,62 @@ ConfigPanel.config-very-narrow #config-edit-actions {
     margin-top: 0;
 }
 
+/* Select styling inside ConfigPanel */
 
-ConfigSyncScreen {
-    align: center middle;
-    background: $background 78%;
-}
-
-#config-dialog {
-    width: 96%;
-    max-width: 84;
-    height: 94%;
-    max-height: 36;
-    border: round $primary;
-    padding: 0 1;
-    background: $surface;
-}
-
-#config-title {
-    text-style: bold;
-    color: $primary;
-    height: 1;
-}
-
-#config-body {
-    height: 1fr;
-    scrollbar-size: 1 1;
-    padding: 0 1;
-    border-top: solid $border;
-    border-bottom: solid $border;
-}
-
-#config-body:focus {
-    border-top: solid $primary;
-    border-bottom: solid $primary;
-}
-
-#config-body MarkedCheckbox {
-    height: 1;
-    padding: 0;
+ConfigPanel Select {
+    height: auto;
     border: none;
-    background: transparent;
+    padding: 0;
+}
+
+ConfigPanel Select > SelectCurrent {
+    border: none;
+    padding: 0 1;
+    background: $panel;
     color: $text;
 }
 
-#config-body MarkedCheckbox:focus {
-    background: $panel;
-    color: $primary;
+ConfigPanel Select:focus > SelectCurrent {
+    background: $primary 18%;
+    color: $text;
     text-style: bold;
 }
 
-#config-body MarkedCheckbox:focus > .toggle--label {
-    background: transparent;
-    color: $primary;
-    text-style: bold;
+.-theme-terminal-ansi ConfigPanel Select > SelectCurrent {
+    background: ansi_black;
+    color: ansi_default;
 }
 
-.-theme-terminal-ansi #config-body MarkedCheckbox:focus,
-.-theme-terminal-ansi #config-body MarkedCheckbox:focus > .toggle--label {
+.-theme-terminal-ansi ConfigPanel Select:focus > SelectCurrent {
     background: ansi_black;
     color: ansi_bright_blue;
     text-style: bold;
 }
 
-ConfigSyncScreen.monochrome #config-body MarkedCheckbox:focus,
-ConfigSyncScreen.monochrome #config-body MarkedCheckbox:focus > .toggle--label {
+Screen.monochrome ConfigPanel Select:focus > SelectCurrent,
+ConfigSyncScreen.monochrome ConfigPanel Select:focus > SelectCurrent {
     background: transparent;
     color: $text;
     text-style: reverse bold;
 }
 
-#config-body MarkedCheckbox:disabled {
-    color: $text-muted;
-    opacity: 0.55;
+ConfigPanel Select > SelectOverlay {
+    background: $surface;
+    color: $text;
+    border: round $primary;
 }
 
-#config-auto-hint,
-#config-summary {
-    margin-top: 1;
+.-theme-terminal-ansi ConfigPanel Select > SelectOverlay {
+    background: ansi_black;
+    color: ansi_default;
+    border: round ansi_bright_blue;
 }
 
-#config-auto {
-    margin-top: 0;
+ConfigPanel SelectCurrent > Static#label {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
-#config-summary,
-#config-status,
-#config-conflicts,
-.config-conflict-label,
-.config-hint {
-    height: auto;
-}
-
-#config-summary.stale {
-    color: $text-muted;
-    opacity: 0.65;
-}
-
-#config-status.status-error {
-    color: $error;
-    text-style: bold;
-}
-
-#config-status.status-warning {
-    color: $warning;
-}
-
-#config-status.status-success {
-    color: $success;
-}
-
-#config-status.status-info {
-    color: $primary;
-}
-
-.config-hint {
-    color: $text-muted;
-}
-
-.config-conflict-label.resolved {
-    color: $success;
-}
-
-#config-conflicts Select {
-    height: auto;
-    margin-bottom: 1;
-    border: none;
-    padding: 0;
-}
 
 ConfigSyncScreen Select > SelectCurrent {
     border: none;
