@@ -656,3 +656,155 @@ def edit_plan_deltas(
         )
         rows.append((home, before_text, after_text))
     return tuple(rows)
+
+
+def _validate_edit_request(key: str, value: object) -> tuple[FieldSpec, object]:
+    spec = field_spec(key)
+    if value is None or value is UNSET:
+        return spec, UNSET
+    if not spec.editable:
+        raise ValueError("该配置字段不支持直接编辑，仅支持清除或同步")
+    if not FIELDS[spec.group][key](value):
+        raise ValueError("配置字段值无效或含敏感内容")
+    return spec, copy.deepcopy(value)
+
+
+def _resolve_targets(
+    homes: tuple[str, ...],
+    targets: Iterable[str] | None,
+) -> tuple[str, ...]:
+    if targets is None:
+        return homes
+    if isinstance(targets, (str, bytes)):
+        raise ValueError("请选择有效的受管 Home")
+    resolved = tuple(dict.fromkeys(targets))
+    valid = set(homes)
+    if not resolved or any(type(name) is not str or name not in valid for name in resolved):
+        raise ValueError("请选择有效的受管 Home")
+    return resolved
+
+
+def _converged_baseline(
+    previous: dict,
+    key: str,
+    after_values: dict[str, object],
+    identities: dict[str, str],
+) -> dict:
+    updated = previous.copy()
+    digests = {name: digest(val) for name, val in after_values.items()}
+    unique = set(digests.values())
+    if len(unique) != 1:
+        return updated
+    desired = next(iter(unique))
+    if desired != EMPTY:
+        updated[key] = {"hash": desired, "homes": identities}
+        return updated
+    if key not in previous:
+        return updated
+    old = previous[key]
+    old_base = old.get("hash", EMPTY)
+    removed = old_base if old_base != EMPTY else old.get("removed")
+    if isinstance(removed, str):
+        updated[key] = {"hash": EMPTY, "homes": identities, "removed": removed}
+    else:
+        updated.pop(key, None)
+    return updated
+
+
+def _prepare_edit(
+    directory: Path,
+    key: str,
+    value: object,
+    targets: Iterable[str] | None,
+    *,
+    rechecking: bool = False,
+) -> tuple[EditPlan, dict[Path, bytes | None], dict[Path, bytes]]:
+    spec, target_val = _validate_edit_request(key, value)
+    _, identities, values, paths, before, previous = _scan_homes(
+        directory, (spec.group,), load_baseline=True
+    )
+    homes = tuple(values)
+    try:
+        resolved_targets = _resolve_targets(homes, targets)
+    except ValueError:
+        if rechecking:
+            raise ValueError("Home、配置或同步基线已变更，请重新预览") from None
+        raise
+    target_set = set(resolved_targets)
+
+    raw_target = None if target_val is UNSET else target_val
+    target_digest = digest(raw_target)
+    changes: dict[str, tuple[object, object]] = {}
+    after_values: dict[str, object] = {}
+    after: dict[Path, bytes] = {}
+
+    for name in homes:
+        current_val = values[name].get(key, UNSET)
+        raw_current = None if current_val is UNSET else current_val
+        if name in target_set:
+            if digest(raw_current) != target_digest:
+                changes[name] = (copy.deepcopy(current_val), copy.deepcopy(target_val))
+                path = paths[name]
+                try:
+                    rendered = render(before[path] or b"", {key: raw_target})
+                except (ValueError, RecursionError, OverflowError):
+                    raise ValueError(f"{name} 的配置无法安全更新") from None
+                if before[path] is None or rendered != before[path]:
+                    after[path] = rendered
+            after_values[name] = raw_target
+        else:
+            after_values[name] = raw_current
+
+    new_baseline = (
+        _converged_baseline(previous, key, after_values, identities) if changes else previous
+    )
+    baseline_changed = new_baseline != previous
+    if baseline_changed:
+        after[directory / _STATE] = _encode(fields=new_baseline)
+
+    fingerprint = (
+        tuple(identities.items()),
+        tuple(
+            hashlib.sha256(data).digest() if data is not None else None
+            for data in before.values()
+        ),
+    )
+    plan = EditPlan(
+        directory=directory,
+        field=key,
+        group=spec.group,
+        targets=resolved_targets,
+        homes=homes,
+        value=copy.deepcopy(target_val),
+        changes=changes,
+        baseline_changed=baseline_changed,
+        no_op=not changes and not baseline_changed,
+        fingerprint=fingerprint,
+    )
+    return plan, before, after
+
+
+def preview_edit(
+    directory: Path,
+    field: str,
+    value: object,
+    targets: Iterable[str] | None = None,
+) -> EditPlan:
+    """Build a read-only preview plan to set or clear one field across target Homes."""
+    return _prepare_edit(directory, field, value, targets)[0]
+
+
+def apply_edit(plan: EditPlan) -> None:
+    """Atomically apply a previewed EditPlan after verifying no files drifted."""
+    with _lock(plan.directory):
+        fresh, before, after = _prepare_edit(
+            plan.directory,
+            plan.field,
+            None if plan.value is UNSET else plan.value,
+            plan.targets,
+            rechecking=True,
+        )
+        if fresh.fingerprint != plan.fingerprint or fresh != plan:
+            raise ValueError("Home、配置或同步基线已变更，请重新预览")
+        if after:
+            commit(before, after)
