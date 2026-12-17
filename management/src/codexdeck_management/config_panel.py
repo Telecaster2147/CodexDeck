@@ -1085,40 +1085,37 @@ class ConfigPanel(Vertical):
 
 
 class ConfigSyncScreen(ModalScreen):
+    """Thin modal compatibility wrapper around the embedded ConfigPanel widget."""
+
     CSS_PATH = "config_panel.tcss"
     BINDINGS = [("escape", "close", "Close")]
-    AUTO_FOCUS = "#config-preview"
 
-    def __init__(self, directory: Path, lang: str) -> None:
+    def __init__(self, directory: Path, lang: str = "zh") -> None:
         super().__init__()
         self.directory = directory
-        self.lang = lang
-        self._available = True
-        try:
-            self._enabled, self._saved_groups = config_sync.preferences(directory)
-        except (OSError, ValueError):
-            self._available = False
-            self._enabled, self._saved_groups = False, ()
-        self._working = False
-        self._plan: config_sync.Plan | None = None
-        self._options: dict[str, dict[str, bool]] = {}
-        self._resolutions: dict[str, str] = {}
-
-    def _text(self, key: str) -> str:
-        return view.config_text(self.lang, key)
+        self.lang = normalize_lang(lang)
 
     def compose(self) -> ComposeResult:
-        return view.compose_dialog(self.lang, self._enabled, self._saved_groups, self._available)
+        with Vertical(id="config-dialog"):
+            with Horizontal(id="config-dialog-header"):
+                yield Static(view.CONFIG_TITLE[self.lang], id="config-title", markup=False)
+                yield Button(view.config_text(self.lang, "close"), id="config-close")
+            yield ConfigPanel(
+                self.directory,
+                lang=self.lang,
+                auto_load=True,
+                id="config-modal-panel",
+            )
 
     def on_mount(self) -> None:
         self._sync_screen_classes()
-        for action in self.query("#config-actions Button"):
-            action.styles.line_pad = 0
-        self._status("failed" if not self._available else ("ready" if self._groups() else "empty_groups"))
-        self._controls()
 
-    def on_resize(self, _event: events.Resize) -> None:
+    def on_resize(self, event: events.Resize) -> None:
         self._sync_screen_classes()
+        try:
+            self.query_one(ConfigPanel).update_size_class(event.size.width, event.size.height)
+        except NoMatches:
+            pass
 
     def _sync_screen_classes(self) -> None:
         try:
@@ -1129,39 +1126,15 @@ class ConfigSyncScreen(ModalScreen):
             mono = False
         self.set_class(mono, "monochrome")
 
-    def _groups(self) -> tuple[str, ...]:
-        return tuple(group for group in GROUPS
-                     if self.query_one(f"#config-group-{group}", Checkbox).value)
-
-    def _controls(self) -> None:
-        locked = self._working or not self._available
-        groups = self._groups()
-        for widget in self.query("MarkedCheckbox, Select"):
-            widget.disabled = locked
-        self.query_one("#config-preview", Button).disabled = locked or not groups
-        self.query_one("#config-save", Button).disabled = locked or not groups
-        self.query_one("#config-close", Button).disabled = self._working
-        plan = self._plan
-        self.query_one("#config-apply", Button).disabled = locked or not (
-            plan and (any(plan.changes.values()) or plan.baseline_changed)
-        )
-
-    def _status(self, key: str) -> None:
-        widget = self.query_one("#config-status", Static)
-        widget.update(self._text(key))
-        tone = _STATUS_CLASSES.get(key)
-        for cls in _ALL_STATUS_CLASSES:
-            widget.set_class(cls == tone, cls)
-
     def action_close(self) -> None:
-        if not self._working:
-            self.dismiss()
+        try:
+            if self.query_one(ConfigPanel)._working:
+                return
+        except NoMatches:
+            pass
+        self.dismiss()
 
-    async def _clear_preview(self) -> None:
-        self._plan = None
-        self._options.clear()
-        self._resolutions.clear()
-        summary = self.query_one("#config-summary", Static)
-        summary.update("")
-        summary.remove_class("stale")
-        await self.query_one("#config-conflicts", Vertical).remove_children()
+    @on(Button.Pressed, "#config-close")
+    def _on_close_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.action_close()
