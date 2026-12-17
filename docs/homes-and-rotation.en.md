@@ -21,14 +21,17 @@ Launch Home resolution follows this precedence order:
 
 `codex-auto home-path` prints the resolved absolute path. Auto-rotation updates the saved default only after the target session opens successfully; already-open terminals keep their original Home and do not migrate when the default changes.
 
-On **F2 Homes**:
+On **F2 Homes & Rotation**:
 
 - **●** and bold highlighting mark every Home where F1 Monitor detects an active session process (including Homes outside the active group).
 - The cursor row is the inspected target, not necessarily the default Home for future launches (shown separately in the details pane).
 
+Use the tabs, … or `[` and `]` to browse cached data. The tab dot marks Auto’s selected group. **Activate** saves a selection. Environment overrides take precedence. Browsing never changes an existing session. F1 shows a session’s launch group only when its Auto frontend identifies it.
+
 | F2 Shortcut | Action |
 | --- | --- |
 | `j` / `k` / `↑` / `↓` | Move selection |
+| `R` / `w` / `o` | Check one Home, confirm a single wake, or toggle outside rows |
 | `r` / `W` | `r` refresh quota only; `W` refresh quota and wake eligible Homes |
 | `d` / `c` | `d` set default Home; `c` clear limit or error markers |
 | `n` / `x` | `n` create sub-Home; `x` delete or archive sub-Home |
@@ -95,7 +98,7 @@ CODEX_AUTO_TRUST_CWD=0 codex resume
 
 Codex's 5-hour rolling quota window starts counting down only when the first message is sent. **Wake** sends a lightweight `hi` message to eligible reset sub-Homes ahead of time so their 5h window is already active when rotation needs them. Pressing `W` on F2 always opens a confirmation dialog before queuing any message (`r` only refreshes readings).
 
-F2 lists all managed Homes. Summary totals cover the selected group, or all Homes if no group is selected.
+F2 totals and batch actions use the displayed tab. All Homes counts each managed directory once, even for overlapping groups.
 
 - **Totals**: The `5h` total sums available Homes only; the weekly total includes all valid readings in scope. Combined percentages can exceed `100%`, and multiple Homes logged into the same account share upstream quota. Timeouts or missing readings do not equal zero.
 - **Display**: F2 highlights Homes outside the selected rotation group in yellow. Unavailable statuses and low quotas stay red. Stale readings stay gray. Valid 5h and weekly reset times are shown when available and omitted when missing or expired.
@@ -103,7 +106,7 @@ F2 lists all managed Homes. Summary totals cover the selected group, or all Home
 | Goal | Action | Network probe? | Sends messages? |
 | --- | --- | --- | --- |
 | Read cached values | Default F2 view / `codex-a list` | No | No |
-| Refresh selected row only | **Refresh this Home** in F2 details (below list on narrow screens) | Yes | No (does not overwrite batch time/count) |
+| Refresh selected row only | **Refresh R** in F2 details (below list on narrow screens) | Yes | No (does not overwrite batch time/count) |
 | Batch refresh | `r` on F2 | Yes (up to 3 concurrent) | No |
 | Refresh & wake | `W` on F2 / `codex-a quota` | Yes | **May send `hi` to eligible Homes** |
 

@@ -97,13 +97,17 @@ codexdeck export --session SESSION_ID
 F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or deletes conversations. F4 maintains services and storage. Click Guide on F3 or F4 for in-app instructions.
 
 
-### F2 · Homes
+### F2 · Homes & Rotation
 
 | Control or message | What it does |
 | --- | --- |
 | Refresh r / Refresh and wake W | The first checks quota. The second may send a real hi to eligible Homes and consume quota. |
-| Group only / Stop | Limit batch queries to the group. Stop cancels interruptible work and keeps committed results. |
-| Refresh this Home | Check one Home without waking it or changing the last batch timestamp. |
+| Tabs, …, [ and ] | Browse a group or All Homes. Numbers show available/total. The dot marks the selected rotation group. Batch actions use the tab you are viewing. Stop keeps saved results. |
+| + / Activate / Edit group | Create a group, select the displayed group for Auto, or edit its members. The rotation switch is separate. |
+| Manage g | Select, rename, duplicate or delete groups. Duplicating copies the order and auto-join setting. Deleting a group keeps its Homes. |
+| Outside o | Show or hide nonmembers without changing the query scope. Row numbers show configured order. |
+| Refresh R / Wake w | Check only the highlighted row. Wake asks before sending hi to an eligible Home. Neither changes the batch timestamp. |
+| Membership / + / Copy path | Click a group to browse it. Append the Home to a group or confirm removal. Removing the last member deletes the empty group. Copy path sends the directory to your clipboard. |
 | Default d / Clear c | Choose the next launch Home or clear a local flag. Clearing a flag does not refill quota. ● marks running Homes. |
 | Create n / Remove x | Sign in separately. Archiving retains the sub-Home. Permanent deletion removes its local data. Check backups and shared files first. |
 | Rotation t / Groups g | Enable rotation and select, create or edit a group. Launch via Auto with the current Home in that group. |
