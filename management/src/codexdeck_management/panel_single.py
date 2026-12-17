@@ -73,7 +73,7 @@ def wake_one(page: QuotaPage) -> None:
             nonlocal outcome
             label = _WAKE_LABELS[status]
             outcome = status, reason
-            task.progress(f"{name} · {label}")
+            task.progress(f"{name} · {translate_status(label, page._lang())}")
             if status in {"pending", "sent"}:
                 task.post(page._display_progress, name, RowProgress(label))
 
@@ -94,7 +94,9 @@ def wake_one(page: QuotaPage) -> None:
             page._notice(f"{name} · {label}", severity="warn")
             return
         if submit(
-            page, "单个 Home 额度查询并唤醒", work, lambda result: finish(*result),
+            page,
+            "Check & wake Home" if page._en() else "单个 Home 额度查询并唤醒",
+            work, lambda result: finish(*result),
             cancellable=True, failed=lambda reason: finish("failed", reason), lane="quota",
         ):
             page._query_running = True

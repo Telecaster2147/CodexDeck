@@ -148,6 +148,7 @@ def subcell_bar(
     track_width: int = 6,
     style: str = "",
     track_style: str = "dim",
+    stale: bool = False,
 ) -> Text:
     """Render a sub-cell block progress bar with a dim empty track and percentage."""
     if value is None:
@@ -164,7 +165,12 @@ def subcell_bar(
     filled = "█" * full + (SUBCELL_BLOCKS[rem] if rem else "")
     empty_len = max(0, track_width - len(filled))
     track = TRACK_CHAR * empty_len
-    out = Text(f"{filled}{track} {clamped:>3}%", style=style, justify="right")
+    if stale:
+        pct = f"~{clamped}%"
+        body = f"{filled}{track}{pct}" if len(pct) >= 5 else f"{filled}{track} {pct:>4}"
+    else:
+        body = f"{filled}{track} {clamped:>3}%"
+    out = Text(body, style=style, justify="right")
     if empty_len > 0 and track_style:
         out.stylize(track_style, len(filled), track_width)
     return out
@@ -173,18 +179,20 @@ def subcell_bar(
 def quota_style(value: int | None, *, stale: bool = False, in_scope: bool = True) -> str:
     if stale or value is None:
         return "dim"
+    if value < 20:
+        return "red"
+    if not in_scope:
+        return "dim"
     if value >= 50:
-        return "green" if in_scope else "yellow"
-    if value >= 20:
-        return "yellow"
-    return "red"
+        return "green"
+    return "yellow"
 
 
 def status_style(status: str, *, in_scope: bool = True) -> str:
     if status.startswith("不可用") or status in {"目录缺失", "查询失败", "唤醒失败"}:
         return "red"
     if not in_scope:
-        return "yellow"
+        return "dim"
     if status in {"可用", "唤醒确认"}:
         return "green"
     if status in {"到期待查", "唤醒候选", "待发送", "已发待核"}:
@@ -251,8 +259,10 @@ def read_panel_config(directory: Path, state: RotationState, view: QuotaView) ->
     )
 
 
-def percent(value: int | None) -> str:
-    return f"{value}%" if value is not None else "—"
+def percent(value: int | None, *, stale: bool = False) -> str:
+    if value is None:
+        return "—"
+    return f"~{value}%" if stale else f"{value}%"
 
 
 def _window_total(label: str, total: QuotaTotal, counts: bool, lang: str = "zh") -> str:

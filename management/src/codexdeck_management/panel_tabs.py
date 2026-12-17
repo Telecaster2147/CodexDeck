@@ -9,7 +9,7 @@ from rich.text import Text
 from textual.containers import HorizontalScroll
 from textual.widgets import Button
 
-from codex_auto.config_ui import fit
+from codex_auto.config_ui import cell_width, fit
 from codex_auto.quota_view import read_quota_views
 
 from .panel_data import read_panel_config
@@ -44,6 +44,10 @@ class GroupTab(Button):
         super().__init__(name=group, classes="quota-tab")
         self.group = group
 
+    def on_mount(self) -> None:
+        if self.has_class("quota-tab-active"):
+            self.call_after_refresh(self.scroll_visible, animate=False, top=False)
+
 
 def update_tabs(page: QuotaPage) -> None:
     view = page._view
@@ -55,12 +59,21 @@ def update_tabs(page: QuotaPage) -> None:
         buttons = [GroupTab(name) for name in names]
         if buttons:
             strip.mount(*buttons)
+    en = page._en()
     more = page.query_one("#quota-more-tabs", Button)
-    more.display = sum(min(len(name or "全部"), 16) + 11 for name in names) > page._width() - 18
     if view is None:
+        more.display = False
         page._update_text("quota-batch-scope", "")
         return
-    en = page._en()
+    tabs_cells = sum(
+        (2 if name is not None and name == page._active_group else 0)
+        + min(cell_width(name or ("All" if en else "全部")), 16)
+        + len(f" {page._group_views[name].available_count}/{page._group_views[name].short.total}")
+        + 3
+        for name in names
+    )
+    more.display = tabs_cells > max(1, page._width() - 16)
+    active_button: GroupTab | None = None
     for button in buttons:
         group = button.group
         data = page._group_views[group]
@@ -77,10 +90,16 @@ def update_tabs(page: QuotaPage) -> None:
             button.label = label
             button._badge_style = label.spans
         button.tooltip = title
-        if selected and (not button.has_class("quota-tab-active") or getattr(button, "_shown_at", 0) != page._width()):
-            button._shown_at = page._width()
-            page.call_after_refresh(button.scroll_visible, animate=False)
+        if selected:
+            active_button = button
         button.set_class(selected, "quota-tab-active")
+    if active_button is not None and (
+        getattr(active_button, "_shown_at", 0) != page._width()
+        or getattr(strip, "_scrolled_group", "__unset__") != view.group
+    ):
+        active_button._shown_at = page._width()
+        strip._scrolled_group = view.group
+        page.call_after_refresh(active_button.scroll_visible, animate=False, top=False)
     scope = view.group or ("All Homes" if en else "全部 Home")
     n = sum(row.in_scope and row.exists for row in view.rows)
     target = page._query_target
@@ -110,7 +129,7 @@ def config_line(page: QuotaPage) -> str:
 
 def browse_menu(page: QuotaPage) -> None:
     """Offer full names even if a tab is clipped at the terminal edge."""
-    from textual.containers import VerticalScroll
+    from textual.containers import Horizontal, Vertical, VerticalScroll
     from textual.widgets import OptionList, Static
 
     from .panel_common import QuotaDialog
@@ -118,15 +137,26 @@ def browse_menu(page: QuotaPage) -> None:
     names = (None, *sorted(page._groups))
     en = page._en()
 
+    def _entry(name: str | None) -> str:
+        prefix = "● " if name and name == page._active_group else ""
+        label = name or ("All Homes" if en else "全部 Home")
+        data = page._group_views.get(name)
+        if data is not None:
+            return f"{prefix}{label} · {data.available_count}/{data.short.total}"
+        return f"{prefix}{label}"
+
     class Browse(QuotaDialog):
         def compose(self):
-            with VerticalScroll(classes="quota-dialog-body"):
-                yield Static("Browse groups" if en else "浏览轮换组 · 不改变选组", classes="quota-dialog-title")
-                yield OptionList(*(
-                    ("● " if name and name == page._active_group else "") +
-                    (name or ("All Homes" if en else "全部 Home")) for name in names
-                ), id="quota-browse-list")
-                yield Button("Back" if en else "返回", id="quota-cancel")
+            with Vertical(classes="quota-dialog-card"):
+                yield Static(
+                    "Browse groups" if en else "浏览轮换组 · 不改变选组",
+                    classes="quota-dialog-title",
+                )
+                with VerticalScroll(classes="quota-dialog-body"):
+                    yield OptionList(*(_entry(name) for name in names), id="quota-browse-list")
+                with Vertical(classes="quota-dialog-footer"):
+                    with Horizontal(classes="quota-dialog-actions"):
+                        yield Button("Back Esc" if en else "返回 Esc", id="quota-cancel")
 
         def on_option_list_option_selected(self, event: OptionList.OptionSelected):
             self.dismiss(event.option_index)

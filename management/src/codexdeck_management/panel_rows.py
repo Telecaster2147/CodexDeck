@@ -57,18 +57,51 @@ class QuotaRows:
         self, width: int, *, label_width: int, show_groups: bool,
     ) -> tuple[tuple[str, str, int], ...]:
         page = self.page
-        (name, status, short, week), page._track_width, page._show_bars = page._layout_metrics(width)
+        table_avail, track, show_bars = page._layout_metrics(width)
         en = page._en()
-        group_width = max(7, min(18, (name + status) // 3)) if show_groups else 0
-        extra = label_width + 2 if label_width else group_width + 2 if show_groups else 0
-        status_reduction = min(extra, max(0, status - 8))
-        name = max(8, name - (extra - status_reduction))
-        status -= status_reduction
+        num_cols = 5 if show_groups else 4
+        pad_total = num_cols * 2 + (label_width + 2 if label_width else 0)
+        budget = max(20, table_avail - pad_total)
+
+        if show_bars:
+            bar_col = track + 5
+            min_other = 24 if show_groups else 18
+            while track > 4 and budget - 2 * bar_col < min_other:
+                track -= 1
+                bar_col = track + 5
+            if budget - 2 * bar_col < (18 if show_groups else 14):
+                show_bars = False
+                track = 0
+                short = week = 5
+            else:
+                short = week = bar_col
+        else:
+            short = week = 5 if width < 60 else 6
+
+        page._track_width = track
+        page._show_bars = show_bars
+        remaining = max(12, budget - short - week)
+        if show_groups:
+            group_width = max(6, min(16, remaining // 3))
+            rest = max(8, remaining - group_width)
+            name = max(6, min(20, rest // 2))
+            status = max(6, rest - name)
+        else:
+            group_width = 0
+            name = max(6, min(22, (remaining * 45) // 100))
+            status = max(6, remaining - name)
+
+        short_label = "5h" if short < 7 else ("5h Left" if en else "5h 剩余")
+        week_label = (
+            ("Week" if en else "周")
+            if week < 7
+            else ("Week" if en and week < 9 else ("Week Left" if en else "周剩余"))
+        )
         columns = (
             ("name", "Home", name),
             ("status", "Status" if en else "状态", status),
-            ("short", "5h Left" if en else "5h 剩余", short),
-            ("week", "Week Left" if en else "周剩余", week),
+            ("short", short_label, short),
+            ("week", week_label, week),
         )
         if show_groups:
             columns += (("groups", "Groups" if en else "所属组", group_width),)
@@ -143,7 +176,7 @@ class QuotaRows:
             cells = self._cells(row)
             row_label = None
             if label_width:
-                style = page._semantic_style("yellow") if not row.in_scope else "dim"
+                style = "dim"
                 padding = label_width - (4 if label == "组外" else len(label))
                 row_label = Text(f"{' ' * padding}{label}", style=style)
             table.add_row(*cells, key=name, label=row_label)
