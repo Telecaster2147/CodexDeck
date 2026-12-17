@@ -526,47 +526,46 @@ ConfigPanel Button.-warning:focus {
     text-style: bold;
 }
 
-
-.-theme-terminal-ansi ConfigSyncScreen #config-actions Button {
+.-theme-terminal-ansi ConfigPanel Button {
     border: none;
     background: ansi_black;
     color: ansi_default;
 }
 
-.-theme-terminal-ansi ConfigSyncScreen #config-actions Button:hover {
+.-theme-terminal-ansi ConfigPanel Button:hover {
     background: ansi_black;
     color: ansi_default;
     text-style: bold;
 }
 
-.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-primary {
+.-theme-terminal-ansi ConfigPanel Button.-primary {
     background: ansi_black;
     color: ansi_bright_blue;
     text-style: bold;
 }
 
-.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-warning {
+.-theme-terminal-ansi ConfigPanel Button.-warning {
     background: ansi_black;
     color: ansi_yellow;
     text-style: bold;
 }
 
-.-theme-terminal-ansi ConfigSyncScreen #config-actions Button:focus,
-.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-primary:focus {
+.-theme-terminal-ansi ConfigPanel Button:focus,
+.-theme-terminal-ansi ConfigPanel Button.-primary:focus {
     background: ansi_blue;
     color: ansi_bright_white;
     text-style: bold;
 }
 
-.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-warning:focus {
+.-theme-terminal-ansi ConfigPanel Button.-warning:focus {
     background: ansi_yellow;
     color: ansi_black;
     text-style: bold;
 }
 
-ConfigSyncScreen #config-actions Button:disabled,
-ConfigSyncScreen #config-actions Button.-primary:disabled,
-ConfigSyncScreen #config-actions Button.-warning:disabled {
+ConfigPanel Button:disabled,
+ConfigPanel Button.-primary:disabled,
+ConfigPanel Button.-warning:disabled {
     background: $panel;
     color: $text-muted;
     text-style: none;
@@ -574,9 +573,9 @@ ConfigSyncScreen #config-actions Button.-warning:disabled {
     border: none !important;
 }
 
-.-theme-terminal-ansi ConfigSyncScreen #config-actions Button:disabled,
-.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-primary:disabled,
-.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-warning:disabled {
+.-theme-terminal-ansi ConfigPanel Button:disabled,
+.-theme-terminal-ansi ConfigPanel Button.-primary:disabled,
+.-theme-terminal-ansi ConfigPanel Button.-warning:disabled {
     background: ansi_black;
     color: ansi_bright_black;
     text-style: none;
@@ -584,10 +583,51 @@ ConfigSyncScreen #config-actions Button.-warning:disabled {
     border: none !important;
 }
 
-ConfigSyncScreen.monochrome #config-actions Button:focus,
-ConfigSyncScreen.monochrome #config-actions Button.-primary:focus,
-ConfigSyncScreen.monochrome #config-actions Button.-warning:focus {
+Screen.monochrome ConfigPanel Button:focus,
+Screen.monochrome ConfigPanel Button.-primary:focus,
+Screen.monochrome ConfigPanel Button.-warning:focus,
+ConfigSyncScreen.monochrome ConfigPanel Button:focus,
+ConfigSyncScreen.monochrome ConfigPanel Button.-primary:focus,
+ConfigSyncScreen.monochrome ConfigPanel Button.-warning:focus {
     background: transparent;
     color: $text;
     text-style: reverse bold;
+}
+
+/* Thin ConfigSyncScreen compatibility wrapper */
+
+ConfigSyncScreen {
+    align: center middle;
+    background: $background 78%;
+}
+
+#config-dialog {
+    width: 96%;
+    max-width: 112;
+    height: 94%;
+    border: round $primary;
+    padding: 0 1;
+    background: $surface;
+}
+
+#config-dialog-header {
+    height: 1;
+    margin-bottom: 0;
+}
+
+#config-title {
+    width: 1fr;
+    text-style: bold;
+    color: $primary;
+    height: 1;
+}
+
+#config-close {
+    width: auto;
+    min-width: 0;
+    height: 1;
+    padding: 0 1;
+    border: none;
+    background: $panel;
+    color: $text;
 }
