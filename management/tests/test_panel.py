@@ -99,7 +99,7 @@ def test_quota_layout_local_status_and_history(auto_state, width):
             assert "west" in detail and "运行中" in detail and "5h 重置" in detail
             table = page.query_one(DataTable)
             assert [str(table.get_row_at(index)[0]) for index in range(table.row_count)] == [
-                "● west", "north", ".codex", "other",
+                "● west", "north", ".codex [默]", "other",
             ]
             assert all(button.region.right <= width for button in page.query(Button))
             assert await pilot.click("#quota-history")
@@ -607,7 +607,7 @@ def test_keyboard_parity_and_bilingual_integration(auto_state, monkeypatch):
             assert panel_data.translate_blocker("当前 Home 不在轮换组", "en") == "Current Home not in group"
             assert panel_data.translate_blocker("环境变量覆盖 CODEX_API_KEY", "en") == "Env override CODEX_API_KEY"
             assert panel_data.translate_blocker("轮换组不存在：work", "en") == "Group not found: work"
-            assert "Refresh r" in str(page.query_one("#quota-refresh", Button).label)
+            assert "Check all r" in str(page.query_one("#quota-refresh", Button).label)
             assert str(table.get_row_at(1)[1]) == "Wake skipped"
 
     asyncio.run(run())
@@ -695,7 +695,7 @@ def test_semantic_theme_colors_adapt_to_light_dark_and_ansi(auto_state):
             app.theme = "terminal-ansi"
             page.refresh_page()
             await pilot.pause()
-            assert page.has_class("ansi-theme")
+            assert app.has_class("-theme-terminal-ansi")
             assert str(table.get_row_at(0)[2].style) == "green"
 
     asyncio.run(run())
@@ -745,7 +745,7 @@ def test_multiple_running_homes_follow_sessions_during_probe(auto_state):
             def names():
                 return [str(table.get_row_at(i)[0]) for i in range(table.row_count)]
 
-            assert names() == ["● west", "north", ".codex", "● other"]
+            assert names() == ["● west", "north", ".codex [默]", "● other"]
             assert "bold" in str(table.get_row_at(3)[0].style)
             assert table.get_row_at(0)[1].style == page._semantic_style("red")
             assert table.get_row_at(0)[2].style == "dim"
@@ -754,13 +754,13 @@ def test_multiple_running_homes_follow_sessions_during_probe(auto_state):
             page._query_running = True
             app.deck_active_homes = {auto_homes.home_path("north")}
             page._poll_local()
-            assert names() == ["west", "● north", ".codex", "other"]
+            assert names() == ["west", "● north", ".codex [默]", "other"]
             assert page._selected_name() == "north"
             assert "运行中" in rendered(page, "#quota-detail")
             page._query_running = False
             app.deck_active_homes.clear()
             page._poll_local()
-            assert names() == ["west", "north", ".codex", "other"]
+            assert names() == ["west", "north", ".codex [默]", "other"]
             assert "运行中" not in rendered(page, "#quota-detail")
 
     asyncio.run(run())
@@ -929,7 +929,7 @@ def test_auto_rotation_button_reflects_group_and_membership(auto_state):
             app.language = "en"
             page.apply_language("en")
             await pilot.pause()
-            assert str(toggle.label) == "Auto: Out of group t"
+            assert str(toggle.label) == "Auto: Out t"
             assert all(b.region.right <= 50 and b.region.bottom <= 20 for b in page.query(Button) if b.display)
 
     asyncio.run(run())
@@ -995,7 +995,7 @@ def test_outside_group_highlight(auto_state, size, lang, label):
             warning = page._semantic_style("yellow")
             table.move_cursor(row=3)
             await pilot.pause()
-            assert all(cell.style == warning for cell in table.get_row_at(3))
+            assert all(cell.style == "dim" for cell in table.get_row_at(3))
             detail = page.query_one("#quota-detail", Static).content
             assert any(span.style == warning and label in detail.plain[span.start:span.end]
                        for span in detail.spans)

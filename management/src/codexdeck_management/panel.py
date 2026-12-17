@@ -149,6 +149,8 @@ class QuotaPage(Vertical):
         self._track_width = 6
         self._show_bars = True
         self._receipt_state: tuple[str, str] = ("", "")
+        self._blocked_names: frozenset[str] = frozenset()
+        self._last_footer_running = False
 
     def _lang(self) -> str:
         if self._lang_override is not None:
@@ -175,44 +177,35 @@ class QuotaPage(Vertical):
     def _table(self) -> DataTable:
         return self.query_one("#quota-table", DataTable)
 
-    def _layout_metrics(self, width: int) -> tuple[tuple[int, int, int, int], int, bool]:
+    def _layout_metrics(self, width: int) -> tuple[int, int, bool]:
         if width < 60:
-            avail = max(36, width - 4 - 8)
-            return (12, max(12, avail - 22), 5, 5), 0, False
+            return max(30, width - 5), 0, False
         if width < 80:
-            avail = max(46, width - 4 - 8)
-            return (15, max(16, avail - 27), 6, 6), 0, False
+            return max(40, width - 5), 0, False
         if width < 100:
-            avail = max(62, width - 4 - 8)
-            bar_col = 13
-            track = 8
-            name_w = 17
-            status_w = max(16, avail - name_w - 2 * bar_col)
-            return (name_w, status_w, bar_col, bar_col), track, True
-        # Wide >= 100: left panel is 3fr of (width - 2), right panel is 2fr (min-width 36).
+            return max(58, width - 5), 8, True
+        # Wide >= 100: left panel is 5fr, right panel is 3fr (min-width 34, max-width 48).
         inner = max(96, width - 2)
-        right_w = max(36, (inner * 2) // 5)
-        left_w = max(50, inner - right_w - 1)
-        table_inner = max(42, left_w - 4 - 8)
-        track = 6 if table_inner < 52 else 7 if table_inner < 62 else 8
-        bar_col = track + 5
-        name_w = min(22, max(12, table_inner // 4))
-        status_w = max(12, table_inner - name_w - 2 * bar_col)
-        return (name_w, status_w, bar_col, bar_col), track, True
+        usable = inner - 1
+        right_w = min(48, max(34, (usable * 3) // 8))
+        left_w = max(50, usable - right_w)
+        table_avail = max(40, left_w - 4 - 1)
+        track = 6 if table_avail < 58 else 7 if table_avail < 68 else 8
+        return table_avail, track, True
 
     def _sync_layout(self) -> None:
         if not self.is_mounted:
             return
-        try:
-            self.set_class(bool(self.app.current_theme.ansi), "ansi-theme")
-        except Exception:
-            self.set_class(False, "ansi-theme")
         width = self._width()
         wide = width >= 100
         mini = width < 60
+        short_h = 0 < self.size.height <= 18
+        tight_h = 0 < self.size.height < 18
         self.set_class(wide, "quota-wide")
         self.set_class(not wide, "quota-narrow")
         self.set_class(mini, "quota-mini")
+        self.set_class(short_h, "quota-short-h")
+        self.set_class(tight_h, "quota-tight-h")
         self._sync_columns(width)
         self._sync_chrome_labels()
 
@@ -249,11 +242,11 @@ class QuotaPage(Vertical):
         issue = self._group_views[self._active_group].issue if self._group_views else None
         has_group = bool(self._active_group)
         if not has_group or blocker == "未选择轮换组" or (issue and issue.startswith("轮换组不存在：")):
-            state = "No group" if en else "待选组"
+            state = ("No grp" if mini else "No group") if en else "待选组"
         elif blocker in {"当前 Home 不在轮换组", "默认或环境 Home 目录无效"}:
-            state = "Out of group" if en else "未入组"
+            state = ("Out" if mini else "Out of group") if en else "未入组"
         elif blocker:
-            state = "Inactive" if en else "未生效"
+            state = ("Inact" if mini else "Inactive") if en else "未生效"
         else:
             state = "On" if en else "开"
         return f"{prefix}: {state} t"
@@ -265,11 +258,11 @@ class QuotaPage(Vertical):
         mini = self._width() < 70
         if en:
             labels = {
-                "#quota-refresh-one": "Refresh R",
-                "#quota-refresh": "Refresh r",
-                "#quota-wake": "Wake W",
+                "#quota-refresh-one": "Check 1 R",
+                "#quota-refresh": "Check all r",
+                "#quota-wake": "Wake all W",
                 "#quota-guide": "Guide",
-                "#quota-stop": "Stop",
+                "#quota-stop": "Stop ^K",
                 "#quota-default": "Default d",
                 "#quota-clear": "Clear c",
                 "#quota-create": "New n",
@@ -285,11 +278,11 @@ class QuotaPage(Vertical):
                 "#quota-refresh": "只查额度 r",
                 "#quota-wake": "查询并唤醒 W",
                 "#quota-guide": "用法",
-                "#quota-stop": "停止",
+                "#quota-stop": "停止 ^K",
                 "#quota-default": "设为默认 d",
                 "#quota-clear": "清除标记 c",
                 "#quota-create": "新建 n",
-                "#quota-delete": "删除 Home x",
+                "#quota-delete": "删除 x",
                 "#quota-history": "轮换记录 h",
                 "#quota-settings": "配置 i",
             }
@@ -300,7 +293,7 @@ class QuotaPage(Vertical):
             "#quota-activate": "Activate" if en else "启用本组",
             "#quota-edit": "Edit group" if en else "编辑本组",
             "#quota-copy": "Copy path" if en else "复制路径",
-            "#quota-wake-one": "Wake w" if en else "单独唤醒 w",
+            "#quota-wake-one": "Wake 1 w" if en else "单独唤醒 w",
         })
         for selector, text in labels.items():
             btn = self.query_one(selector, Button)
@@ -462,6 +455,7 @@ class QuotaPage(Vertical):
                 self._progress.clear()
                 self._batch_version = version
             state = RotationState(self.directory)
+            self._blocked_names = frozenset(state.blocked)
             view = load_views(self, state)
             previous = self._view
             if (
@@ -478,6 +472,7 @@ class QuotaPage(Vertical):
             self._config = None
             self._groups = {}
             self._group_views = {}
+            self._blocked_names = frozenset()
             update_tabs(self)
             prefix = "Failed to read local quota state" if en else "本地额度状态读取失败"
             self._update_text("quota-summary", f"{prefix} · {error}")
@@ -543,7 +538,7 @@ class QuotaPage(Vertical):
             if self.screen.has_class("monochrome"):
                 return "dim"
             theme = self.app.current_theme
-            if theme.name in {"textual-ansi", "terminal-ansi"}:
+            if theme.ansi:
                 return "dim"
             muted = state_colors(theme.dark, theme.name).get("muted", "#64748b")
             return f"dim {muted}"
@@ -567,30 +562,41 @@ class QuotaPage(Vertical):
         name = row.name
         outside = self._outside_group(row)
         running = name in self._running_names
-        base_style = self._semantic_style("yellow") if outside else ""
+        is_default = bool(self._config and row.name == self._config.default)
+        base_style = "dim" if outside else ""
         if running:
             name = "● " + name
             base_style = "bold " + (base_style or self._semantic_style("cyan"))
         name_cell = Text(name, style=base_style, overflow="ellipsis", no_wrap=True)
         if running and outside:
             name_cell.stylize(self._semantic_style("cyan"), 0, 1)
+        if is_default:
+            name_cell.append(" [def]" if lang == "en" else " [默]", style="dim")
         s_style = self._semantic_style(status_style(raw_status, in_scope=not outside))
+        short_stale = failed or row.short is None
+        week_stale = failed or row.week is None
         short_style = self._semantic_style(quota_style(
-            short, stale=failed or row.short is None, in_scope=not outside,
+            short, stale=short_stale, in_scope=not outside,
         ))
         week_style = self._semantic_style(quota_style(
-            week, stale=failed or row.week is None, in_scope=not outside,
+            week, stale=week_stale, in_scope=not outside,
         ))
         track_style = self._track_style()
         short_cell = (
-            subcell_bar(short, track_width=self._track_width, style=short_style, track_style=track_style)
+            subcell_bar(
+                short, track_width=self._track_width, style=short_style,
+                track_style=track_style, stale=short_stale,
+            )
             if self._show_bars
-            else Text(percent(short), style=short_style, justify="right")
+            else Text(percent(short, stale=short_stale), style=short_style, justify="right")
         )
         week_cell = (
-            subcell_bar(week, track_width=self._track_width, style=week_style, track_style=track_style)
+            subcell_bar(
+                week, track_width=self._track_width, style=week_style,
+                track_style=track_style, stale=week_stale,
+            )
             if self._show_bars
-            else Text(percent(week), style=week_style, justify="right")
+            else Text(percent(week, stale=week_stale), style=week_style, justify="right")
         )
         return (
             name_cell,
@@ -627,11 +633,13 @@ class QuotaPage(Vertical):
 
         short = row.previous_short if stale and row.short is None else row.short
         week = row.previous_week if stale and row.week is None else row.week
+        short_stale = failed or row.short is None
+        week_stale = failed or row.week is None
         short_style = self._semantic_style(quota_style(
-            short, stale=failed or row.short is None, in_scope=not outside,
+            short, stale=short_stale, in_scope=not outside,
         ))
         week_style = self._semantic_style(quota_style(
-            week, stale=failed or row.week is None, in_scope=not outside,
+            week, stale=week_stale, in_scope=not outside,
         ))
         short_reset = timestamp_label(row.short_reset, lang)
         week_reset = timestamp_label(row.week_reset, lang)
@@ -656,12 +664,16 @@ class QuotaPage(Vertical):
             track_style = self._track_style()
             out.append("\n")
             out.append("5h    " if en else "5h  ", style="dim")
-            out.append_text(subcell_bar(short, track_width=8, style=short_style, track_style=track_style))
+            out.append_text(subcell_bar(
+                short, track_width=8, style=short_style, track_style=track_style, stale=short_stale,
+            ))
             out.append(safe(f"  ·  reset {short_reset}" if en else f"  ·  5h 重置 {short_reset}"), style="dim")
             out.append("\n")
             out.append("Week  " if en else "周  ", style="dim")
-            out.append_text(subcell_bar(week, track_width=8, style=week_style, track_style=track_style))
-            out.append(safe(f"  ·  reset {week_reset}" if en else f"  ·  周重置 {week_reset}"), style="dim")
+            out.append_text(subcell_bar(
+                week, track_width=8, style=week_style, track_style=track_style, stale=week_stale,
+            ))
+            out.append(safe(f"  ·  reset {week_reset}" if en else f"  ·  周 重置 {week_reset}"), style="dim")
             meta: list[str] = []
             if row.checked_at is not None:
                 lbl = ("Stale" if stale else "Checked") if en else ("旧值" if stale else "读取")
@@ -681,7 +693,7 @@ class QuotaPage(Vertical):
         windows = (
             f"5h reset {short_reset} · Week reset {week_reset}"
             if en
-            else f"5h 重置 {short_reset} · 周重置 {week_reset}"
+            else f"5h 重置 {short_reset} · 周 重置 {week_reset}"
         )
         if row.checked_at is not None:
             lbl = ("Stale" if stale else "Checked") if en else ("旧值" if stale else "读取")
@@ -693,6 +705,8 @@ class QuotaPage(Vertical):
             if progress.reason:
                 windows += f" · {translate_status(progress.reason, lang)}"
         out.append("\n" + safe(windows))
+        if extra := extra_detail(self, row):
+            out.append("\n" + safe(extra), style="dim")
         return out
 
     def _show_detail(self) -> None:
@@ -718,6 +732,8 @@ class QuotaPage(Vertical):
         stopper = self.query_one("#quota-stop", Button)
         stopper.display = running
         stopper.disabled = not running
+        self.query_one("#quota-group-actions").display = valid
+        has_marker = bool(selected and selected.name in self._blocked_names)
         for key, disabled in (
             ("refresh", batch_blocked),
             ("wake-one", running or not loaded or not has_home),
@@ -733,11 +749,16 @@ class QuotaPage(Vertical):
             ("create", running or not loaded),
             ("delete", running or not has_home or selected.name == DEFAULT_HOME),
             ("toggle", not loaded),
-            ("clear", running or not has_home),
+            ("clear", running or not has_home or not has_marker),
             ("history", not has_home),
             ("settings", not loaded),
         ):
             self.query_one(f"#quota-{key}", Button).disabled = disabled
+        if running != self._last_footer_running:
+            self._last_footer_running = running
+            updater = getattr(self.app, "_update_shortcut_footer", None)
+            if callable(updater):
+                updater()
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
         self._show_detail()
