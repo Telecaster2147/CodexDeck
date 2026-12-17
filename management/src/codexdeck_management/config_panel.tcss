@@ -88,32 +88,219 @@ ConfigSyncScreen.monochrome #config-body MarkedCheckbox:focus > .toggle--label {
     height: auto;
 }
 
+#config-summary.stale {
+    color: $text-muted;
+    opacity: 0.65;
+}
+
+#config-status.status-error {
+    color: $error;
+    text-style: bold;
+}
+
+#config-status.status-warning {
+    color: $warning;
+}
+
+#config-status.status-success {
+    color: $success;
+}
+
+#config-status.status-info {
+    color: $primary;
+}
+
 .config-hint {
     color: $text-muted;
+}
+
+.config-conflict-label.resolved {
+    color: $success;
 }
 
 #config-conflicts Select {
     height: auto;
     margin-bottom: 1;
+    border: none;
+    padding: 0;
+}
+
+ConfigSyncScreen Select > SelectCurrent {
+    border: none;
+    padding: 0 1;
+    background: $panel;
+    color: $text;
+}
+
+ConfigSyncScreen Select:focus > SelectCurrent {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi ConfigSyncScreen Select > SelectCurrent {
+    background: ansi_black;
+    color: ansi_default;
+}
+
+.-theme-terminal-ansi ConfigSyncScreen Select:focus > SelectCurrent {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+ConfigSyncScreen.monochrome Select:focus > SelectCurrent {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+ConfigSyncScreen Select > SelectOverlay {
+    background: $surface;
+    color: $text;
+    border: round $primary;
+}
+
+.-theme-terminal-ansi ConfigSyncScreen Select > SelectOverlay {
+    background: ansi_black;
+    color: ansi_default;
+    border: round ansi_bright_blue;
+}
+
+ConfigSyncScreen SelectCurrent > Static#label {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 #config-actions {
     layout: grid;
     grid-size: 2 2;
     grid-rows: 1 1;
+    grid-gutter: 0 1;
     height: 2;
     margin: 0;
 }
 
-#config-actions Button {
+ConfigSyncScreen #config-actions Button {
     width: 1fr;
     min-width: 0;
     height: 1;
-    padding: 0;
-    margin-right: 1;
+    padding: 0 1;
+    margin: 0;
     border: none;
+    background: $panel;
+    color: $text;
 }
 
-#config-actions Button:disabled {
+ConfigSyncScreen #config-actions Button:hover {
+    background: $boost;
+    color: $text;
+    text-style: bold;
+}
+
+ConfigSyncScreen #config-actions Button:focus {
+    background: $primary;
+    color: auto;
+    text-style: bold;
+}
+
+ConfigSyncScreen #config-actions Button.-primary {
+    background: $primary 22%;
+    color: $primary;
+    text-style: bold;
+}
+
+ConfigSyncScreen #config-actions Button.-primary:hover {
+    background: $primary 32%;
+    color: $primary;
+    text-style: bold;
+}
+
+ConfigSyncScreen #config-actions Button.-primary:focus {
+    background: $primary;
+    color: auto;
+    text-style: bold;
+}
+
+ConfigSyncScreen #config-actions Button.-warning {
+    background: $warning 22%;
+    color: $warning;
+    text-style: bold;
+}
+
+ConfigSyncScreen #config-actions Button.-warning:hover {
+    background: $warning 32%;
+    color: $warning;
+    text-style: bold;
+}
+
+ConfigSyncScreen #config-actions Button.-warning:focus {
+    background: $warning;
+    color: auto;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi ConfigSyncScreen #config-actions Button {
+    border: none;
+    background: ansi_black;
+    color: ansi_default;
+}
+
+.-theme-terminal-ansi ConfigSyncScreen #config-actions Button:hover {
+    background: ansi_black;
+    color: ansi_default;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-primary {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-warning {
+    background: ansi_black;
+    color: ansi_yellow;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi ConfigSyncScreen #config-actions Button:focus,
+.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-primary:focus {
+    background: ansi_blue;
+    color: ansi_bright_white;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-warning:focus {
+    background: ansi_yellow;
+    color: ansi_black;
+    text-style: bold;
+}
+
+ConfigSyncScreen #config-actions Button:disabled,
+ConfigSyncScreen #config-actions Button.-primary:disabled,
+ConfigSyncScreen #config-actions Button.-warning:disabled {
+    background: $panel;
+    color: $text-muted;
+    text-style: none;
+    opacity: 0.55;
     border: none !important;
+}
+
+.-theme-terminal-ansi ConfigSyncScreen #config-actions Button:disabled,
+.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-primary:disabled,
+.-theme-terminal-ansi ConfigSyncScreen #config-actions Button.-warning:disabled {
+    background: ansi_black;
+    color: ansi_bright_black;
+    text-style: none;
+    opacity: 0.55;
+    border: none !important;
+}
+
+ConfigSyncScreen.monochrome #config-actions Button:focus,
+ConfigSyncScreen.monochrome #config-actions Button.-primary:focus,
+ConfigSyncScreen.monochrome #config-actions Button.-warning:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
 }
