@@ -50,7 +50,7 @@ SHELL = {
         "default_page_hints": (
             ("Tab", "焦点", "tab"),
             ("Enter", "操作", "enter"),
-            ("[]", "切页", "full_stop"),
+            ("[]", "切页", "right_square_bracket"),
             ("?", "帮助", "question_mark"),
         ),
     },
@@ -82,7 +82,7 @@ SHELL = {
         "default_page_hints": (
             ("Tab", "Focus", "tab"),
             ("Enter", "Activate", "enter"),
-            ("[]", "Pages", "full_stop"),
+            ("[]", "Pages", "right_square_bracket"),
             ("?", "Help", "question_mark"),
         ),
     },
@@ -122,13 +122,15 @@ HELP_SECTIONS = {
                 ("索引状态", "详情区展开或收起索引一致的 Home 清单，只查看，不修复。"),
                 ("a / A / u", "a 选当前可见；A 选全部匹配；u 清空选择。"),
                 ("→ / ← / e / E", "在主会话树展开/收起 Subagents（E 全部展开或收起）。"),
-                ("r / p / o / y / Y", "r 刷新；p 预览操作；o 窄屏展开/收起选项；y 复制 ID；Y 复制恢复命令。"),
+                ("r / p / o", "r 刷新；p 预览操作；o 窄屏展开/收起选项。"),
+                ("y / Y", "y 复制会话 ID；Y 复制恢复命令。"),
             ),
         ),
         (
             "F4 · 维护与安全边界",
             (
                 ("r / p / o", "r 重扫范围；p 预览组合维护；o 预览选中单项工具。"),
+                ("c", "打开跨 Home 配置同步面板（独立覆盖全部受管 Home）。"),
                 ("预览先行", "写操作一律先预览受影响范围、阻塞项与等价 CLI 命令。"),
                 ("后台任务", "切页保留进行中的任务；会话需在其他终端手动启动。"),
             ),
@@ -167,13 +169,15 @@ HELP_SECTIONS = {
                 ("Index Status", "Toggle the list of Homes with matching indexes. This does not repair data."),
                 ("a / A / u", "a select visible; A select all matching; u clear selection."),
                 ("→ / ← / e / E", "Expand/collapse subagents in Main Tree (E toggles all)."),
-                ("r / p / o / y / Y", "r refresh; p preview action; o toggle options (narrow); y copy ID; Y copy resume cmd."),
+                ("r / p / o", "r refresh; p preview action; o toggle options (narrow)."),
+                ("y / Y", "y copy session ID; Y copy resume command."),
             ),
         ),
         (
             "F4 · Maintenance & Safety",
             (
                 ("r / p / o", "r rescan scope; p preview combo; o preview single tool."),
+                ("c", "Open Config Sync dialog (covers all managed Homes)."),
                 ("Preview first", "All mutations inspect scope, blockers & CLI before execute."),
                 ("Background tasks", "Tasks persist across page switches; launch sessions externally."),
             ),
@@ -305,7 +309,7 @@ MAINT = {
         "summary_empty": "暂无本地维护记录。所有操作在预览确认前均为只读，不会改动磁盘。",
         "last_run_heading": "上次维护记录",
         "env_title": "集成与环境状态",
-        "env_loading": "正在检测 编辑器 CLI 集成状态…",
+        "env_loading": "正在检测编辑器 CLI 集成状态…",
         "preview_cancelled": "已取消预览。",
         "preview_blocked": "预览受阻，请查看阻塞原因后重试。",
         "preview_ready": "预览已完成。",
@@ -336,6 +340,7 @@ MAINT = {
         "palette_rescan": ("F4 维护：重新扫描范围", "重新扫描受管 Home 与环境集成 (r)"),
         "palette_combo": ("F4 维护：预览组合维护", "预览当前勾选的组合维护流水线 (p)"),
         "palette_single": ("F4 维护：预览单项工具", "预览当前选中的单项维护工具 (o)"),
+        "palette_config_sync": ("维护 · 配置同步", "打开跨 Home 配置同步面板 (c)"),
         # PlanScreen
         "plan_title": "预览受影响范围",
         "badge_blocked": "[受阻]",
@@ -416,6 +421,7 @@ MAINT = {
         "palette_rescan": ("F4 Maintenance: Rescan Scope", "Rescan Homes & integrations (r)"),
         "palette_combo": ("F4 Maintenance: Preview Combo", "Preview checked combo pipeline (p)"),
         "palette_single": ("F4 Maintenance: Preview Single Tool", "Preview selected single tool (o)"),
+        "palette_config_sync": ("Maintenance · Config sync", "Open cross-Home Config Sync dialog (c)"),
         # PlanScreen
         "plan_title": "Preview Impact & Scope",
         "badge_blocked": "[BLOCKED]",

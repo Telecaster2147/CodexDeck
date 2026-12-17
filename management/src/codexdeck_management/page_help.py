@@ -1,5 +1,6 @@
 """Contextual walkthroughs for the library and maintenance pages."""
 
+from textual.binding import Binding
 from textual.containers import VerticalScroll
 
 from .i18n import op_description, op_label
@@ -22,6 +23,13 @@ CATEGORIES = {
 class GuideDialog(ChoiceDialog):
     """Open long explanations at the first line, with keyboard scrolling."""
 
+    BINDINGS = [
+        *ChoiceDialog.BINDINGS,
+        Binding("j", "scroll_down", show=False),
+        Binding("k", "scroll_up", show=False),
+        Binding("q", "cancel", show=False),
+    ]
+
     def __init__(self, title, detail, *, tone="default"):
         super().__init__(title, detail, tone=tone)
         self._initial_focus = ".quota-dialog-body"
@@ -29,6 +37,12 @@ class GuideDialog(ChoiceDialog):
     def on_mount(self):
         super().on_mount()
         self.call_after_refresh(self.query_one(VerticalScroll).scroll_home, animate=False)
+
+    def action_scroll_down(self):
+        self.query_one(VerticalScroll).scroll_relative(y=1, animate=False, immediate=True)
+
+    def action_scroll_up(self):
+        self.query_one(VerticalScroll).scroll_relative(y=-1, animate=False, immediate=True)
 
 
 def category_hint(key, lang):

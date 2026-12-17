@@ -15,6 +15,10 @@ Screen.deck-hide-brand #deck-brand {
     display: none;
 }
 
+Screen.deck-compact-nav #deck-nav .deck-switch {
+    padding: 0;
+}
+
 #deck-nav .deck-switch {
     min-width: 0;
     width: auto;
@@ -53,22 +57,22 @@ Screen.deck-hide-brand #deck-brand {
 }
 
 .-theme-terminal-ansi #deck-nav .deck-switch.chosen {
-    background: ansi_black;
-    color: ansi_bright_blue;
+    background: ansi_blue;
+    color: ansi_bright_white;
     text-style: bold;
 }
 
 .-theme-terminal-ansi #deck-nav .deck-switch:hover,
 .-theme-terminal-ansi #deck-nav .deck-switch:focus {
-    background: ansi_black;
+    background: ansi_default;
     color: ansi_default;
-    text-style: bold;
+    text-style: reverse bold;
 }
 
 .-theme-terminal-ansi #deck-nav .deck-switch.chosen:hover,
 .-theme-terminal-ansi #deck-nav .deck-switch.chosen:focus {
-    background: ansi_black;
-    color: ansi_bright_blue;
+    background: ansi_blue;
+    color: ansi_bright_white;
     text-style: bold underline;
 }
 

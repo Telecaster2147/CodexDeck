@@ -14,11 +14,14 @@ from codexdeck.config import VERSION
 from codexdeck.models import MonitorSnapshot
 from codexdeck.preferences import load_preferences, preferences_path
 from codexdeck.presentation.tui import textual_app
-from codexdeck.presentation.tui.controls import ControlsScreen, ShortcutFooter
-from codexdeck.presentation.tui.navigation import session_is_visible
+from codexdeck.presentation.tui.controls import (
+    ControlsScreen,
+    ShortcutFooter,
+    build_f1_palette_commands,
+    build_global_palette_commands,
+)
 from codexdeck.presentation.tui.textual_app import CodexDeckApp
 from codexdeck.presentation.tui.theme import ensure_wt_truecolor
-from codexdeck.presentation.tui.thread_tree import dashboard_sessions
 from codexdeck.utils import operator_text
 from textual import events
 from textual.app import ComposeResult
@@ -46,6 +49,7 @@ from .tasks import running
 HERE = Path(__file__).parent
 PAGES = {2: QuotaPage, 3: LibraryPage, 4: MaintenancePage}
 LABELS = page_labels("zh")
+_ZH_COMPACT_LABELS = ("运行", "轮换", "会话", "维护")
 _EN_COMPACT_LABELS = ("Mon", "Homes", "Lib", "Maint")
 
 
@@ -138,8 +142,15 @@ class Dashboard(CodexDeckApp):
             return
         lang = self._current_language()
         width = self.size.width
-        self.default_screen.set_class(width < 78, "deck-hide-brand")
-        labels = _EN_COMPACT_LABELS if lang == "en" and width < 74 else page_labels(lang)
+        hide_brand = width < (96 if lang == "en" else 88)
+        self.default_screen.set_class(hide_brand, "deck-hide-brand")
+        self.default_screen.set_class(width < 72, "deck-compact-nav")
+        if lang == "en" and width < 104:
+            labels = _EN_COMPACT_LABELS
+        elif lang == "zh" and width < 72:
+            labels = _ZH_COMPACT_LABELS
+        else:
+            labels = page_labels(lang)
         for idx, name in enumerate(labels, 1):
             label = f"F{idx} {name}"
             try:
@@ -219,7 +230,7 @@ class Dashboard(CodexDeckApp):
             self._contexts.clear()
             self._read_contexts()
             try:
-                self._summary = compact_summary(self.size.width)
+                self._summary = compact_summary(self.size.width, lang)
             except (ValueError, OSError, KeyError, TypeError):
                 self._summary = strings["summary_fallback"]
         tasks = running(self)
@@ -250,27 +261,21 @@ class Dashboard(CodexDeckApp):
                     if message:
                         detail.append(message)
         else:
-            sessions = [
-                s
-                for s in dashboard_sessions(self.snapshot)
-                if self.show_hidden or session_is_visible(s)
-            ]
-            pending = sum(bool(s.attention_request) for s in sessions)
-            issues = sum(bool(s.current_failure or s.alert) for s in sessions)
+            session_count, _, pending, issues = self._session_counts(include_hidden=self.show_hidden)
             quota_badge = _extract_quota_badge(self._summary, lang)
             width = self.size.width
             if width >= 100:
                 capsule = (
-                    f"{strings['metrics_wide'].format(sessions=len(sessions), pending=pending, issues=issues)}"
+                    f"{strings['metrics_wide'].format(sessions=session_count, pending=pending, issues=issues)}"
                     f" · {quota_badge}"
                 )
             elif width >= 74:
                 capsule = strings["metrics_quota"].format(
-                    sessions=len(sessions), pending=pending, short=quota_badge.split("5h ")[-1]
+                    sessions=session_count, pending=pending, short=quota_badge.split("5h ")[-1]
                 )
             else:
                 capsule = strings["metrics_narrow"].format(
-                    sessions=len(sessions), pending=pending, issues=issues
+                    sessions=session_count, pending=pending, issues=issues
                 )
 
         try:
@@ -286,9 +291,10 @@ class Dashboard(CodexDeckApp):
         self.default_screen.set_class(bool(detail), "deck-task-detail")
         summary_node.set_class(busy_notice, "task-busy")
         count_node.set_class(bool(tasks), "task-running")
-        fitted_capsule = operator_text(
-            capsule, max_cells=max(8, count_node.size.width or max(12, self.size.width // 2))
-        )
+        avail_count = count_node.content_size.width
+        if avail_count <= 0 and count_node.size.width <= 0:
+            avail_count = max(0, self.size.width // 2)
+        fitted_capsule = operator_text(capsule, max_cells=avail_count) if avail_count > 0 else ""
         if count_node.content != fitted_capsule:
             count_node.update(fitted_capsule)
         fitted_detail = "\n".join(
@@ -296,6 +302,16 @@ class Dashboard(CodexDeckApp):
         )
         if summary_node.content != fitted_detail:
             summary_node.update(fitted_detail)
+
+    def _update_status_line(self) -> None:
+        if self.page == 1:
+            super()._update_status_line()
+
+    def _restore_focus_after_small(self) -> None:
+        if self.page != 1:
+            self.call_after_refresh(self._focus_page, self.page)
+        else:
+            super()._restore_focus_after_small()
 
     def _update_shortcut_footer(self, *, width: int | None = None) -> None:
         if (
@@ -334,10 +350,24 @@ class Dashboard(CodexDeckApp):
     def deck_palette_commands(self) -> list[tuple[str, str, Callable[[], object]]]:
         lang = self._current_language()
         strings = SHELL[lang]
-        base_fn = getattr(super(), "deck_palette_commands", None)
-        commands: list[tuple[str, str, Callable[[], object]]] = (
-            list(base_fn()) if callable(base_fn) else []
-        )
+
+        def wrap_page_command(target_page: int, callback: Callable[[], object]) -> Callable[[], object]:
+            async def invoke() -> None:
+                if self.page != target_page:
+                    await self.action_page(target_page)
+                    self.call_after_refresh(lambda: self.call_later(callback))
+                    return
+                result = callback()
+                if inspect.isawaitable(result):
+                    await result
+
+            return invoke
+
+        commands: list[tuple[str, str, Callable[[], object]]] = [
+            (title, help_text, wrap_page_command(1, cb))
+            for title, help_text, cb in build_f1_palette_commands(self)
+        ]
+        commands.extend(build_global_palette_commands(self))
 
         titles = page_titles(lang)
         for idx, title in enumerate(titles, 1):
@@ -350,32 +380,31 @@ class Dashboard(CodexDeckApp):
             (*strings["palette_next"], self.action_next_page),
             (*strings["palette_prev"], self.action_prev_page),
             (*strings["palette_cycle"], self.action_cycle_page),
-            (*strings["palette_help"], self.action_help),
         ])
         if self._can_cancel(self._page_task(running(self))):
             commands.append((*strings["palette_cancel"], self.action_cancel_task))
 
-        def wrap_page_command(target_page: int, callback: Callable[[], object]) -> Callable[[], object]:
-            async def invoke() -> None:
-                if self.page != target_page:
-                    await self.action_page(target_page)
-                result = callback()
-                if inspect.isawaitable(result):
-                    await result
-
-            return invoke
-
         for num in (2, 3, 4):
             page = self.pages.get(num)
             if page is not None and hasattr(page, "palette_commands"):
-                for title, help_text, cb in page.palette_commands(lang):
+                page_cmds = list(page.palette_commands(lang))
+                for title, help_text, cb in page_cmds:
                     commands.append((title, help_text, wrap_page_command(num, cb)))
+                if num == 4 and hasattr(page, "action_open_config_sync"):
+                    cs_title, cs_help = MAINT[lang]["palette_config_sync"]
+                    if not any(t_item == cs_title for t_item, _, _ in page_cmds):
+                        commands.append((
+                            cs_title,
+                            cs_help,
+                            wrap_page_command(4, page.action_open_config_sync),
+                        ))
             elif num == 4:
                 maint = MAINT[lang]
                 for key, method in (
                     ("palette_rescan", "action_rescan"),
                     ("palette_combo", "action_preview_combo"),
                     ("palette_single", "action_preview_single"),
+                    ("palette_config_sync", "action_open_config_sync"),
                 ):
                     title, help_text = maint[key]
 
@@ -384,7 +413,9 @@ class Dashboard(CodexDeckApp):
                             await self.action_page(4)
                         target = self.pages.get(4)
                         if target is not None and hasattr(target, op_method):
-                            getattr(target, op_method)()
+                            result = getattr(target, op_method)()
+                            if inspect.isawaitable(result):
+                                await result
 
                     commands.append((title, help_text, run_f4))
         return commands
@@ -397,7 +428,7 @@ class Dashboard(CodexDeckApp):
     def check_action(self, action, parameters):
         if not self.screen_stack or self.screen is not self.default_screen:
             return False
-        if action in {"prev_page", "next_page"} and isinstance(self.focused, Input):
+        if action in {"prev_page", "next_page", "settings"} and isinstance(self.focused, Input):
             return False
         if action == "cancel_task" and not self._can_cancel(self._page_task(running(self))):
             return False
@@ -413,6 +444,7 @@ class Dashboard(CodexDeckApp):
             "focus_next",
             "focus_previous",
             "help",
+            "settings",
             "command_palette",
         }:
             return False
