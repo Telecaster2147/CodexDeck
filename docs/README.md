@@ -40,4 +40,5 @@ Browse CodexDeck documentation by workflow and topic. Every core page is availab
 
 | 版本 / Release | 简体中文 | English |
 | --- | --- | --- |
+| 1.1.0 版本说明 / Release notes | [CodexDeck 1.1.0](releases/v1.1.0.md) | [CodexDeck 1.1.0](releases/v1.1.0.en.md) |
 | 1.0.0 正式版发布说明 / 1.0.0 Release Notes | [CodexDeck 1.0.0](releases/v1.0.0.md) | [CodexDeck 1.0.0](releases/v1.0.0.en.md) |

@@ -2,6 +2,13 @@
 
 See the [documentation index](docs/README.md#版本说明--releases) for release notes.
 
+## 1.1.0
+
+[简体中文](docs/releases/v1.1.0.md) · [English](docs/releases/v1.1.0.en.md)
+
+- Separate browsing from rotation selection and distinguish batch from single-Home actions.
+- Show group membership and order, add individual wake confirmation and handle navigation during startup.
+
 ## 1.0.0
 
 [简体中文](docs/releases/v1.0.0.md) · [English](docs/releases/v1.0.0.en.md)

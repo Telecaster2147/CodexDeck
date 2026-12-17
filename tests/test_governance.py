@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from codexdeck import VERSION
 from codexdeck.codex.compatibility import (
     COMPATIBILITY_HANDLERS,
     SUPPORTED_CODEX_RELEASES,
@@ -211,7 +212,7 @@ class StaticQualityBudgetTests(unittest.TestCase):
             for path in (docs_root / "reference").glob("*.md")
             if not path.name.endswith(".en.md")
         )
-        all_pairs = [*guide_bases, *reference_bases, "docs/releases/v1.0.0"]
+        all_pairs = [*guide_bases, *reference_bases, "docs/releases/v1.0.0", f"docs/releases/v{VERSION}"]
         for path in [*docs_root.glob("*.md"), *(docs_root / "reference").glob("*.md")]:
             if path.name == "README.md":
                 continue
@@ -252,7 +253,7 @@ class StaticQualityBudgetTests(unittest.TestCase):
             self.assertLessEqual(len(overview.splitlines()), 350)
             self.assertIn("](docs/README.md)", overview)
             combined = [overview]
-            for doc in (*user_docs, "docs/releases/v1.0.0"):
+            for doc in (*user_docs, f"docs/releases/v{VERSION}"):
                 self.assertIn(f"]({doc}{suffix}.md)", overview)
             for doc in user_docs:
                 text = (PROJECT_ROOT / f"{doc}{suffix}.md").read_text()

@@ -60,8 +60,8 @@ sh install.sh --yes --profile full --wrap-codex no
 
 ```bash
 sh install.sh --yes --profile full --wrap-codex no \
-  --wheel dist/codexdeck-1.0.0-py3-none-any.whl \
-  --management-wheel dist/codexdeck_management-1.0.0-py3-none-any.whl
+  --wheel dist/codexdeck-1.1.0-py3-none-any.whl \
+  --management-wheel dist/codexdeck_management-1.1.0-py3-none-any.whl
 ```
 
 常用安装选项与环境变量

@@ -6,7 +6,7 @@
 
 [简体中文](README.md) · **English**
 
-![Version](https://img.shields.io/badge/version-1.0.0-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.1.0-2563eb?style=flat-square)
 ![Platform](https://img.shields.io/badge/Linux-WSL-334155?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
 
@@ -45,12 +45,14 @@ CodexDeck is built for developers running multiple Codex CLI terminals at once. 
 
 Run CodexDeck on the same Linux host (same WSL distro or SSH host) under the same user as Codex. Monitor requires Python 3.10+ and `ps` (`ss` recommended); Full requires Python 3.11+, `ps`, and the official `codex` CLI.
 
+This branch builds 1.1.0. The command below installs the latest public release. To install this branch, use the [local wheel instructions](docs/getting-started.en.md).
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Telecaster2147/CodexDeck/main/install.sh -o install.sh
 sh install.sh
 ```
 
-The installer downloads release wheels, verifies their SHA-256 checksums (e.g. `codexdeck-1.0.0-py3-none-any.whl.sha256`), installs them into an isolated user-owned environment, and links commands into `~/.local/bin`. The bilingual wizard checks the environment and asks for confirmation after showing planned changes. Pass `--yes` for scripts. See [Getting Started](docs/getting-started.en.md) for local wheel/offline installs, `uv` source installs, the optional Bash wrapper (`--wrap-codex`), upgrading, and uninstalling.
+The installer downloads release wheels, verifies their SHA-256 checksums (e.g. `codexdeck-1.1.0-py3-none-any.whl.sha256`), installs them into an isolated user-owned environment, and links commands into `~/.local/bin`. The bilingual wizard checks the environment and asks for confirmation after showing planned changes. Pass `--yes` for scripts. See [Getting Started](docs/getting-started.en.md) for local wheel/offline installs, `uv` source installs, the optional Bash wrapper (`--wrap-codex`), upgrading, and uninstalling.
 
 The Full edition includes `codexdeck auto` for starting and resuming Codex, `codexdeck sessions` for the session library, and `codexdeck clean` for idle daemon maintenance. The standalone commands remain available. [CLI Reference](docs/cli-reference.en.md)
 
@@ -70,7 +72,7 @@ The Full edition includes `codexdeck auto` for starting and resuming Codex, `cod
 | Homes & account rotation | [Home 与轮换](docs/homes-and-rotation.md) | [Homes & Rotation](docs/homes-and-rotation.en.md) |
 | Session library & maintenance | [会话与维护](docs/sessions-and-maintenance.md) | [Sessions & Maintenance](docs/sessions-and-maintenance.en.md) |
 | CLI, exit codes & XDG paths | [CLI 参考](docs/cli-reference.md) | [CLI Reference](docs/cli-reference.en.md) |
-| Release notes | [1.0.0 发布说明](docs/releases/v1.0.0.md) | [1.0.0 Release Notes](docs/releases/v1.0.0.en.md) |
+| Release notes | [1.1.0 发布说明](docs/releases/v1.1.0.md) | [1.1.0 Release Notes](docs/releases/v1.1.0.en.md) |
 
 Run `codexdeck doctor` first when troubleshooting, or open an issue on [GitHub Issues](https://github.com/Telecaster2147/CodexDeck/issues).
 

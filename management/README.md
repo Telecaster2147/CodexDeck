@@ -9,7 +9,7 @@
 ### 运行要求
 
 - Linux 环境与 Python 3.11+
-- 同版本的 `codexdeck` 基础包（`1.0.0`）
+- 同版本的 `codexdeck` 基础包（`1.1.0`）
 - 官方 Codex CLI（用于登录、额度查询与会话启动）
 
 ### 安装的命令
@@ -41,7 +41,7 @@
 ### Requirements
 
 - Linux with Python 3.11+
-- The matching version of `codexdeck` (`1.0.0`)
+- The matching version of `codexdeck` (`1.1.0`)
 - The official Codex CLI (for login, quota checks, and launching sessions)
 
 ### Installed Commands
