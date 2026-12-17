@@ -351,7 +351,7 @@ def test_home_display_uses_short_names_even_with_full_quota(config_home, monkeyp
     }))
     assert run_menu(monkeypatch, home, "6", "d", "sample", "1", "", "q") == 0
     output = capsys.readouterr().out
-    assert "新建、切换或删除 Home  sample" in output
+    assert "新建、切换或删除 Home   sample" in output
     assert "当前 · sample" in output and "sample（当前）" in output
     assert "将永久删除子 Home · sample" in output and home.is_dir()
     assert "5h 剩 80% · 周 剩 80%" in output
@@ -424,3 +424,25 @@ def test_new_home_alignment_is_opt_in_and_failures_do_not_register(config_home, 
     assert RotationState(config_home).groups["work"] == ["plain", "ready"]
     assert run_menu(monkeypatch, homes.home_path("ready"), "7", "q") == 0
     assert not cli.align_new_home()
+
+
+def test_fit_exact_width_narrow_divider_empty_states_and_draft_guard(config_home, monkeypatch, capsys):
+    assert config_ui.fit("abcdefghijklmnop", 16) == "abcdefghijklmnop"
+    assert config_ui.fit("中文", 4) == "中文"
+    assert config_ui.fit("中文a", 4) == "中…"
+    assert config_ui.fit("abc", 1) == "…"
+    assert config_ui.fit("abc", 0) == ""
+
+    monkeypatch.setenv("HOME", str(config_home))
+    (config_home / ".codex").mkdir()
+    monkeypatch.setattr(
+        config_ui.shutil, "get_terminal_size", lambda fallback: os.terminal_size((50, 24))
+    )
+    # Option 2 (no groups) and Option 4 (no blocked Homes) return clean empty notices without hanging;
+    # Option 3 new unsaved draft pressing 'd' stays in editor instead of silently discarding.
+    assert run_menu(monkeypatch, config_home / ".codex", "2", "4", "3", "draft", "d", "q", "q") == 0
+    output = capsys.readouterr().out
+    assert "──…" not in output
+    assert "暂无轮换组" in output
+    assert "暂无受限 Home" in output
+    assert "尚未保存" in output

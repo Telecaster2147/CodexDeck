@@ -44,6 +44,12 @@ def save_settings(changes: dict[str, str]) -> None:
 def fit(text: str, width: int) -> str:
     """Measure terminal cells, including Chinese names and combining characters."""
     text = "".join(c for c in str(text) if not unicodedata.category(c).startswith("C"))
+    if width <= 0:
+        return ""
+    if cell_width(text) <= width:
+        return text
+    if width == 1:
+        return "…"
     result, cells = "", 0
     for char in text:
         size = cell_width(char)
@@ -81,12 +87,10 @@ class Panel:
         self.line()
         self.line(f"  CODEX AUTO  /  {title}   v{VERSION}", "1;36")
         char = "-" if os.environ.get("TERM") == "dumb" else "─"
-        self.line(char * 76, "2")
+        self.line(char * min(76, self.width()), "2")
 
     def row(self, key: str, label: str, value: str) -> None:
-        pad = max(
-            1, 24 - sum(2 if unicodedata.east_asian_width(c) in {"W", "F"} else 1 for c in label)
-        )
+        pad = max(1, 24 - cell_width(label))
         self.line(f"  {key}  {label}{' ' * pad}{value}")
 
     def home(self, label: str, state: RotationState, name: str | None, now: float) -> None:
@@ -95,7 +99,11 @@ class Panel:
         indicator = home_indicator(state, name, now)
         if label_width < max(12, cell_width(label)):
             self.line(label)
-            print(indicator)
+            indent = "     " if label.startswith("  ") else "  "
+            if cell_width(indent) + cell_width(status) <= self.width():
+                print(f"{indent}{indicator}")
+            else:
+                print(indicator)
         else:
             print(f"{fit(label, label_width)} {indicator}")
 
@@ -115,7 +123,7 @@ def _delete_sub_home(panel: Panel, current: Path, state: RotationState, name: st
         return current, "已取消删除"
     retire = choice == "2"
     if retire:
-        panel.line(f"移除子 Home 并归档完整目录 · {name}", "31")
+        panel.line(f"移除子 Home 并归档完整目录 · {name}", "33")
         panel.line(f"归档位置 · {archive_path(plan.path)}")
         panel.line("登录文件保存在私有归档中。依赖原路径的引用需要复核。")
     else:
@@ -285,7 +293,10 @@ def edit_group(panel: Panel, state: RotationState) -> str:
         if raw in {"q", "b", "\x1b"}:
             return "已取消编辑"
         if raw == "d":
-            if name not in state.groups or panel.read(f"输入组名 {name} 确认删除 > ") != name:
+            if name not in state.groups:
+                panel.line("该组尚未保存，无需删除；输入 q 可放弃草稿。", "33")
+                continue
+            if panel.read(f"输入组名 {name} 确认删除 > ") != name:
                 return "已取消删除"
             state.delete_group(name)
             return f"已删除组 · {name}"
@@ -330,8 +341,13 @@ def choose_group(panel: Panel, state: RotationState) -> str:
     panel.heading("选择轮换组")
     panel.line(quota_query_status(state.path.parent), "2")
     now = time.time()
+    if not state.groups:
+        panel.line("  暂无轮换组，请先在选项 3 中创建。", "2")
+        if state.selected is None:
+            return "暂无轮换组"
     for name, members in sorted(state.groups.items()):
-        print(f"{name}  {home_order(state, members, now)}")
+        mark = "* " if name == state.selected else "  "
+        print(f"  {mark}{name}  {home_order(state, members, now)}")
     name = panel.read("组名（- 取消选组，空行返回） > ")
     if not name:
         return "已返回配置"
@@ -387,7 +403,9 @@ def run_config(home: Path, *, initial_notice: str | None = None) -> int:
                 current_name = next(
                     (name for name in list_homes() if home_path(name) == home), None
                 )
-                panel.home(f"  6  新建、切换或删除 Home  {home_label(home)}", state, current_name, time.time())
+                home_title = "新建、切换或删除 Home"
+                home_pad = " " * max(1, 24 - cell_width(home_title))
+                panel.home(f"  6  {home_title}{home_pad}{home_label(home)}", state, current_name, time.time())
                 align = align_new_home(AUTO_DIR)
                 panel.row("7", "新建 Home 自动对齐", "开启" if align else "关闭（手动对齐）")
                 if notice.startswith("已切换 Home"):
@@ -413,8 +431,11 @@ def run_config(home: Path, *, initial_notice: str | None = None) -> int:
                     notice = edit_group(panel, state)
                 elif choice == "4":
                     panel.line(quota_query_status(state.path.parent), "2")
+                    if not state.blocked:
+                        notice = "暂无受限 Home"
+                        continue
                     for name in state.blocked:
-                        panel.home(name, state, name, time.time())
+                        panel.home(f"  {name}", state, name, time.time())
                     name = panel.read("要清除标记的 Home 名称（空行返回） > ")
                     if name and name not in state.blocked:
                         raise ValueError("这个 Home 没有额度标记")
