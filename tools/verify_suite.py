@@ -83,6 +83,19 @@ def verify(dist: Path, wheelhouse: Path | None, *, custom_xdg: bool = False) -> 
         # Exercise the installed packages from a clean working directory. No
         # live account, network quota request or native session is needed.
         (home / ".multicodex/sample").mkdir(parents=True)
+        sample = home / ".multicodex/sample/config.toml"
+        sample.write_text('[tui.presets.1]\ninput = "/status"\n')
+        preview = run("codex-a", "config-sync", "--groups", "presets")
+        assert "tui.presets.1" in preview and "/status" not in preview
+        assert fixture.read_text() == "# untouched\n"
+        run("codexdeck", "auto", "config-sync", "--groups", "presets", "-e")
+        assert "/status" in fixture.read_text()
+        sample.write_text("# removed\n")
+        run("codex-a", "config-sync", "--groups", "presets", "-e")
+        assert "/status" not in fixture.read_text()
+        assert fixture.read_text().startswith("# untouched")
+        fixture.write_text("# untouched\n")
+        run("codex-a", "config-sync", "--auto", "off", "-e")
         run(python, "-I", "-c", """
 from codexdeck.preferences import CodexDeckPreferences, save_preferences
 from codex_auto.constants import AUTO_DIR
@@ -103,6 +116,7 @@ with session_changes():
         kept = [
             config / "codex-auto/settings.json", config / "codex-auto/groups.json",
             persistent / "codex-auto/home-rotation.json",
+            config / "codex-auto/config-sync.json", persistent / "codex-auto/config-sync-baseline.json",
             persistent / "codex-sessions/mutation.lock",
         ]
         assert prefs.is_file() and all(path.is_file() for path in kept)
