@@ -555,3 +555,104 @@ def inspect_homes(
         values=values,
         fields=tuple(rows),
     )
+
+
+def field_summary(
+    row: FieldRow,
+    *,
+    reveal_presets: bool = False,
+    lang: str = "zh",
+) -> str:
+    """Render a compact summary string for a field row in the inventory table."""
+    if row.status == "unset":
+        return "(unset)" if lang == "en" else "(未设置)"
+    if row.status == "conflict":
+        return f"{row.distinct_count} values" if lang == "en" else f"{row.distinct_count} 个不同值"
+    sample = row.values[row.present_homes[0]]
+    formatted = _single_line(
+        format_value(row.key, sample, reveal_presets=reveal_presets, lang=lang),
+        max_chars=60,
+    )
+    if row.status == "partial":
+        total = len(row.present_homes) + len(row.missing_homes)
+        return f"{formatted} ({len(row.present_homes)}/{total})"
+    return formatted
+
+
+def conflict_value_preview(
+    snapshot: ConfigSnapshot,
+    field: str,
+    home: str,
+    *,
+    reveal_presets: bool = False,
+    lang: str = "zh",
+) -> str:
+    """Format one candidate Home's value for a conflict resolution selector."""
+    field_spec(field)
+    value = snapshot.value_for(home, field)
+    if value is UNSET:
+        return "Delete" if lang == "en" else "删除"
+    return _single_line(
+        format_value(field, value, reveal_presets=reveal_presets, lang=lang),
+        max_chars=80,
+    )
+
+
+def plan_value_deltas(
+    snapshot: ConfigSnapshot,
+    plan: Plan,
+    *,
+    reveal_presets: bool = False,
+    lang: str = "zh",
+) -> tuple[PlanDelta, ...]:
+    """Compute formatted before/after deltas for every change in a sync Plan."""
+    deltas: list[PlanDelta] = []
+    for home, changes in plan.changes.items():
+        for key, new_val in changes.items():
+            old_val = snapshot.value_for(home, key)
+            before_text = _single_line(
+                format_value(key, old_val, reveal_presets=reveal_presets, lang=lang),
+                max_chars=80,
+            )
+            after_text = _single_line(
+                format_value(
+                    key,
+                    UNSET if new_val is None else new_val,
+                    reveal_presets=reveal_presets,
+                    lang=lang,
+                ),
+                max_chars=80,
+            )
+            deltas.append(
+                PlanDelta(
+                    home=home,
+                    field=key,
+                    group=category(key),
+                    action="delete" if new_val is None else "set",
+                    source=plan.sources.get(key),
+                    before_text=before_text,
+                    after_text=after_text,
+                )
+            )
+    return tuple(deltas)
+
+
+def edit_plan_deltas(
+    plan: EditPlan,
+    *,
+    reveal_presets: bool = False,
+    lang: str = "zh",
+) -> tuple[tuple[str, str, str], ...]:
+    """Format ``(home, before_text, after_text)`` tuples for an EditPlan."""
+    rows: list[tuple[str, str, str]] = []
+    for home, (before_val, after_val) in plan.changes.items():
+        before_text = _single_line(
+            format_value(plan.field, before_val, reveal_presets=reveal_presets, lang=lang),
+            max_chars=80,
+        )
+        after_text = _single_line(
+            format_value(plan.field, after_val, reveal_presets=reveal_presets, lang=lang),
+            max_chars=80,
+        )
+        rows.append((home, before_text, after_text))
+    return tuple(rows)
