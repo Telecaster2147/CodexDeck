@@ -59,13 +59,19 @@ from codexdeck.models import (  # noqa: E402
     UnparsedPayload,
 )
 from codexdeck.preferences import CodexDeckPreferences  # noqa: E402
+from codexdeck.presentation.tui.controls import ShortcutKey, footer_hints  # noqa: E402
 from codexdeck.presentation.tui.diagnosis import (  # noqa: E402
     _diagnosis_details_renderable,
     _diagnosis_renderable,
 )
 from codexdeck.presentation.tui.i18n import t  # noqa: E402
-from codexdeck.presentation.tui.navigation import navigation_items, thread_branch_key  # noqa: E402
+from codexdeck.presentation.tui.navigation import (  # noqa: E402
+    _session_heading,
+    navigation_items,
+    thread_branch_key,
+)
 from codexdeck.presentation.tui.sampling import SamplingCoordinator  # noqa: E402
+from codexdeck.presentation.tui.terminal_panel import TerminalPanel  # noqa: E402
 from codexdeck.presentation.tui.textual_app import (  # noqa: E402
     CodexDeckApp,
     ControlsScreen,
@@ -1945,7 +1951,9 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
                         lines = str(label.render()).splitlines()
                         self.assertEqual(len(lines), 2)
                         self.assertLessEqual(max(map(cell_len, lines)), label.size.width)
-                    self.assertIn("子代理", str(rows[-2].query_one(Static).render()))
+                    branch_row = str(rows[-2].query_one(Static).render())
+                    self.assertIn("▼ 1" if width in (96, 120) else "子代理", branch_row)
+                    self.assertIn("编码任务", branch_row)
                     self.assertIn("a-very-long-home", str(rows[0].tooltip))
                     self.assertFalse(app.query_one("#app-header").display)
 
@@ -2599,6 +2607,186 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
         session.current_failure = None
         session.events = [NormalizedEvent(20.0, "KEEPALIVE", "收到 keepalive")]
         self.assertEqual([_kind(item) for item in timeline_entries(session)], [])
+
+    async def test_controls_and_settings_geometry_monochrome_and_close_hints(self) -> None:
+        snapshot = make_snapshot(1)
+        for lang in ("zh", "en"):
+            self.assertIn("q", t("controls.close_hint", lang))
+            for size in ((50, 20), (80, 24), (120, 36)):
+                prefs = CodexDeckPreferences(language=lang, startup_animation=False)
+                app = CodexDeckApp(
+                    FakeEngine(snapshot),
+                    snapshot,
+                    use_color=False,
+                    sampling=False,
+                    preferences=prefs,
+                )
+                async with app.run_test(size=size) as pilot:
+                    await pilot.pause()
+                    await pilot.press("question_mark")
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, ControlsScreen)
+                    self.assertTrue(app.screen.has_class("monochrome"))
+                    hint = app.screen.query_one("#controls-hint")
+                    self.assertGreaterEqual(hint.content_size.height, 1)
+                    key_box = app.screen.query(".control-key").first()
+                    self.assertEqual(key_box.region.width, 13 if size[0] < 72 else 18)
+                    self.assertEqual(key_box.content_size.width, 11 if size[0] < 72 else 16)
+                    await pilot.press("q")
+                    await pilot.pause()
+                    self.assertIs(app.screen, app.default_screen)
+
+                    await pilot.press("s")
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, SettingsScreen)
+                    self.assertTrue(app.screen.has_class("monochrome"))
+                    theme_select = app.screen.query_one("#theme-select", Select)
+                    self.assertEqual(theme_select.size.height, 3)
+                    scroll = app.screen.query_one("#settings-scroll")
+                    self.assertLessEqual(theme_select.region.bottom, scroll.content_region.bottom)
+                    detail = app.screen.query(".setting-detail").first()
+                    self.assertIsNone(detail.styles.max_height)
+                    await pilot.press("escape")
+                    await pilot.pause()
+
+    async def test_english_startup_empty_snapshot_narrow_header_and_title_nowrap(self) -> None:
+        empty = MonitorSnapshot("2026-01-01T00:00:00Z", 2.0, [])
+        prefs = CodexDeckPreferences(language="en", startup_animation=False)
+        app = CodexDeckApp(FakeEngine(empty), empty, sampling=False, preferences=prefs)
+        async with app.run_test(size=(50, 20)) as pilot:
+            await pilot.pause()
+            header = app.query_one("#app-header", Static)
+            header_text = str(header.render())
+            self.assertIn("Sess 0", header_text)
+            self.assertIn("Hid 0", header_text)
+            self.assertLessEqual(cell_len(header_text), header.content_size.width)
+            for selector in ("#session-title", "#health-strip", "#activity-tab", "#terminal-tab", "#terminal-header"):
+                rendered = str(app.query_one(selector).render())
+                self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in rendered), f"Chinese leaked in {selector}: {rendered}")
+            placeholder = app.query_one("#terminal-search", Input).placeholder
+            self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in placeholder))
+            self.assertFalse(app.query_one("#source-location").display)
+            self.assertFalse(app.query_one("#session-notice").display)
+
+        populated = make_snapshot(1)
+        app2 = CodexDeckApp(FakeEngine(populated), populated, sampling=False, preferences=prefs)
+        async with app2.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            inspector = app2.query_one(SessionInspector)
+            self.assertIsNotNone(inspector._session_title_value)
+            assert inspector._session_title_value is not None
+            self.assertTrue(inspector._session_title_value.no_wrap)
+
+    async def test_dense_terminal_layout_and_wrapped_search_scroll(self) -> None:
+        snapshot = make_snapshot(1)
+        session = snapshot.sessions[0]
+        long_lines = "\n".join(
+            [f"filler-{i} " + ("x" * 70) for i in range(12)] + ["needle-target-line"]
+        )
+        session.terminal_sessions = [
+            TerminalSessionSummary(
+                terminal_id="t1",
+                process_id="101",
+                status="running",
+                process_active=True,
+                command="python worker.py",
+                cwd="/work/repo",
+                chunks=[TerminalChunk("s1", 1, "stdout", long_lines)],
+            ),
+            TerminalSessionSummary(
+                terminal_id="t2",
+                process_id="102",
+                status="running",
+                process_active=True,
+                command="pytest -q",
+                cwd="/work/repo",
+                chunks=[TerminalChunk("s2", 1, "stdout", "running")],
+            ),
+        ]
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+        async with app.run_test(size=(50, 20)) as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.pause()
+            panel = app.query_one(TerminalPanel)
+            # Select first terminal (t1) with wrapped lines
+            table = app.query_one("#terminal-list", DataTable)
+            table.move_cursor(row=0)
+            await pilot.pause()
+            panel.action_search()
+            await pilot.pause()
+            search = app.query_one("#terminal-search", Input)
+            self.assertEqual(search.region.height, 1)
+            self.assertEqual(table.region.height, 2)
+            output = app.query_one("#terminal-output", RichLog)
+            self.assertGreaterEqual(output.region.height, 3)
+
+            search.value = "needle-target-line"
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            self.assertEqual(len(panel._match_rows), 1)
+            logical = panel._match_rows[0]
+            visual = panel._row_visual_offsets[logical]
+            self.assertGreater(visual, logical)
+            self.assertGreaterEqual(output.scroll_y, visual - output.size.height)
+
+    async def test_shortcut_footer_narrow_no_stub_and_direct_quit_from_input(self) -> None:
+        for lang in ("zh", "en"):
+            self.assertNotIn("?", [k for k, _, _ in footer_hints("search", lang)])
+
+        snapshot = make_snapshot(1)
+        prefs = CodexDeckPreferences(language="en", startup_animation=False)
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False, preferences=prefs)
+        async with app.run_test(size=(50, 20)) as pilot:
+            await pilot.pause()
+            footer = app.query_one(ShortcutFooter)
+            footer.show_custom_context(
+                "Library",
+                (("Space", "Mark", "space"), ("e", "Branch", "e"), ("E", "All", "E")),
+                width=50,
+                status_text="",
+                quit_label="Quit",
+            )
+            await pilot.pause()
+            footer.set_status("Following output")
+            await pilot.pause()
+            status = footer.query_one("#shortcut-status", Static)
+            quit_btn = footer.query_one(".shortcut-quit", ShortcutKey)
+            self.assertEqual(str(status.render()), "")
+            self.assertLessEqual(status.region.right, quit_btn.region.x)
+
+            # Clicking Quit while #search Input is focused must exit instead of typing 'q'
+            await pilot.press("slash")
+            await pilot.pause()
+            search = app.query_one("#search", Input)
+            self.assertTrue(search.has_focus)
+            quit_btn.on_mouse_down()
+            await pilot.pause()
+            self.assertEqual(search.value, "")
+            self.assertTrue(app._monitor_closing)
+
+    def test_deep_subagent_heading_preserves_title_width(self) -> None:
+        for lang in ("en", "zh"):
+            heading = _session_heading(
+                width=32,
+                colors=STATE_COLORS,
+                indent="      └ ",
+                marker="●",
+                marker_color=STATE_COLORS["success"],
+                title="DeepSubagentTitleCheck",
+                muted=False,
+                branch_key="b1",
+                branch_open=True,
+                agent_count=12,
+                agent_attention=3,
+                language=lang,
+            )
+            plain = heading.plain
+            self.assertLessEqual(cell_len(plain), 32)
+            self.assertIn("DeepSub", plain)
+            self.assertIn("12", plain)
+            self.assertIn("?3", plain)
 
 
 def _kind(item: object) -> str:
