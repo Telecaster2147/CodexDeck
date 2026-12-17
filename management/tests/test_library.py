@@ -411,28 +411,181 @@ def test_index_status_button_labels_and_fit(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
     monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
     (root,) = library(tmp_path, 1)
+    _add_session(root, str(UUID(int=25)), cwd="/ws/healthy", updated_at=50)
 
     async def check():
         app = LibraryHarness()
         async with app.run_test(size=(100, 30)) as pilot:
             page = app.query_one(LibraryPage)
             page._loaded(library_data.read_library())
-            await pilot.pause()
+            await pilot.pause(0.25)
+            # 100x30 enters 2-col wide split without 2-col padding offset.
+            assert not page.has_class("library-compact")
+            insp = page.query_one("#library-inspector")
             btn = page.query_one("#library-health-toggle", Button)
-            assert str(btn.label) == "索引状态"
-            assert btn.region.right <= 100
-            page.apply_language("en")
-            await pilot.pause()
-            assert str(btn.label) == "Index Status"
-            assert btn.region.right <= 100
+            assert str(btn.label) == "▸ 索引"
+            for bid in ("#library-health-toggle", "#library-copy-id", "#library-copy-resume"):
+                assert page.query_one(bid, Button).region.right <= insp.content_region.right
 
+            page.apply_language("en")
+            await pilot.pause(0.25)
+            assert str(btn.label) == "▸ Index"
+            for bid in ("#library-health-toggle", "#library-copy-id", "#library-copy-resume"):
+                assert page.query_one(bid, Button).region.right <= insp.content_region.right
+
+            # 102x30 English split must not clip Resume Y.
+            await pilot.resize_terminal(102, 30)
+            await pilot.pause(0.05)
+            for bid in ("#library-health-toggle", "#library-copy-id", "#library-copy-resume"):
+                assert page.query_one(bid, Button).region.right <= insp.content_region.right
+
+            # 110x30 shows full labels and fits cleanly.
+            await pilot.resize_terminal(110, 30)
+            await pilot.pause(0.05)
+            assert str(btn.label) == "▸ Index Status"
+            for bid in ("#library-health-toggle", "#library-copy-id", "#library-copy-resume"):
+                assert page.query_one(bid, Button).region.right <= insp.content_region.right
+            page.apply_language("zh")
+            await pilot.pause(0.25)
+            assert str(btn.label) == "▸ 索引状态"
+            assert not btn.disabled
+
+            # Clicking health toggle flips arrow indicator and open class.
+            await pilot.click("#library-health-toggle")
+            await pilot.pause(0.05)
+            assert str(btn.label) == "▾ 索引状态"
+            assert btn.has_class("health-open")
+            assert page.query_one("#library-health", Static).display
+
+            # 50x20 tight bilingual labels and shortcut suffixes.
             await pilot.resize_terminal(50, 20)
             await pilot.pause(0.05)
             page.apply_language("zh")
-            await pilot.pause()
-            assert str(btn.label) == "索引"
+            await pilot.pause(0.05)
+            assert str(btn.label) in {"▸ 索引", "▾ 索引"}
+            assert str(page.query_one("#library-copy-resume", Button).label) == "恢复 Y"
+            assert str(page.query_one("#library-options-btn", Button).label) == "选项 o"
             page.apply_language("en")
-            await pilot.pause()
-            assert str(btn.label) == "Idx"
+            await pilot.pause(0.05)
+            assert str(btn.label) in {"▸ Idx", "▾ Idx"}
+            assert str(page.query_one("#library-return", Button).label) == "Back Esc"
+            assert str(page.query_one("#library-options-btn", Button).label) == "Opts o"
+
+    asyncio.run(check())
+
+
+def test_copy_id_and_resume_never_copy_stale_detail_and_warn_unresumable(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    (root,) = library(tmp_path, 1)
+    second_main = str(UUID(int=22))
+    empty_id = str(UUID(int=98))
+    _add_session(root, second_main, cwd="/ws/second", updated_at=50)
+    _add_session(root, empty_id, updated_at=99, empty=True)
+    copied: list[str] = []
+
+    async def check():
+        app = LibraryHarness()
+        monkeypatch.setattr(app, "copy_to_clipboard", copied.append)
+        async with app.run_test(size=(80, 24)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            await pilot.pause(0.1)
+            # 80x24 must render 5 columns (matching en/zh).
+            assert len(page._col_spec) == 5
+            table = page.query_one(DataTable)
+            table.focus()
+            assert page._current is not None and page._current.thread == second_main
+
+            # Open detail for second_main, return to list, move to MAIN, then y/Y.
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert page._details is not None and page._details.thread == second_main
+            await pilot.press("escape")
+            await pilot.pause(0.05)
+            await pilot.press("j")
+            await pilot.pause(0.05)
+            assert page._current is not None and page._current.thread == MAIN
+            await pilot.press("y", "Y")
+            assert copied[0] == MAIN
+            assert MAIN in copied[1]
+
+            # Wide split: moving cursor and pressing y/Y inside 150ms debounce copies new row.
+            await pilot.resize_terminal(120, 30)
+            await pilot.pause(0.25)
+            assert page._details is not None and page._details.thread == MAIN
+            copied.clear()
+            await pilot.press("k")
+            await pilot.press("y", "Y")
+            assert copied[0] == second_main
+            assert second_main in copied[1]
+
+            # Empty session: Y gives status feedback and does not copy.
+            copied.clear()
+            page.query_one("#library-category", Select).value = "empty"
+            await pilot.pause(0.1)
+            table.focus()
+            await pilot.press("Y")
+            assert copied == []
+            assert "空会话" in str(page.query_one("#library-status", Static).content)
+
+    asyncio.run(check())
+
+
+def test_escape_bubbles_from_table_and_category_updates_footer(tmp_path, monkeypatch):
+    from textual.binding import Binding
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    library(tmp_path, 1)
+
+    class ShellHarness(LibraryHarness):
+        BINDINGS = [Binding("escape", "back", "Back", show=False)]
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.back_calls = 0
+            self.footer_updates = 0
+
+        def action_back(self) -> None:
+            self.back_calls += 1
+
+        def _update_shortcut_footer(self) -> None:
+            self.footer_updates += 1
+
+    async def check():
+        app = ShellHarness()
+        async with app.run_test(size=(80, 24)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            await pilot.pause(0.1)
+            table = page.query_one(DataTable)
+
+            # From search input, Esc focuses table without bubbling to back.
+            page.query_one("#library-workspace", Input).focus()
+            await pilot.press("escape")
+            assert app.focused is table
+            assert app.back_calls == 0
+
+            # From compact details, Esc closes details without bubbling to back.
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert page.query_one("#library-area").has_class("show-details")
+            await pilot.press("escape")
+            assert not page.query_one("#library-area").has_class("show-details")
+            assert app.focused is table
+            assert app.back_calls == 0
+
+            # From table with no details overlay, Esc bubbles to Dashboard.action_back.
+            await pilot.press("escape")
+            assert app.back_calls == 1
+
+            # Category change invokes app._update_shortcut_footer().
+            before = app.footer_updates
+            page.query_one("#library-category", Select).value = "archived"
+            await pilot.pause(0.05)
+            assert app.footer_updates > before
 
     asyncio.run(check())
