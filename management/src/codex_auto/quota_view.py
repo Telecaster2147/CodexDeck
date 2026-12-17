@@ -43,6 +43,8 @@ class QuotaRow:
     stale: bool
     exists: bool
     blocked_until: int | None
+    woken_at: int | None = None
+    limit_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,18 @@ def quota_row(
     status = state.marker_status(name, now) if exists else "目录缺失"
     if status == "可用" and (workspace or stopped or exhausted):
         status = "不可用 · 工作区受限" if workspace else "不可用 · 额度耗尽"
+    limit_reason = None
+    if status.startswith("不可用"):
+        if workspace or state.block_reasons.get(name) == "workspace":
+            limit_reason = "工作区额度受限"
+        elif week == 0:
+            limit_reason = "周额度已耗尽"
+        elif short == 0:
+            limit_reason = "5h 额度已耗尽"
+        elif stopped or exhausted:
+            limit_reason = "其他额度限制或服务拒绝"
+    woken_at = _integer(entry.get("woken_at"))
+    identity = entry.get("identity")
     return QuotaRow(
         name=name,
         status=status,
@@ -122,6 +136,8 @@ def quota_row(
         ),
         exists=exists,
         blocked_until=state.blocked.get(name),
+        woken_at=woken_at if exists and identity and woken_at and woken_at <= now else None,
+        limit_reason=limit_reason,
     )
 
 
@@ -160,25 +176,36 @@ def read_quota(
     """Reuse the authoritative marker revision and physical Home identity for totals."""
     if state is None:
         state = RotationState(directory)
+    active, views = read_quota_views(state, confirmed=confirmed, now=now, only=group)
+    return views[active]
+
+
+def read_quota_views(
+    state: RotationState, *, confirmed: Collection[str] | None = None,
+    now: float | None = None, only: str | None = None, include_groups: bool = False,
+) -> tuple[str | None, dict[str | None, QuotaView]]:
+    """Derive every requested view from a single local snapshot and identity scan."""
     directory = state.path.parent
     now = time.time() if now is None else now
     config, _, _ = parse_wrapper_args([], directory=directory)
-    if group is None:
-        override = config["home_group"]
-        group = state.selected if override is None else override
-    group = group or None
+    override = config["home_group"]
+    if only is None:
+        only = state.selected if override is None else override
+    active = only or None
+    scopes = dict.fromkeys([active, None, *state.groups] if include_groups else [active])
     managed = list_homes()
-    scope = managed if group is None else state.groups.get(group, [])
-    issue = f"轮换组不存在：{group}" if group and group not in state.groups else None
+    names = dict.fromkeys(name for group in scopes for name in quota_names(group, state, managed))
+    batch = quota_batch(directory)
+    enabled = config["account_switch"] and os.environ.get("CODEX_NO_AUTO_SWITCH") != "1"
     snapshots = load_snapshots(directory)
     accounts: dict[str, str] = {}
     home_ids = {}
     rows = []
-    for name in quota_names(group, state, managed):
+    for name in names:
         home_ids[name] = _home_identity(name, managed)
         entry = snapshots.get(name)
         row = quota_row(
-            state, name, now, entry, exists=home_ids[name] is not None, in_scope=name in scope,
+            state, name, now, entry, exists=home_ids[name] is not None, in_scope=True,
         )
         if row.exists and isinstance(entry, dict):
             identity = entry.get("identity")
@@ -191,6 +218,20 @@ def read_quota(
     rows = [replace(row, duplicate_account=len(account_homes[accounts[row.name]]) > 1)
             if row.name in accounts else row for row in rows]
 
+    by_name = {row.name: row for row in rows}
+    views = {}
+    for group in scopes:
+        scope = set(managed if group is None else state.groups.get(group, []))
+        issue = f"轮换组不存在：{group}" if group and group not in state.groups else None
+        ordered = [
+            by_name[n] if n in scope else replace(by_name[n], in_scope=False)
+            for n in quota_names(group, state, managed)
+        ]
+        views[group] = _summarize(group, issue, ordered, scope, home_ids, confirmed, batch, enabled)
+    return active, views
+
+
+def _summarize(group, issue, rows, scope, home_ids, confirmed, batch, enabled) -> QuotaView:
     scope_ids = {home_ids[name] or name for name in scope}
     available = set()
     short: dict[tuple[int, int], int] = {}
@@ -213,7 +254,6 @@ def read_quota(
     def total(windows: dict[tuple[int, int], int]) -> QuotaTotal:
         return QuotaTotal(sum(windows.values()) if windows else None, len(windows), len(scope_ids))
 
-    batch = quota_batch(directory)
     scope_label = batch.get("scope")
     checked_at = _integer(batch.get("finished_at"))
     if checked_at is None:
@@ -229,6 +269,6 @@ def read_quota(
         batch_confirmed=_integer(batch.get("confirmed")),
         batch_total=_integer(batch.get("total")),
         batch_interrupted=batch.get("interrupted") is True,
-        rotation_enabled=config["account_switch"] and os.environ.get("CODEX_NO_AUTO_SWITCH") != "1",
+        rotation_enabled=enabled,
         available_count=len(available),
     )
