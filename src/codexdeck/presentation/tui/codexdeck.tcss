@@ -125,10 +125,10 @@ Screen.managed #app-header {
 }
 
 .-theme-terminal-ansi #session-list:focus > ListItem.-highlight {
-    background: ansi_black;
+    background: ansi_default;
     border-left: solid $primary;
     color: ansi_default;
-    text-style: bold;
+    text-style: reverse bold;
 }
 
 Screen.monochrome #session-list > ListItem.-highlight {
@@ -216,7 +216,9 @@ Screen.monochrome #session-list > ListItem.-highlight {
 }
 
 .-theme-terminal-ansi #source-location.highlighted {
-    background: ansi_black;
+    background: ansi_default;
+    color: ansi_default;
+    text-style: reverse bold;
 }
 
 #session-notice {
@@ -263,9 +265,17 @@ Screen.monochrome #session-list > ListItem.-highlight {
 }
 
 .-theme-terminal-ansi #detail-tabs:focus Tab.-active {
-    color: ansi_bright_blue;
-    background: ansi_black;
-    text-style: bold;
+    color: ansi_default;
+    background: ansi_default;
+    text-style: reverse bold;
+}
+
+Screen.monochrome #detail-tabs Tab.-active {
+    text-style: reverse bold;
+}
+
+Screen.monochrome #detail-tabs:focus Tab.-active {
+    text-style: reverse bold underline;
 }
 
 #detail-content {
@@ -331,9 +341,9 @@ Screen.monochrome #session-list > ListItem.-highlight {
 
 .-theme-terminal-ansi #terminal-list > .datatable--cursor,
 .-theme-terminal-ansi #terminal-list:focus > .datatable--cursor {
-    background: ansi_black;
+    background: ansi_default;
     color: ansi_default;
-    text-style: bold;
+    text-style: reverse bold;
 }
 
 Screen.monochrome #terminal-list > .datatable--cursor {
@@ -411,8 +421,11 @@ Screen.monochrome .shortcut-mode {
     overflow: hidden;
 }
 
+.shortcut-status.status-empty {
+    padding: 0;
+}
+
 .shortcut-quit {
-    dock: right;
     width: auto;
     height: 1;
     padding: 0 1;
@@ -424,7 +437,9 @@ Screen.monochrome .shortcut-mode {
 }
 
 .-theme-terminal-ansi .shortcut-quit {
-    background: ansi_black;
+    background: ansi_default;
+    color: ansi_default;
+    text-style: reverse bold;
 }
 
 #too-small {
@@ -459,6 +474,24 @@ Screen.monochrome .shortcut-mode {
 .compact #terminal-list {
     height: 3;
     min-height: 3;
+}
+
+.dense #search,
+.dense #terminal-search {
+    height: 1;
+    border: none;
+    padding: 0 1;
+}
+
+.dense #search:focus,
+.dense #terminal-search:focus {
+    border: none;
+    background: $panel;
+}
+
+.dense.compact #terminal-list {
+    height: 2;
+    min-height: 2;
 }
 
 .dense #activity-panel {
@@ -555,8 +588,9 @@ ControlsScreen {
 }
 
 .control-key {
-    width: 12;
-    height: 1;
+    width: 18;
+    height: auto;
+    min-height: 1;
     margin-right: 1;
     padding: 0 1;
     color: $primary;
@@ -565,9 +599,13 @@ ControlsScreen {
 }
 
 .-theme-terminal-ansi .control-key {
-    color: ansi_bright_blue;
-    background: ansi_black;
-    text-style: bold;
+    color: ansi_default;
+    background: ansi_default;
+    text-style: reverse bold;
+}
+
+ControlsScreen.monochrome .control-key {
+    text-style: reverse bold;
 }
 
 .control-detail {
@@ -585,7 +623,8 @@ ControlsScreen {
 
 #controls-hint {
     height: 2;
-    padding-top: 1;
+    padding-top: 0;
+    align-vertical: middle;
     color: $text-muted;
     border-top: solid $border;
 }
@@ -607,7 +646,7 @@ ControlsScreen.narrow #controls-dialog {
 }
 
 ControlsScreen.narrow .control-key {
-    width: 10;
+    width: 13;
 }
 
 ControlsScreen.narrow .control-row {
@@ -698,7 +737,6 @@ SettingsScreen {
 
 .setting-detail {
     height: auto;
-    max-height: 2;
     color: $text-muted;
 }
 
@@ -707,7 +745,16 @@ SettingsScreen {
 }
 
 .-theme-terminal-ansi .setting-row:focus-within {
-    background: ansi_black;
+    background: ansi_default;
+    border-left: solid $primary;
+}
+
+SettingsScreen.monochrome .setting-row:focus-within {
+    border-left: thick $text;
+}
+
+SettingsScreen.monochrome .setting-row:focus-within .setting-label {
+    text-style: reverse bold;
 }
 
 .switch-state {
@@ -741,7 +788,7 @@ SettingsScreen {
 }
 
 .setting-row Select {
-    width: 28;
+    width: 34;
     margin-left: 1;
 }
 
@@ -750,6 +797,12 @@ SettingsScreen {
     color: $text;
     border: round $border;
     padding: 0 1;
+}
+
+.setting-row Select > SelectCurrent > Static#label {
+    height: 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 .setting-row Select:focus > SelectCurrent {
@@ -788,6 +841,13 @@ SettingsScreen {
     text-style: bold;
 }
 
+SettingsScreen.monochrome .setting-row Switch:focus,
+SettingsScreen.monochrome .setting-row Select:focus > SelectCurrent,
+SettingsScreen.monochrome .setting-row Select > SelectOverlay > .option-list--option-highlighted,
+SettingsScreen.monochrome .setting-row Select > SelectOverlay:focus > .option-list--option-highlighted {
+    text-style: reverse bold;
+}
+
 #settings-hint {
     height: 2;
     padding: 0;
@@ -811,10 +871,33 @@ SettingsScreen.narrow #settings-dialog {
     padding: 0 1;
 }
 
+SettingsScreen.short #settings-dialog {
+    height: 96%;
+    max-height: 96%;
+}
+
+SettingsScreen.short #settings-header {
+    height: 2;
+}
+
+SettingsScreen.short #settings-subtitle {
+    min-height: 1;
+    padding: 0;
+}
+
+SettingsScreen.short .setting-section {
+    height: 1;
+    padding-top: 0;
+}
+
+SettingsScreen.short .setting-row {
+    margin-bottom: 0;
+}
+
 SettingsScreen.narrow .setting-row {
     padding: 0;
 }
 
 SettingsScreen.narrow .setting-row Select {
-    width: 18;
+    width: 22;
 }
