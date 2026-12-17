@@ -243,3 +243,134 @@ def field_spec(key: str) -> FieldSpec:
     if type(key) is not str or key not in FIELD_SPECS:
         raise ValueError("不支持的配置字段")
     return FIELD_SPECS[key]
+
+
+def _single_line(text: str, *, max_chars: int = 80) -> str:
+    collapsed = " ↵ ".join(part.strip() for part in text.replace("\r\n", "\n").splitlines())
+    if len(collapsed) <= max_chars:
+        return collapsed
+    return collapsed[: max_chars - 1] + "…"
+
+
+def format_value(
+    key: str,
+    value: object,
+    *,
+    reveal_presets: bool = False,
+    lang: str = "zh",
+) -> str:
+    """Format a validated in-memory field value for interactive display.
+
+    Preset prompts are masked by default (showing label, UTF-8 byte length, and
+    a short SHA-256 prefix) unless ``reveal_presets=True`` is explicitly passed.
+    Invalid values or credential patterns raise a sanitized ``ValueError``.
+    """
+    spec = field_spec(key)
+    if value is UNSET or value is None:
+        return "(unset)" if lang == "en" else "(未设置)"
+    if not FIELDS[spec.group][key](value):
+        raise ValueError("配置字段值无效或含敏感内容")
+    if spec.kind == "bool":
+        return "true" if value else "false"
+    if spec.kind == "int":
+        return str(value)
+    if spec.kind in ("enum", "identifier"):
+        assert isinstance(value, str)
+        return value
+    if spec.kind == "identifiers":
+        assert isinstance(value, list)
+        if not value:
+            return "(empty)" if lang == "en" else "(空列表)"
+        return ", ".join(str(item) for item in value)
+    if spec.kind == "keymap":
+        if isinstance(value, list):
+            if not value:
+                return "(disabled)" if lang == "en" else "(已禁用)"
+            return ", ".join(str(item) for item in value)
+        return str(value)
+    assert spec.kind == "preset" and isinstance(value, dict)
+    prompt = value["input"]
+    assert isinstance(prompt, str)
+    raw_label = value.get("label")
+    label = " ".join(raw_label.split()) if isinstance(raw_label, str) and raw_label.strip() else ""
+    if reveal_presets:
+        return f"{label}: {prompt}" if label else prompt
+    encoded = prompt.encode("utf-8")
+    short_hash = hashlib.sha256(encoded).hexdigest()[:8]
+    tag = "masked" if lang == "en" else "已遮罩"
+    masked = f"[{tag} · {len(encoded)} B · #{short_hash}]"
+    return f"{label} · {masked}" if label else masked
+
+
+def format_editable_input(key: str, value: object) -> str:
+    """Format an editable field's current value for prefilling a form input."""
+    spec = field_spec(key)
+    if not spec.editable or value is UNSET or value is None:
+        return ""
+    if not FIELDS[spec.group][key](value):
+        raise ValueError("配置字段值无效或含敏感内容")
+    if spec.kind == "bool":
+        return "true" if value else "false"
+    if spec.kind == "identifiers":
+        assert isinstance(value, list)
+        return ", ".join(str(item) for item in value)
+    return str(value)
+
+
+def parse_input(key: str, raw_text: str) -> object:
+    """Parse and validate user text into a Python value for an editable field.
+
+    Never echoes ``raw_text`` in raised ``ValueError`` messages.
+    """
+    spec = field_spec(key)
+    if not spec.editable:
+        raise ValueError("该配置字段不支持直接表单编辑")
+    if type(raw_text) is not str:
+        raise ValueError("输入内容无效")
+    text = raw_text.strip()
+    parsed: object
+    if spec.kind == "bool":
+        lower = text.lower()
+        if lower in _TRUE_WORDS:
+            parsed = True
+        elif lower in _FALSE_WORDS:
+            parsed = False
+        else:
+            raise ValueError("请输入 true 或 false")
+    elif spec.kind == "enum":
+        lower = text.lower()
+        if lower not in spec.choices:
+            raise ValueError(f"可选值仅限: {', '.join(spec.choices)}")
+        parsed = lower
+    elif spec.kind == "int":
+        if not _INT_PATTERN.fullmatch(text):
+            raise ValueError("请输入有效整数")
+        number = int(text)
+        minimum = spec.minimum if spec.minimum is not None else 1
+        maximum = spec.maximum if spec.maximum is not None else _INT64_MAX
+        if not minimum <= number <= maximum:
+            if maximum <= 1_000_000:
+                raise ValueError(f"请输入 {minimum} 到 {maximum} 之间的整数")
+            raise ValueError(f"请输入不小于 {minimum} 且在允许范围内的整数")
+        parsed = number
+    elif spec.kind == "identifier":
+        if not text:
+            raise ValueError("字段值不能为空；如需移除请使用清除操作")
+        if not FIELDS[spec.group][key](text):
+            raise ValueError("字段值格式无效或含敏感内容")
+        parsed = text
+    elif spec.kind == "identifiers":
+        if not text:
+            parsed = []
+        else:
+            items = [part.strip() for part in text.replace("，", ",").split(",")]
+            if any(not item for item in items):
+                raise ValueError("列表项不能为空，请使用逗号分隔有效标识符")
+            if not FIELDS[spec.group][key](items):
+                raise ValueError("列表项格式无效或含敏感内容")
+            parsed = items
+    else:
+        raise ValueError("该配置字段不支持直接表单编辑")
+    if not FIELDS[spec.group][key](parsed):
+        raise ValueError("配置字段值无效或含敏感内容")
+    return parsed
