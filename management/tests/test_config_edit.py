@@ -178,3 +178,149 @@ def test_parse_input_covers_all_five_kinds_and_sanitizes_errors():
         edit.parse_input("tui.presets.0", "cannot edit directly")
     with pytest.raises(ValueError):
         edit.parse_input("tui.keymap.chat.open_presets", "alt-p")
+
+
+def test_inspect_homes_statuses_deltas_conflict_previews_and_privacy(multi_homes):
+    directory, main, work, backup = multi_homes
+    main.write_text(
+        'model = "gpt-5"\n'
+        'model_reasoning_effort = "high"\n'
+        '[tui]\n'
+        'vim_mode_default = true\n'
+        'theme = "dark"\n'
+        '[tui.presets.0]\n'
+        'label = "Audit"\n'
+        'input = "TOP_SECRET_MAIN_PROMPT"\n'
+        '[tui.keymap.chat]\n'
+        'open_presets = "alt-p"\n'
+    )
+    work.write_text(
+        'model = "gpt-5"\n'
+        'model_reasoning_effort = "low"\n'
+        '[tui]\n'
+        'vim_mode_default = true\n'
+        '[tui.presets.0]\n'
+        'label = "Audit"\n'
+        'input = "TOP_SECRET_WORK_PROMPT"\n'
+    )
+    # backup has no config.toml yet
+
+    snap = edit.inspect_homes(directory)
+    assert snap.homes == (".codex", "backup", "work")
+    assert not directory.exists()
+
+    # Privacy: repr must NEVER leak live values or presets
+    snap_repr = repr(snap)
+    assert "TOP_SECRET_MAIN_PROMPT" not in snap_repr
+    assert "TOP_SECRET_WORK_PROMPT" not in snap_repr
+    assert "gpt-5" not in snap_repr
+    assert "alt-p" not in snap_repr
+
+    # Status classification across the 3 Homes
+    assert snap.field_row("model").status == "partial"  # set in 2/3 with same value
+    assert snap.field_row("model_reasoning_effort").status == "conflict"  # high vs low
+    assert snap.field_row("tui.theme").status == "partial"  # set in 1/3
+    assert snap.field_row("review_model").status == "unset"  # set in 0/3
+    assert snap.field_row("tui.presets.0").status == "conflict"
+    assert snap.field_row("tui.presets.1") is None  # empty preset slots omitted by default
+    assert snap.field_row("tui.keymap.chat.open_presets").status == "partial"
+
+    # include_empty_presets=True includes all 10 slots
+    snap_all_presets = edit.inspect_homes(directory, ("presets",), include_empty_presets=True)
+    assert len(snap_all_presets.fields) == 10
+
+    # Set same value across all 3 Homes to verify "same"
+    backup.write_text('model = "gpt-5"\n')
+    snap2 = edit.inspect_homes(directory)
+    assert snap2.field_row("model").status == "same"
+    assert edit.field_summary(snap2.field_row("model"), lang="en") == "gpt-5"
+    assert edit.field_summary(snap2.field_row("tui.theme"), lang="en") == "dark (1/3)"
+    assert edit.field_summary(snap2.field_row("model_reasoning_effort"), lang="zh") == "2 个不同值"
+    assert edit.field_summary(snap2.field_row("review_model"), lang="zh") == "(未设置)"
+
+    # Conflict previews show actual values, Delete for unset, and masked presets by default
+    assert edit.conflict_value_preview(snap2, "model_reasoning_effort", ".codex") == "high"
+    assert edit.conflict_value_preview(snap2, "model_reasoning_effort", "work") == "low"
+    assert edit.conflict_value_preview(snap2, "model_reasoning_effort", "backup", lang="zh") == "删除"
+    assert edit.conflict_value_preview(snap2, "model_reasoning_effort", "backup", lang="en") == "Delete"
+
+    masked_preview = edit.conflict_value_preview(snap2, "tui.presets.0", ".codex", lang="zh")
+    assert "Audit" in masked_preview and "已遮罩" in masked_preview
+    assert "TOP_SECRET_MAIN_PROMPT" not in masked_preview
+    revealed_preview = edit.conflict_value_preview(
+        snap2, "tui.presets.0", ".codex", reveal_presets=True, lang="zh"
+    )
+    assert "TOP_SECRET_MAIN_PROMPT" in revealed_preview
+
+    # plan_value_deltas shows old -> new and masks presets unless explicitly revealed
+    sync_plan = sync.preview(directory, GROUPS, {"tui.presets.0": ".codex"})
+    deltas = edit.plan_value_deltas(snap2, sync_plan, lang="en")
+    assert "TOP_SECRET_MAIN_PROMPT" not in repr(deltas)
+    assert "TOP_SECRET_WORK_PROMPT" not in repr(deltas)
+
+    preset_work_delta = next(d for d in deltas if d.home == "work" and d.field == "tui.presets.0")
+    assert "TOP_SECRET_MAIN_PROMPT" not in preset_work_delta.after_text
+    assert "TOP_SECRET_WORK_PROMPT" not in preset_work_delta.before_text
+    assert "masked" in preset_work_delta.after_text and preset_work_delta.source == ".codex"
+
+    revealed_deltas = edit.plan_value_deltas(snap2, sync_plan, reveal_presets=True, lang="en")
+    revealed_preset = next(
+        d for d in revealed_deltas if d.home == "work" and d.field == "tui.presets.0"
+    )
+    assert "TOP_SECRET_WORK_PROMPT" in revealed_preset.before_text
+    assert "TOP_SECRET_MAIN_PROMPT" in revealed_preset.after_text
+
+    theme_delta = next(d for d in deltas if d.home == "work" and d.field == "tui.theme")
+    assert theme_delta.before_text == "(unset)" and theme_delta.after_text == "dark"
+
+
+def test_preview_and_apply_edit_all_homes_converges_baseline(multi_homes):
+    directory, main, work, backup = multi_homes
+    main.write_text('# keep comment\napproval_policy = "on-request"\nmodel_reasoning_effort = "low"\n')
+    work.write_text('model_reasoning_effort = "high"\n')
+    # backup has no config.toml yet
+
+    plan = edit.preview_edit(directory, "model_reasoning_effort", "medium")
+    assert plan.field == "model_reasoning_effort"
+    assert plan.group == "model"
+    assert plan.targets == (".codex", "backup", "work")
+    assert plan.changes == {
+        ".codex": ("low", "medium"),
+        "backup": (edit.UNSET, "medium"),
+        "work": ("high", "medium"),
+    }
+    assert plan.baseline_changed and not plan.no_op
+    assert "medium" not in repr(plan) and "low" not in repr(plan)
+    assert not directory.exists() and not backup.exists()
+
+    deltas = edit.edit_plan_deltas(plan, lang="en")
+    assert deltas == (
+        (".codex", "low", "medium"),
+        ("backup", "(unset)", "medium"),
+        ("work", "high", "medium"),
+    )
+
+    edit.apply_edit(plan)
+
+    # All 3 Homes updated, comments and non-whitelisted settings preserved
+    assert "# keep comment" in main.read_text()
+    assert tomllib.loads(main.read_text())["approval_policy"] == "on-request"
+    for path in (main, work, backup):
+        assert tomllib.loads(path.read_text())["model_reasoning_effort"] == "medium"
+    assert (backup.stat().st_mode & 0o777) == 0o600
+
+    # Baseline contains ONLY hashes/identities, ZERO source values
+    baseline_text = (directory / "config-sync-baseline.json").read_text()
+    assert "medium" not in baseline_text and "low" not in baseline_text
+    baseline_obj = json.loads(baseline_text)
+    assert "model_reasoning_effort" in baseline_obj["fields"]
+
+    # Subsequent config_sync.preview() sees clean convergence: 0 conflicts, 0 changes, no baseline diff
+    after_sync = sync.preview(directory, ("model",))
+    assert not after_sync.changes
+    assert not after_sync.conflicts
+    assert not after_sync.baseline_changed
+
+    # Repeating the exact same edit is a clean no-op
+    noop = edit.preview_edit(directory, "model_reasoning_effort", "medium")
+    assert noop.no_op and not noop.changes and not noop.baseline_changed
