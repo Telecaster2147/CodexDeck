@@ -800,6 +800,167 @@ class ConfigPanel(Vertical):
 
         self._run(work, done, lane="read")
 
+    def _apply_sync(self) -> None:
+        if self._plan is None:
+            return
+        plan, self._plan = self._plan, None
+        directory = self.directory
+
+        def work(_task: Any) -> config_edit.ConfigSnapshot:
+            config_sync.apply(plan)
+            return config_edit.inspect_homes(directory, GROUPS)
+
+        def done(snap: config_edit.ConfigSnapshot) -> None:
+            self._snapshot = snap
+            self._revealed_field = None
+            self._clear_sync_preview()
+            self._clear_edit_preview()
+            self._sync_target_options()
+            self._rebuild_table(preserve_selection=True)
+            self._render_detail()
+            self._working = False
+            self._set_status("applied")
+            self._controls()
+
+        self._run(work, done, lane="exclusive")
+
+    def _save_preferences(self) -> None:
+        enabled = self.query_one("#config-auto", Checkbox).value
+        groups = self._groups()
+        if not groups:
+            self._set_status("empty_groups")
+            self._controls()
+            return
+        directory = self.directory
+
+        def saved(_result: object) -> None:
+            self._enabled, self._saved_groups = enabled, groups
+            self._working = False
+            self._set_status("saved")
+            self._controls()
+
+        def confirm(choice: str | None) -> None:
+            if choice == "config-enable":
+                self._run(
+                    lambda _: config_sync.save_preferences(directory, enabled, groups),
+                    saved,
+                    lane="exclusive",
+                )
+
+        if enabled and (not self._enabled or set(groups).difference(self._saved_groups)):
+            title = self._text("expand" if self._enabled else "enable")
+            self.app.push_screen(
+                ChoiceDialog(
+                    title,
+                    self._text("warning"),
+                    (Choice("config-enable", self._text("save"), "warning"),),
+                ),
+                confirm,
+            )
+        else:
+            confirm("config-enable")
+
+    def _preview_edit(self, *, clear: bool = False) -> None:
+        row = self._current_row()
+        if row is None or self._snapshot is None:
+            return
+        spec = config_edit.field_spec(row.key)
+        if clear:
+            parsed: object = None
+        else:
+            if not spec.editable:
+                return
+            if spec.kind in ("bool", "enum"):
+                sel_val = self.query_one("#config-edit-select", Select).value
+                if not isinstance(sel_val, str):
+                    self._set_status("edit_invalid")
+                    return
+                raw_text = sel_val
+            else:
+                raw_text = self.query_one("#config-edit-input", Input).value
+            try:
+                parsed = config_edit.parse_input(row.key, raw_text)
+            except ValueError as exc:
+                self._clear_edit_preview()
+                msg = (
+                    f"{self._text('edit_invalid')} ({spec.hint('en')})"
+                    if self._lang == "en"
+                    else str(exc)
+                )
+                self._set_status(raw=msg, tone="status-error")
+                self._controls()
+                return
+
+        targets = None if self._edit_target == _ALL_TARGETS else (self._edit_target,)
+        directory = self.directory
+        field_key = row.key
+        self._edit_plan = None
+
+        def work(_task: Any) -> config_edit.EditPlan:
+            return config_edit.preview_edit(directory, field_key, parsed, targets)
+
+        def done(plan: config_edit.EditPlan) -> None:
+            self._edit_plan = plan
+            self._working = False
+            self._render_detail(reset_inputs=False)
+            self._set_status("edit_noop" if plan.no_op else "edit_preview_ready")
+            self._controls()
+            self.call_after_refresh(self._scroll_widget_into_view, "#config-edit-preview-box")
+
+        self._run(work, done, lane="read")
+
+    def _apply_edit(self) -> None:
+        if self._edit_plan is None or self._edit_plan.no_op:
+            return
+        plan, self._edit_plan = self._edit_plan, None
+        directory = self.directory
+
+        def work(_task: Any) -> config_edit.ConfigSnapshot:
+            config_edit.apply_edit(plan)
+            return config_edit.inspect_homes(directory, GROUPS)
+
+        def done(snap: config_edit.ConfigSnapshot) -> None:
+            self._snapshot = snap
+            self._clear_edit_preview()
+            self._plan = None
+            self._resolutions.pop(plan.field, None)
+            self._conflict_options.pop(plan.field, None)
+            sync_box = self.query_one("#config-sync-preview", Static)
+            if str(sync_box.content) and str(sync_box.content) != self._text("sync_preview_empty"):
+                sync_box.add_class("stale")
+            self._sync_target_options()
+            self._rebuild_table(preserve_selection=True)
+            self._render_detail()
+            self._working = False
+            self._set_status("edit_applied")
+            self._controls()
+
+        self._run(work, done, lane="exclusive")
+
+    def _toggle_reveal_preset(self) -> None:
+        row = self._current_row()
+        if row is None or not row.sensitive:
+            return
+        self._revealed_field = None if self._revealed_field == row.key else row.key
+        self._render_detail(reset_inputs=False)
+        self._render_sync_preview()
+
+    def _jump_next_conflict(self) -> None:
+        unresolved = [f for f in self._all_conflict_fields() if f not in self._resolutions]
+        if not unresolved or self._snapshot is None:
+            return
+        target = next((f for f in unresolved if f != self._selected_field), unresolved[0])
+        table = self.query_one("#config-field-table", DataTable)
+        for idx, row in enumerate(self._snapshot.fields):
+            if row.key == target:
+                self._selected_field = target
+                self._revealed_field = None
+                self._clear_edit_preview()
+                table.move_cursor(row=idx, animate=False)
+                self._render_detail()
+                self._controls()
+                break
+
 
 class ConfigSyncScreen(ModalScreen):
     CSS_PATH = "config_panel.tcss"
