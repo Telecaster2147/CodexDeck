@@ -125,6 +125,152 @@ class ConfigPanel(Vertical):
     def _text(self, key: str) -> str:
         return view.config_text(self._lang, key)
 
+    def compose(self) -> ComposeResult:
+        with Vertical(id="config-pinned-bar"):
+            with Horizontal(id="config-action-row"):
+                yield Button(self._text("refresh"), id="config-refresh")
+                yield Button(self._text("preview"), id="config-preview", variant="primary")
+                yield Button(
+                    self._text("apply"),
+                    id="config-apply",
+                    variant="warning",
+                    disabled=True,
+                )
+                yield Button(self._text("save"), id="config-save")
+                yield Static(self._text("cli_hint"), id="config-cli-hint", markup=False)
+            yield Static(self._text("ready"), id="config-status", markup=False)
+
+        with VerticalScroll(id="config-scroll-shell"):
+            with Vertical(id="config-topbar"):
+                with Horizontal(id="config-cat-row"):
+                    for group in GROUPS:
+                        yield MarkedCheckbox(
+                            view.group_label(group, self._lang),
+                            group in self._saved_groups,
+                            compact=True,
+                            id=f"config-group-{group}",
+                        )
+                    yield MarkedCheckbox(
+                        self._text("auto"),
+                        self._enabled,
+                        compact=True,
+                        id="config-auto",
+                    )
+
+            with Horizontal(id="config-workspace"):
+                with Vertical(id="config-left-pane"):
+                    yield Static(
+                        self._text("list_title").format(count=0),
+                        id="config-list-title",
+                        classes="config-pane-title",
+                        markup=False,
+                    )
+                    yield _FieldTable(
+                        id="config-field-table",
+                        cursor_type="row",
+                        zebra_stripes=False,
+                    )
+
+                with VerticalScroll(id="config-right-pane"):
+                    yield Static(
+                        self._text("no_field_selected"),
+                        id="config-field-header",
+                    )
+
+                    # Section 1: Per-Home live values + Preset reveal toggle
+                    with Vertical(id="config-homes-section", classes="config-section"):
+                        yield Static(
+                            self._text("homes_title"),
+                            id="config-homes-title",
+                            classes="config-section-title",
+                            markup=False,
+                        )
+                        yield Static("", id="config-field-homes")
+                        with Horizontal(id="config-reveal-row"):
+                            yield Button(self._text("reveal_preset"), id="config-reveal-preset")
+
+                    # Section 2: Visual conflict resolution (shown only when field has conflict)
+                    with Vertical(id="config-conflict-section", classes="config-section"):
+                        yield Static(
+                            self._text("conflict_title"),
+                            id="config-conflict-title",
+                            classes="config-section-title",
+                            markup=False,
+                        )
+                        yield Static("", id="config-conflict-label")
+                        yield Select(
+                            [],
+                            prompt=self._text("source"),
+                            allow_blank=True,
+                            compact=True,
+                            id="config-conflict-select",
+                        )
+                        with Horizontal(id="config-conflict-actions"):
+                            yield Static("", id="config-conflict-note", markup=False)
+                            yield Button(self._text("next_conflict"), id="config-next-conflict")
+
+                    # Section 3: Direct configuration editor
+                    with Vertical(id="config-edit-section", classes="config-section"):
+                        yield Static(
+                            self._text("edit_title"),
+                            id="config-edit-title",
+                            classes="config-section-title",
+                            markup=False,
+                        )
+                        with Horizontal(id="config-edit-scope-row"):
+                            yield Static(
+                                self._text("edit_target_label"),
+                                id="config-edit-target-label",
+                                markup=False,
+                            )
+                            yield Select(
+                                [(self._text("all_managed_homes"), _ALL_TARGETS)],
+                                value=_ALL_TARGETS,
+                                allow_blank=False,
+                                compact=True,
+                                id="config-edit-target",
+                            )
+                        with Vertical(id="config-edit-value-row"):
+                            yield Select(
+                                [("true", "true"), ("false", "false")],
+                                prompt=self._text("edit_select_prompt"),
+                                allow_blank=True,
+                                compact=True,
+                                id="config-edit-select",
+                            )
+                            yield Input(placeholder="", id="config-edit-input")
+                            yield Static("", id="config-edit-hint", markup=False)
+                        with Horizontal(id="config-edit-actions"):
+                            yield Button(
+                                self._text("edit_preview_btn"),
+                                id="config-edit-preview",
+                                variant="primary",
+                            )
+                            yield Button(
+                                self._text("edit_apply_btn"),
+                                id="config-edit-apply",
+                                variant="warning",
+                                disabled=True,
+                            )
+                            yield Button(
+                                self._text("edit_clear_btn"),
+                                id="config-edit-clear",
+                            )
+                        yield Static("", id="config-edit-preview-box")
+
+                    # Section 4: Sync preview
+                    with Vertical(id="config-sync-preview-section", classes="config-section"):
+                        yield Static(
+                            self._text("sync_preview_title"),
+                            id="config-sync-preview-title",
+                            classes="config-section-title",
+                            markup=False,
+                        )
+                        yield Static(
+                            self._text("sync_preview_empty"),
+                            id="config-sync-preview",
+                        )
+
 
 class ConfigSyncScreen(ModalScreen):
     CSS_PATH = "config_panel.tcss"
