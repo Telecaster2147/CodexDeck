@@ -7,7 +7,7 @@
 [简体中文](README.md) · **English**
 
 ![Version](https://img.shields.io/badge/version-1.1.0-2563eb?style=flat-square)
-![Platform](https://img.shields.io/badge/Linux-WSL-334155?style=flat-square)
+![Platform](https://img.shields.io/badge/-Linux-334155?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
 
 [Why CodexDeck](#why-codexdeck) · [Four Pages](#four-pages) · [Install](#install) · [Documentation](#documentation)
@@ -43,7 +43,11 @@ CodexDeck is built for developers running multiple Codex CLI terminals at once. 
 
 ## Install
 
-Run CodexDeck on the same Linux host (same WSL distro or SSH host) under the same user as Codex. Monitor requires Python 3.10+ and `ps` (`ss` recommended); Full requires Python 3.11+, `ps`, and the official `codex` CLI.
+CodexDeck runs on Linux, including WSL on Windows. Native Windows and macOS are currently unsupported.
+
+Install CodexDeck on the same host and under the same user account as Codex. For WSL, use the same distribution. For SSH, install on the remote host.
+
+Monitor requires Python 3.10+ and `ps` (`ss` recommended); Full requires Python 3.11+, `ps`, and the official `codex` CLI.
 
 The following command installs the latest public release from GitHub.
 

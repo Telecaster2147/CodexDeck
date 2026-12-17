@@ -7,7 +7,7 @@
 **简体中文** · [English](README.en.md)
 
 ![Version](https://img.shields.io/badge/version-1.1.0-2563eb?style=flat-square)
-![Platform](https://img.shields.io/badge/Linux-WSL-334155?style=flat-square)
+![Platform](https://img.shields.io/badge/-Linux-334155?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
 
 [核心特点](#核心特点与差异) · [四个页面](#四个页面) · [安装](#安装) · [文档导航](#文档导航)
@@ -43,7 +43,11 @@ CodexDeck 面向同时运行多个 Codex CLI 终端的开发者：无需改变�
 
 ## 安装
 
-在运行 Codex 的同一台 Linux 主机（WSL 同一发行版或 SSH 远端）使用同一用户安装。监控版需 Python 3.10+ 与 `ps`（安装 `ss` 可补充套接字观测）；完整版需 Python 3.11+、`ps` 与官方 `codex` CLI。
+CodexDeck 支持原生 Linux 和 Windows 上的 WSL 环境，暂不支持在 Windows 或 macOS 上原生运行。
+
+请使用运行 Codex 的同一用户安装。使用 WSL 时，请在同一发行版内安装；通过 SSH 使用时，请在远端主机安装。
+
+监控版需 Python 3.10+ 与 `ps`（安装 `ss` 可补充套接字观测）；完整版需 Python 3.11+、`ps` 与官方 `codex` CLI。
 
 以下命令安装 GitHub 上最新的正式版。
 
