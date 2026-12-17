@@ -17,7 +17,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Select, Static
 
 from . import maintenance_backend as backend
-from .config_panel_view import CONFIG_SCOPE, CONFIG_TITLE
+from .config_panel import ConfigPanel
 from .i18n import (
     MAINT,
     OP_LABELS,
@@ -794,29 +794,42 @@ class MaintenancePage(Vertical):
         Binding("r", "rescan", "Rescan", show=False),
         Binding("p", "preview_combo", "Preview Combo", show=False),
         Binding("o", "preview_single", "Preview Single", show=False),
-        Binding("c", "open_config_sync", "Config Sync", show=False),
+        Binding("c", "toggle_config_tab", "Shared Config", show=False),
+        Binding("escape", "return_tools", "Maintenance Tools", show=False),
     ]
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in {"rescan", "preview_combo", "preview_single", "open_config_sync"} and isinstance(
+        if action in {"rescan", "preview_combo", "preview_single", "toggle_config_tab", "open_config_sync"} and isinstance(
             self.app.focused, Input
         ):
             return False
+        if action in {"preview_combo", "preview_single"} and self._active_tab != "tools":
+            return False
+        if action == "return_tools":
+            return self._active_tab == "config"
         return True
 
     def __init__(self) -> None:
         super().__init__(id="deck-maintenance")
         self._known: list[Path] | None = None
         self._lang = "zh"
+        self._active_tab = "tools"
         self._last_previous: dict | None = None
         self._last_integrations = ""
         self._last_rows: list[dict] | None = None
         self._status_key: str | None = None
         self._status_raw: str | None = None
 
+    @property
+    def active_tab(self) -> str:
+        return self._active_tab
+
     def compose(self) -> ComposeResult:
         self._lang = _app_lang(self)
         strings = MAINT[self._lang]
+        with Horizontal(id="maintenance-subtabs"):
+            yield Button(strings["tab_tools"], id="maint-tab-tools", classes="maint-subtab active")
+            yield Button(strings["tab_config"], id="maint-tab-config", classes="maint-subtab")
         with VerticalScroll(id="maintenance-layout"):
             with Horizontal(id="maintenance-columns"):
                 with Vertical(id="maintenance-left"):
@@ -833,10 +846,6 @@ class MaintenancePage(Vertical):
                             )
                             yield Button(strings["rescan"], id="maintenance-rescan")
                             yield Button("Guide" if self._lang == "en" else "用法", id="maintenance-guide")
-                    with Vertical(id="maintenance-config-card", classes="maintenance-card"):
-                        with Horizontal(id="maintenance-config-actions"):
-                            yield Button(CONFIG_TITLE[self._lang], id="maintenance-config")
-                            yield Static(CONFIG_SCOPE[self._lang], id="maintenance-config-scope")
                     with Vertical(id="maintenance-single-card", classes="maintenance-card"):
                         yield Static(strings["single_title"], id="maintenance-single-title", classes="card-title")
                         with Horizontal(classes="maintenance-controls"):
@@ -897,18 +906,24 @@ class MaintenancePage(Vertical):
                     with Vertical(id="maintenance-env-card", classes="maintenance-card"):
                         yield Static(strings["env_title"], id="maintenance-env-title", classes="card-title")
                         yield Static(strings["env_loading"], id="maintenance-integrations")
+        yield ConfigPanel(lang=self._lang, id="maintenance-config-panel")
 
     def on_mount(self) -> None:
         self._lang = _app_lang(self)
-        self._update_size_class(self.app.size.width)
+        self.query_one("#maintenance-config-panel", ConfigPanel).display = False
+        self._update_size_class(self.app.size.width, self.app.size.height)
         self.apply_language(self._lang)
 
     def on_resize(self, event: events.Resize) -> None:
-        self._update_size_class(event.size.width)
+        self._update_size_class(event.size.width, event.size.height)
 
-    def _update_size_class(self, width: int) -> None:
+    def _update_size_class(self, width: int, height: int = 30) -> None:
         self.set_class(width < 100, "narrow")
         self.set_class(width < 64, "very-narrow")
+        try:
+            self.query_one("#maintenance-config-panel", ConfigPanel).update_size_class(width, height)
+        except NoMatches:
+            pass
 
     def refresh_page(self) -> None:
         lang = _app_lang(self)
@@ -916,17 +931,69 @@ class MaintenancePage(Vertical):
             self.apply_language(lang)
         if self._known is None:
             self._load_homes()
+        if self._active_tab == "config":
+            try:
+                self.query_one("#maintenance-config-panel", ConfigPanel).ensure_loaded()
+            except NoMatches:
+                pass
+
+    def switch_tab(self, tab: str, *, focus: bool = True) -> None:
+        if tab not in {"tools", "config"}:
+            return
+        self._active_tab = tab
+        if not self.is_mounted:
+            return
+        is_config = tab == "config"
+        self.query_one("#maint-tab-tools", Button).set_class(not is_config, "active")
+        self.query_one("#maint-tab-config", Button).set_class(is_config, "active")
+        self.query_one("#maintenance-layout").display = not is_config
+        panel = self.query_one("#maintenance-config-panel", ConfigPanel)
+        panel.display = is_config
+        if is_config:
+            panel.update_size_class(self.app.size.width, self.app.size.height)
+            panel.apply_language(self._lang)
+            panel.ensure_loaded()
+        update_footer = getattr(self.app, "_update_shortcut_footer", None)
+        if callable(update_footer):
+            update_footer()
+        if focus:
+            if is_config:
+                self.call_after_refresh(self._focus_config_panel)
+            else:
+                self.call_after_refresh(self._focus_tools_panel)
+
+    def _focus_config_panel(self) -> None:
+        if self._active_tab != "config" or not self.is_mounted:
+            return
+        try:
+            table = self.query_one("#config-field-table")
+            if table.is_on_screen and not table.disabled:
+                table.focus()
+                return
+            self.query_one("#config-refresh").focus()
+        except NoMatches:
+            pass
+
+    def _focus_tools_panel(self) -> None:
+        if self._active_tab != "tools" or not self.is_mounted:
+            return
+        try:
+            home = self.query_one("#maintenance-home")
+            if home.is_on_screen and not home.disabled:
+                home.focus()
+        except NoMatches:
+            pass
 
     def apply_language(self, lang: str) -> None:
         self._lang = normalize_lang(lang)
         if not self.is_mounted:
             return
         strings = MAINT[self._lang]
+        self.query_one("#maint-tab-tools", Button).label = strings["tab_tools"]
+        self.query_one("#maint-tab-config", Button).label = strings["tab_config"]
         self.query_one("#maintenance-scope-title", Static).update(strings["scope_title"])
         self.query_one("#maintenance-scope-hint", Static).update(strings["scope_hint"])
         self.query_one("#maintenance-guide", Button).label = "Guide" if self._lang == "en" else "用法"
-        self.query_one("#maintenance-config", Button).label = CONFIG_TITLE[self._lang]
-        self.query_one("#maintenance-config-scope", Static).update(CONFIG_SCOPE[self._lang])
         self.query_one("#maintenance-rescan", Button).label = strings["rescan"]
         self.query_one("#maintenance-combo-title", Static).update(strings["combo_title"])
         self.query_one("#maintenance-combo-hint", Static).update(strings["combo_hint"])
@@ -965,15 +1032,16 @@ class MaintenancePage(Vertical):
         self._refresh_tools()
         self._render_integrations()
         self._render_status()
+        try:
+            self.query_one("#maintenance-config-panel", ConfigPanel).apply_language(self._lang)
+        except NoMatches:
+            pass
 
     def footer_hints(self, lang: str) -> tuple[tuple[str, str, str], ...]:
         norm = normalize_lang(lang)
-        hints = list(MAINT[norm]["footer_hints"])
-        if not any(key == "c" for key, _, _ in hints):
-            entry = ("c", CONFIG_TITLE[norm], "c")
-            idx = next((i for i, (key, _, _) in enumerate(hints) if key == "Tab"), len(hints))
-            hints.insert(idx, entry)
-        return tuple(hints)
+        if self._active_tab == "config":
+            return tuple(MAINT[norm]["config_footer_hints"])
+        return tuple(MAINT[norm]["footer_hints"])
 
     def palette_commands(self, lang: str) -> list[tuple[str, str, Callable[[], object]]]:
         norm = normalize_lang(lang)
@@ -1119,6 +1187,12 @@ class MaintenancePage(Vertical):
             self._status(strings["task_busy"])
 
     def action_rescan(self) -> None:
+        if self._active_tab == "config":
+            try:
+                self.query_one("#maintenance-config-panel", ConfigPanel).refresh_snapshot()
+            except NoMatches:
+                pass
+            return
         self._load_homes()
 
     def action_preview_combo(self) -> None:
@@ -1127,12 +1201,15 @@ class MaintenancePage(Vertical):
     def action_preview_single(self) -> None:
         self._run_preview(combo=False)
 
+    def action_toggle_config_tab(self) -> None:
+        self.switch_tab("tools" if self._active_tab == "config" else "config")
+
     def action_open_config_sync(self) -> None:
-        from codex_auto.constants import auto_directory
+        self.switch_tab("config")
 
-        from .config_panel import ConfigSyncScreen
-
-        self.app.push_screen(ConfigSyncScreen(auto_directory(), self._lang))
+    def action_return_tools(self) -> None:
+        if self._active_tab == "config":
+            self.switch_tab("tools")
 
     def _selected_home(self) -> str | None:
         home = self.query_one("#maintenance-home", Select).value
@@ -1168,6 +1245,8 @@ class MaintenancePage(Vertical):
 
     @on(Select.Changed)
     def tools_changed(self, event: Select.Changed) -> None:
+        if event.select.id not in {"maintenance-home", "maintenance-single"}:
+            return
         if event.value is not Select.NULL:
             self._refresh_tools()
 
@@ -1179,11 +1258,16 @@ class MaintenancePage(Vertical):
     @on(Button.Pressed)
     def choose(self, event: Button.Pressed) -> None:
         name = event.button.id
+        if name == "maint-tab-tools":
+            event.stop()
+            self.switch_tab("tools")
+            return
+        if name == "maint-tab-config":
+            event.stop()
+            self.switch_tab("config")
+            return
         if name == "maintenance-guide":
             show_page_help(self, SINGLE_TOOLS)
-            return
-        if name == "maintenance-config":
-            self.action_open_config_sync()
             return
         if name == "maintenance-rescan":
             self.action_rescan()

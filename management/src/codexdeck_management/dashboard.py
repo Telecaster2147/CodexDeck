@@ -470,6 +470,11 @@ class Dashboard(CodexDeckApp):
             self._show_progress()
 
     async def action_back(self):
+        if self.page == 4:
+            page = self.pages.get(4)
+            if page is not None and getattr(page, "active_tab", "tools") == "config":
+                page.switch_tab("tools")
+                return
         if self.page != 1:
             await self.action_page(1)
         else:
