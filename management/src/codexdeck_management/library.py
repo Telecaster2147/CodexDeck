@@ -1211,8 +1211,8 @@ class LibraryPage(Container):
         self._cancel_auto_preview()
         self._preview_seq += 1
         self._draw()
-        if hasattr(self.app, "_refresh_page_footer"):
-            self.app._refresh_page_footer()
+        if hasattr(self.app, "_update_shortcut_footer"):
+            self.app._update_shortcut_footer()
 
     @on(Input.Submitted, "#library-workspace")
     def search_submitted(self) -> None:
@@ -1224,7 +1224,7 @@ class LibraryPage(Container):
         if key in self._visible:
             item = self._visible[key]
             self._current = item
-            if (self.size.width or 0) >= 100:
+            if self._is_wide():
                 if self._details_match(item):
                     return
                 if self._in_flight and self._in_flight[:2] == (item.key, self._lang):
@@ -1249,7 +1249,7 @@ class LibraryPage(Container):
             self._preview_seq += 1
             seq = self._preview_seq
         if focus_inspector is None:
-            focus_inspector = (self.size.width or 0) < 100
+            focus_inspector = not self._is_wide()
         self._in_flight = (item.key, self._lang, seq)
         home = self._selected_home() or item.home
         self._fetch_detail(item, home, self._lang, seq, focus_inspector)
@@ -1274,7 +1274,47 @@ class LibraryPage(Container):
         if self._in_flight and self._in_flight[2] == seq:
             self._in_flight = None
         if seq == self._preview_seq:
-            self._status(message)
+            self._status(message, error=True)
+
+    def _format_detail(self, summary: str, suggestion: str) -> Text:
+        colors = self._table_colors()
+        lines = summary.splitlines()
+        out = Text()
+        in_anomalies = False
+        for idx, line in enumerate(lines):
+            if idx > 0:
+                out.append("\n")
+            if idx == 0:
+                out.append(line, style="bold")
+            elif idx == 1:
+                out.append(line, style=colors["muted"])
+                in_anomalies = True
+            elif in_anomalies:
+                if line == "":
+                    in_anomalies = False
+                else:
+                    severe = (
+                        "不同物理正文" in line
+                        or "distinct physical rollout" in line
+                        or "正文缺失" in line
+                        or "Rollout body missing" in line
+                    )
+                    tone = colors["error"] if severe else colors["warning"]
+                    out.append(line, style=f"bold {tone}")
+            else:
+                out.append(line)
+        if suggestion:
+            if lines:
+                out.append("\n")
+            out.append(suggestion, style=f"bold {colors['info']}")
+        return out
+
+    def _render_detail_body(self) -> None:
+        if not self.is_mounted or not self._detail_summary:
+            return
+        self.query_one("#library-detail", Static).update(
+            self._format_detail(self._detail_summary, self._detail_suggestion)
+        )
 
     def _apply_detail(
         self,
@@ -1297,12 +1337,13 @@ class LibraryPage(Container):
         self._details = item
         self._details_lang = lang
         self._command, suggestion = resume.split("\n", 1)
-        if suggestion:
-            summary += "\n" + suggestion
-        self.query_one("#library-detail", Static).update(Text(summary))
+        self._detail_summary = summary
+        self._detail_suggestion = suggestion
+        self._render_detail_body()
         health = self.query_one("#library-health", Static)
         health.update(Text(healthy))
         health.display = False
+        self._update_health_toggle_label()
         self.query_one("#library-health-toggle", Button).disabled = not healthy
         resume_node = self.query_one("#library-resume", Static)
         resume_node.update(Text(self._command))
@@ -1314,7 +1355,7 @@ class LibraryPage(Container):
             area.add_class("show-details")
             if self.display:
                 self.query_one("#library-copy-id", Button).focus()
-        elif (self.size.width or 0) >= 100:
+        elif self._is_wide():
             area.remove_class("show-details")
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
@@ -1323,6 +1364,10 @@ class LibraryPage(Container):
             return False
         if action in _NON_TABLE_PASS_ACTIONS and isinstance(focused, (Button, Checkbox, Select)):
             return False
+        if action == "show_library" and self.is_mounted:
+            area = self.query_one("#library-area")
+            if focused is self.query_one(DataTable) and not area.has_class("show-details"):
+                return False
         return True
 
     def action_show_library(self) -> None:
@@ -1372,25 +1417,51 @@ class LibraryPage(Container):
     def action_preview_action(self) -> None:
         self._preview()
 
+    def _copy_target(self) -> Entry | None:
+        if self.is_mounted and self.query_one("#library-area").has_class("show-details"):
+            return self._details or self._current
+        return self._current
+
     def action_copy_id(self) -> None:
-        target = self._details or self._current
+        target = self._copy_target()
         if target is None:
             return
         self.app.copy_to_clipboard(target.thread)
         self._status("Copied thread ID." if self._lang == "en" else "已复制会话 ID。")
 
     def action_copy_resume(self) -> None:
-        if self._details and self._command:
-            self.app.copy_to_clipboard(self._command)
-            self._status("Copied resume command." if self._lang == "en" else "已复制恢复命令。")
+        target = self._copy_target()
+        if target is None:
             return
-        if self._current and self._current.path is not None:
-            home = self._selected_home() or self._current.home
-            _, _, resume = library_data.detail(self._current, home, lang=self._lang)
+        if target.empty:
+            self._status(
+                "Empty sessions cannot be resumed."
+                if self._lang == "en"
+                else "空会话没有可恢复的对话内容。"
+            )
+            return
+        if target.path is None:
+            self._status(
+                "Rollout body missing; cannot build resume command."
+                if self._lang == "en"
+                else "缺少会话正文，无法生成恢复命令。"
+            )
+            return
+        if self._details == target and self._command:
+            command = self._command
+        else:
+            home = self._selected_home() or target.home
+            _, _, resume = library_data.detail(target, home, lang=self._lang)
             command = resume.split("\n", 1)[0]
-            if command:
-                self.app.copy_to_clipboard(command)
-                self._status("Copied resume command." if self._lang == "en" else "已复制恢复命令。")
+        if command:
+            self.app.copy_to_clipboard(command)
+            self._status("Copied resume command." if self._lang == "en" else "已复制恢复命令。")
+        else:
+            self._status(
+                "No resume command available for this session."
+                if self._lang == "en"
+                else "当前会话没有可用的恢复命令。"
+            )
 
     def action_toggle_options(self) -> None:
         if self._is_narrow_bar() and not self.has_class("empty-only"):
@@ -1459,21 +1530,26 @@ class LibraryPage(Container):
 
     def on_resize(self) -> None:
         old_tight = self.has_class("library-tight")
+        old_narrow_split = self._narrow_split
         self._sync_responsive_classes()
         if not self.has_class("library-narrow-bar"):
             self.remove_class("show-options")
-        if (self.size.width or 0) >= 100:
+        if self._is_wide():
             self.query_one("#library-area").remove_class("show-details")
             if self._current is not None and not self._details_match(self._current):
                 self._schedule_auto_preview(self._current)
-        if old_tight != self.has_class("library-tight"):
+        if old_tight != self.has_class("library-tight") or old_narrow_split != self._narrow_split:
             self.apply_language(self._lang)
-        elif self._library is not None:
-            self.call_after_refresh(self._sync_table_layout)
+        self.call_after_refresh(self._sync_table_layout)
 
     def _sync_table_layout(self) -> None:
-        if self.is_mounted and self._library is not None and self._table_col_spec() != self._col_spec:
-            self._draw()
+        if not self.is_mounted:
+            return
+        if self._table_col_spec() != self._col_spec:
+            if self._library is not None:
+                self._draw()
+            else:
+                self._ensure_table_columns()
 
     def _select_visible(self) -> None:
         table = self.query_one(DataTable)
@@ -1615,3 +1691,6 @@ class LibraryPage(Container):
         if name == "library-health-toggle":
             health = self.query_one("#library-health", Static)
             health.display = not health.display
+            self._update_health_toggle_label()
+            if health.display:
+                self.call_after_refresh(health.scroll_visible, animate=False)
