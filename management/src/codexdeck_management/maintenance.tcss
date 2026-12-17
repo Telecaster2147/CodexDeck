@@ -3,6 +3,87 @@ MaintenancePage {
     background: $background;
 }
 
+#maintenance-subtabs {
+    height: 1;
+    padding: 0 1;
+    background: $surface;
+    border-bottom: none;
+}
+
+#maintenance-subtabs .maint-subtab {
+    width: auto;
+    min-width: 0;
+    height: 1;
+    padding: 0 1;
+    margin-right: 1;
+    border: none;
+    background: $surface;
+    color: $text-muted;
+    text-style: none;
+}
+
+#maintenance-subtabs .maint-subtab.active {
+    background: $primary 20%;
+    color: $primary;
+    text-style: bold;
+}
+
+#maintenance-subtabs .maint-subtab:hover,
+#maintenance-subtabs .maint-subtab:focus {
+    background: $boost;
+    color: $text;
+    text-style: bold;
+}
+
+#maintenance-subtabs .maint-subtab.active:hover,
+#maintenance-subtabs .maint-subtab.active:focus {
+    background: $primary 28%;
+    color: $primary;
+    text-style: bold underline;
+}
+
+.-theme-terminal-ansi #maintenance-subtabs .maint-subtab {
+    background: ansi_black;
+    color: ansi_bright_black;
+}
+
+.-theme-terminal-ansi #maintenance-subtabs .maint-subtab.active {
+    background: ansi_blue;
+    color: ansi_bright_white;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #maintenance-subtabs .maint-subtab:hover,
+.-theme-terminal-ansi #maintenance-subtabs .maint-subtab:focus {
+    background: ansi_black;
+    color: ansi_bright_white;
+    text-style: reverse bold;
+}
+
+.-theme-terminal-ansi #maintenance-subtabs .maint-subtab.active:focus {
+    background: ansi_blue;
+    color: ansi_bright_white;
+    text-style: bold underline;
+}
+
+Screen.monochrome #maintenance-subtabs .maint-subtab.active {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+Screen.monochrome #maintenance-subtabs .maint-subtab:focus {
+    background: transparent;
+    color: $text;
+    text-style: bold underline;
+}
+
+Screen.monochrome #maintenance-subtabs .maint-subtab.active:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold underline;
+}
+
 #maintenance-layout {
     height: 1fr;
     padding: 0 1;
@@ -102,49 +183,49 @@ MaintenancePage.very-narrow #maintenance-single-desc {
     padding: 0;
 }
 
-MaintenancePage Select > SelectCurrent {
+#maintenance-layout Select > SelectCurrent {
     border: none;
     padding: 0 1;
     background: $panel;
     color: $text;
 }
 
-MaintenancePage Select:focus > SelectCurrent {
+#maintenance-layout Select:focus > SelectCurrent {
     background: $primary 18%;
     color: $text;
     text-style: bold;
 }
 
-.-theme-terminal-ansi MaintenancePage Select > SelectCurrent {
+.-theme-terminal-ansi #maintenance-layout Select > SelectCurrent {
     background: ansi_black;
     color: ansi_default;
 }
 
-.-theme-terminal-ansi MaintenancePage Select:focus > SelectCurrent {
+.-theme-terminal-ansi #maintenance-layout Select:focus > SelectCurrent {
     background: ansi_black;
     color: ansi_bright_blue;
     text-style: bold;
 }
 
-Screen.monochrome MaintenancePage Select:focus > SelectCurrent {
+Screen.monochrome #maintenance-layout Select:focus > SelectCurrent {
     background: transparent;
     color: $text;
     text-style: reverse bold;
 }
 
-MaintenancePage Select > SelectOverlay {
+#maintenance-layout Select > SelectOverlay {
     background: $surface;
     color: $text;
     border: round $primary;
 }
 
-.-theme-terminal-ansi MaintenancePage Select > SelectOverlay {
+.-theme-terminal-ansi #maintenance-layout Select > SelectOverlay {
     background: ansi_black;
     color: ansi_default;
     border: round ansi_bright_blue;
 }
 
-MaintenancePage SelectCurrent > Static#label {
+#maintenance-layout SelectCurrent > Static#label {
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }
@@ -241,26 +322,12 @@ Screen.monochrome #maintenance-history-thread:focus {
     padding-left: 0;
 }
 
-#maintenance-config-actions {
-    height: 1;
-    margin: 0;
-    align-vertical: middle;
-}
-
-#maintenance-config-scope {
-    width: 1fr;
-    height: 1;
-    color: $text-muted;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
-}
-
 .maintenance-card-actions {
     height: 1;
     margin-top: 1;
 }
 
-MaintenancePage Button,
+#maintenance-layout Button,
 PlanScreen Button {
     width: auto;
     min-width: 0;
@@ -279,35 +346,35 @@ PlanScreen Button {
     margin-right: 0;
 }
 
-MaintenancePage Button:hover,
+#maintenance-layout Button:hover,
 PlanScreen Button:hover {
     background: $boost;
     color: $text;
     text-style: bold;
 }
 
-MaintenancePage Button:focus,
+#maintenance-layout Button:focus,
 PlanScreen Button:focus {
     background: $primary;
     color: auto;
     text-style: bold;
 }
 
-MaintenancePage Button.-primary,
+#maintenance-layout Button.-primary,
 PlanScreen Button.-primary {
     background: $primary 22%;
     color: $primary;
     text-style: bold;
 }
 
-MaintenancePage Button.-primary:hover,
+#maintenance-layout Button.-primary:hover,
 PlanScreen Button.-primary:hover {
     background: $primary 32%;
     color: $primary;
     text-style: bold;
 }
 
-MaintenancePage Button.-primary:focus,
+#maintenance-layout Button.-primary:focus,
 PlanScreen Button.-primary:focus {
     background: $primary;
     color: auto;
@@ -332,21 +399,21 @@ PlanScreen Button.-warning:focus {
     text-style: bold;
 }
 
-.-theme-terminal-ansi MaintenancePage Button,
+.-theme-terminal-ansi #maintenance-layout Button,
 .-theme-terminal-ansi PlanScreen Button {
     border: none;
     background: ansi_black;
     color: ansi_default;
 }
 
-.-theme-terminal-ansi MaintenancePage Button:hover,
+.-theme-terminal-ansi #maintenance-layout Button:hover,
 .-theme-terminal-ansi PlanScreen Button:hover {
     background: ansi_black;
     color: ansi_default;
     text-style: bold;
 }
 
-.-theme-terminal-ansi MaintenancePage Button.-primary,
+.-theme-terminal-ansi #maintenance-layout Button.-primary,
 .-theme-terminal-ansi PlanScreen Button.-primary {
     background: ansi_black;
     color: ansi_bright_blue;
@@ -359,9 +426,9 @@ PlanScreen Button.-warning:focus {
     text-style: bold;
 }
 
-.-theme-terminal-ansi MaintenancePage Button:focus,
+.-theme-terminal-ansi #maintenance-layout Button:focus,
 .-theme-terminal-ansi PlanScreen Button:focus,
-.-theme-terminal-ansi MaintenancePage Button.-primary:focus,
+.-theme-terminal-ansi #maintenance-layout Button.-primary:focus,
 .-theme-terminal-ansi PlanScreen Button.-primary:focus {
     background: ansi_blue;
     color: ansi_bright_white;
@@ -374,11 +441,11 @@ PlanScreen Button.-warning:focus {
     text-style: bold;
 }
 
-MaintenancePage Button:disabled,
+#maintenance-layout Button:disabled,
 PlanScreen Button:disabled,
 PlanScreen Button.-primary:disabled,
 PlanScreen Button.-warning:disabled,
-.-theme-terminal-ansi MaintenancePage Button:disabled,
+.-theme-terminal-ansi #maintenance-layout Button:disabled,
 .-theme-terminal-ansi PlanScreen Button:disabled,
 .-theme-terminal-ansi PlanScreen Button.-primary:disabled,
 .-theme-terminal-ansi PlanScreen Button.-warning:disabled {
@@ -388,9 +455,9 @@ PlanScreen Button.-warning:disabled,
     opacity: 0.55;
 }
 
-Screen.monochrome MaintenancePage Button:focus,
+Screen.monochrome #maintenance-layout Button:focus,
 PlanScreen.monochrome Button:focus,
-Screen.monochrome MaintenancePage Button.-primary:focus,
+Screen.monochrome #maintenance-layout Button.-primary:focus,
 PlanScreen.monochrome Button.-primary:focus,
 PlanScreen.monochrome Button.-warning:focus {
     background: transparent;
