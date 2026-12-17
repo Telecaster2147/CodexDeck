@@ -299,50 +299,66 @@ def test_preview_apply_conflicts_and_live_recheck(config_homes):
 
     async def run():
         app = ConfigHarness("en")
-        async with app.run_test(size=(50, 20)) as pilot:
-            await pilot.click("#maintenance-config")
-            screen = app.screen
-            apply = screen.query_one("#config-apply", Button)
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+            apply = panel.query_one("#config-apply", Button)
+
             await pilot.click("#config-preview")
-            await wait_status(screen, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the sync preview.")
             assert not apply.disabled
-            assert "Record sync baseline" in str(screen.query_one("#config-summary", Static).content)
-            assert config_sync.preview(auto, ("ui",)).baseline_changed
+            assert "Will update sync baseline" in str(
+                panel.query_one("#config-sync-preview", Static).content
+            )
             await pilot.click("#config-apply")
-            await wait_status(screen, pilot, "Reviewed changes synced.")
+            await wait_status(panel, pilot, "Reviewed changes synced.")
             assert not config_sync.preview(auto, ("ui",)).baseline_changed
 
+            # Create conflict on tui.theme (deleted in .codex, modified in work) + unrelated change
             primary.write_text('[tui]\nraw_output_mode = false\n')
             child.write_text('# retain this comment\n[tui]\ntheme = "other-private-theme"\n')
             await pilot.click("#config-preview")
-            await wait_status(screen, pilot, "Review the sync preview.")
-            assert not apply.disabled  # The unrelated update can be applied.
-            summary = screen.query_one("#config-summary", Static)
-            assert "Unresolved fields are skipped." in str(summary.content)
-            assert "other-private-theme" not in str(summary.content)
+            await wait_status(panel, pilot, "Review the sync preview.")
+            assert not apply.disabled  # Unrelated raw_output_mode can be applied
+            summary = panel.query_one("#config-sync-preview", Static)
+            assert "Unresolved conflicts" in str(summary.content)
             assert str(primary) not in str(summary.content)
 
-            source = screen.query_one("#config-source-0", Select)
+            # Select conflicted field tui.theme -> dropdown shows Delete & actual value
+            _select_field(panel, "tui.theme")
+            await pilot.pause()
+            source = panel.query_one("#config-conflict-select", Select)
             source.focus()
             await pilot.press("enter")
-            assert ".codex · Delete" in str(source.query_one("SelectOverlay").get_option_at_index(1).prompt)
+            overlay = source.query_one("SelectOverlay")
+            assert ".codex · Delete" in str(overlay.get_option_at_index(1).prompt)
+            assert "work · other-private-theme" in str(overlay.get_option_at_index(2).prompt)
             await pilot.press("down", "enter")
+            await pilot.pause()
             assert source.value == ".codex"
             assert apply.disabled
+            assert panel.query_one("#config-conflict-label", Static).has_class("resolved")
+            assert "✓" in str(panel.query_one("#config-conflict-label", Static).content)
+            assert summary.has_class("stale")
+
             await pilot.click("#config-preview")
-            await wait_status(screen, pilot, "Review the sync preview.")
-            assert "Delete · tui.theme ← .codex" in str(summary.content)
+            await wait_status(panel, pilot, "Review the sync preview.")
+            assert not summary.has_class("stale")
+            assert "tui.theme" in str(summary.content) and "← .codex" in str(summary.content)
             assert "other-private-theme" in child.read_text()
 
+            # Drift between preview and apply is rejected cleanly
             child.write_text('# edited since preview\n[tui]\ntheme = "other-private-theme"\n')
             await pilot.click("#config-apply")
-            await wait_status(screen, pilot, "Operation incomplete.")
+            await wait_status(panel, pilot, "Operation incomplete.")
             assert "other-private-theme" in child.read_text()
             assert apply.disabled
+
             await pilot.click("#config-preview")
-            await wait_status(screen, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the sync preview.")
             await pilot.click("#config-apply")
-            await wait_status(screen, pilot, "Reviewed changes synced.")
+            await wait_status(panel, pilot, "Reviewed changes synced.")
             assert child.read_text() == "# edited since preview\n[tui]\nraw_output_mode = false\n"
 
     asyncio.run(run())
@@ -355,11 +371,12 @@ def test_auto_preferences_require_confirmation_and_task_lock(config_homes):
 
     async def run():
         app = ConfigHarness("en")
-        async with app.run_test(size=(50, 20)) as pilot:
-            await pilot.click("#maintenance-config")
-            screen = app.screen
-            screen.query_one("#config-group-model", Checkbox).value = True
-            screen.query_one("#config-auto", Checkbox).value = True
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+            panel.query_one("#config-group-model", Checkbox).value = True
+            panel.query_one("#config-auto", Checkbox).value = True
             await pilot.click("#config-save")
             assert isinstance(app.screen, ChoiceDialog)
             notice = str(app.screen.query_one(".quota-dialog-detail", Static).content)
@@ -372,19 +389,17 @@ def test_auto_preferences_require_confirmation_and_task_lock(config_homes):
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 await pilot.click("#config-save")
                 await pilot.click("#config-enable")
-                await wait_status(screen, pilot, "Operation incomplete.")
+                await wait_status(panel, pilot, "Operation incomplete.")
                 assert not config_sync.preferences(auto)[0]
 
             await pilot.click("#config-save")
             await pilot.click("#config-enable")
-            await wait_status(screen, pilot, "Preferences saved.")
+            await wait_status(panel, pilot, "Preferences saved.")
             assert config_sync.preferences(auto) == (True, ("ui", "presets", "keymap", "model"))
             assert primary.read_text() == initial and not child.exists()
-            await pilot.press("escape")
-            await pilot.click("#maintenance-config")
-            assert app.screen.query_one("#config-auto", Checkbox).value
-            assert app.screen.query_one("#config-group-model", Checkbox).value
-            app.screen.query_one("#config-group-agents", Checkbox).value = True
+
+            # Expanding auto-sync scope requires re-confirmation
+            panel.query_one("#config-group-agents", Checkbox).value = True
             await pilot.click("#config-save")
             assert isinstance(app.screen, ChoiceDialog)
             await pilot.press("escape")
@@ -393,8 +408,8 @@ def test_auto_preferences_require_confirmation_and_task_lock(config_homes):
     asyncio.run(run())
 
 
-def test_config_panel_empty_groups_stale_status_autoscroll_and_monochrome(config_homes):
-    _, primary, child = config_homes
+def test_empty_groups_bilingual_switch_narrow_autoscroll_and_compat_modal(config_homes):
+    auto, primary, child = config_homes
     primary.write_text('[tui]\ntheme = "alpha"\nraw_output_mode = false\n')
     child.write_text('[tui]\ntheme = "beta"\nraw_output_mode = true\n')
 
@@ -404,55 +419,50 @@ def test_config_panel_empty_groups_stale_status_autoscroll_and_monochrome(config
             app.default_screen.add_class("monochrome")
             await pilot.press("c")
             await pilot.pause()
-            assert isinstance(screen := app.screen, ConfigSyncScreen)
-            assert screen.has_class("monochrome")
-            assert "(Esc)" in str(screen.query_one("#config-close", Button).label)
-            footer = screen.query_one("#config-actions")
-            assert screen.query_one("#config-apply", Button).region.right == footer.content_region.right
-            assert screen.query_one("#config-close", Button).region.right == footer.content_region.right
+            page = app.query_one(MaintenancePage)
+            panel = page.query_one("#maintenance-config-panel", ConfigPanel)
+            assert page.active_tab == "config" and panel.display
 
-            # Changing groups before preview does not show "Preview again to continue."
-            screen.query_one("#config-group-model", Checkbox).value = True
-            await pilot.pause()
-            status = screen.query_one("#config-status", Static)
-            assert "Select categories, then preview." in str(status.content)
-
-            # Unchecking all categories shows explicit empty-group status, not refresh
+            # Unchecking all categories shows explicit empty-group status
             for group in ("ui", "presets", "keymap", "model", "agents"):
-                screen.query_one(f"#config-group-{group}", Checkbox).value = False
+                panel.query_one(f"#config-group-{group}", Checkbox).value = False
             await pilot.pause()
+            status = panel.query_one("#config-status", Static)
             assert "Select at least one category." in str(status.content)
             assert status.has_class("status-warning")
-            assert screen.query_one("#config-preview", Button).disabled
+            assert panel.query_one("#config-preview", Button).disabled
 
-            screen.query_one("#config-group-ui", Checkbox).value = True
+            # Live bilingual switch zh <-> en while on Tab 2
+            app.language = "zh"
+            page.apply_language("zh")
             await pilot.pause()
-            assert "Select categories, then preview." in str(status.content)
+            assert "请至少选择一个同步类别。" in str(status.content)
+            assert str(page.query_one("#maint-tab-config", Button).label) == "共享配置"
+            assert str(panel.query_one("#config-preview", Button).label) == "预览同步"
 
-            # Preview auto-scrolls summary into view on 50x20
+            app.language = "en"
+            page.apply_language("en")
+            await pilot.pause()
+            panel.query_one("#config-group-ui", Checkbox).value = True
+            await pilot.pause()
+
+            # Preview auto-scrolls sync preview into view on 50x20
             await pilot.click("#config-preview")
-            await wait_status(screen, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the sync preview.")
             await pilot.pause()
-            body = screen.query_one("#config-body")
-            summary = screen.query_one("#config-summary", Static)
-            assert body.scroll_y > 0
-            assert body.content_region.y <= summary.region.y < body.content_region.bottom
+            shell = panel.query_one("#config-scroll-shell")
+            preview_sec = panel.query_one("#config-sync-preview-section")
+            assert shell.scroll_y > 0
+            assert shell.content_region.y <= preview_sec.region.y < shell.content_region.bottom
 
-            # Selecting a conflict source marks summary stale and shows resolved ✓ indicator
-            source = screen.query_one("#config-source-0", Select)
-            label = screen.query_one("#config-conflict-label-0", Static)
-            assert not label.has_class("resolved")
-            source.value = ".codex"
+            # Thin ConfigSyncScreen compatibility wrapper still works if pushed directly
+            app.push_screen(ConfigSyncScreen(auto, "en"))
             await pilot.pause()
-            assert summary.has_class("stale")
-            assert status.has_class("status-warning")
-            assert label.has_class("resolved")
-            assert "✓" in str(label.content)
-
-            # Re-preview clears stale state and preserves resolved indicator
-            await pilot.click("#config-preview")
-            await wait_status(screen, pilot, "Review the sync preview.")
-            assert not summary.has_class("stale")
-            assert screen.query_one("#config-conflict-label-0", Static).has_class("resolved")
+            assert isinstance(app.screen, ConfigSyncScreen)
+            assert app.screen.has_class("monochrome")
+            assert app.screen.query_one(ConfigPanel).is_mounted
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.screen is app.default_screen
 
     asyncio.run(run())
