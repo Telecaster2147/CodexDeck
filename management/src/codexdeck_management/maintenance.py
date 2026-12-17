@@ -47,6 +47,15 @@ def _theme_colors(widget) -> Mapping[str, str]:
         return state_colors(True)
 
 
+def _is_monochrome(widget) -> bool:
+    try:
+        return widget.app.default_screen.has_class("monochrome") or bool(
+            getattr(widget.app, "no_color", False)
+        )
+    except Exception:
+        return False
+
+
 def _app_lang(widget, explicit: str | None = None) -> str:
     if explicit is not None:
         return normalize_lang(explicit)
@@ -116,9 +125,9 @@ def status_text(rows: list[dict], lang: str = "zh") -> str:
                     err = item.get("error", strings["failed_fallback"])
                     lines.append(f"  {tid} · {err}")
             if row["op"] in HISTORY_TOOLS:
-                lines.extend(history_lines(row["op"], result, norm))
+                lines.extend(f"  {line}" for line in history_lines(row["op"], result, norm))
             elif row["op"] == RECOVERY_TOOL:
-                lines.extend(recovery_lines(result, norm))
+                lines.extend(f"  {line}" for line in recovery_lines(result, norm))
             else:
                 lines.extend(_result_homes(result.get("homes", []), strings["checked_ok"]))
             remaining = result.get("remaining_candidates")
@@ -260,9 +269,9 @@ def describe(plan: dict, lang: str = "zh") -> str:
                         f"est. reclaim {fmt_size(item['estimated_reclaim'])}"
                     )
         elif operation in HISTORY_TOOLS:
-            lines.extend(history_lines(operation, row, norm))
+            lines.extend(f"  {line}" for line in history_lines(operation, row, norm))
         elif operation == RECOVERY_TOOL:
-            lines.extend(recovery_lines(row, norm))
+            lines.extend(f"  {line}" for line in recovery_lines(row, norm))
         elif operation == "dedup-installs":
             if norm == "zh":
                 lines.append(
@@ -547,7 +556,7 @@ class PlanScreen(ModalScreen[str]):
         with Vertical(id="plan-dialog"):
             with Horizontal(id="plan-header"):
                 yield Static(strings["plan_title"], classes="plan-title")
-                yield Static(badge_label, id="plan-badge", classes=badge_class)
+                yield Static(badge_label, id="plan-badge", classes=badge_class, markup=False)
             with VerticalScroll(id="plan-body"):
                 yield Static(summary_text, id="plan-summary")
                 tips = next_steps(self.plans, lang)
@@ -561,15 +570,15 @@ class PlanScreen(ModalScreen[str]):
                     yield Static(Text("\n".join(tips)), id="plan-next", classes="plan-protected-item")
                 if blockers:
                     with Vertical(id="plan-blockers"):
-                        yield Static(strings["blockers_title"], id="plan-blockers-title")
+                        yield Static(strings["blockers_title"], id="plan-blockers-title", markup=False)
                         for issue in dict.fromkeys(blockers):
                             yield Static(f"✗ {issue}", classes="plan-blocker-item", markup=False)
                 if protected:
                     with Vertical(id="plan-protected"):
-                        yield Static(strings["protected_title"], id="plan-protected-title")
+                        yield Static(strings["protected_title"], id="plan-protected-title", markup=False)
                         for line in protected:
                             yield Static(line, classes="plan-protected-item", markup=False)
-                if self.phrase:
+                if self.phrase and not self.blocked:
                     yield Static(
                         strings["phrase_prompt"].format(phrase=self.phrase),
                         id="plan-phrase-prompt",
@@ -594,17 +603,18 @@ class PlanScreen(ModalScreen[str]):
                         yield Static(
                             f"{idx}. {op_label(op, lang)}  {step_badge}",
                             classes="plan-step-title",
+                            markup=False,
                         )
                         yield Static(_format_step_detail(plan, lang, colors=colors), classes="plan-step-detail")
                         if cli_text := _format_plan_cli(plan, lang):
                             yield Static(cli_text, classes="plan-cli", markup=False)
             if self.phrase:
-                with Horizontal(id="plan-phrase-row"):
+                with Horizontal(id="plan-phrase-row", classes="blocked" if self.blocked else ""):
                     yield Static(
                         strings["phrase_input"], id="plan-phrase-label",
                     )
                     yield Input(placeholder=self.phrase, id="plan-phrase", disabled=self.blocked)
-                    yield Static(strings["phrase_locked"], id="plan-phrase-state")
+                    yield Static(strings["phrase_locked"], id="plan-phrase-state", markup=False)
             with Horizontal(classes="plan-buttons"):
                 yield Button(f"{strings['btn_cancel']} (Esc)", id="plan-cancel")
                 yield Button(f"{strings['btn_retry']} (r)", id="plan-retry")
@@ -627,6 +637,7 @@ class PlanScreen(ModalScreen[str]):
 
     def _update_size_class(self, width: int) -> None:
         self.set_class(width < 76, "narrow")
+        self.set_class(_is_monochrome(self), "monochrome")
 
     @on(Input.Changed, "#plan-phrase")
     def phrase_changed(self, event: Input.Changed) -> None:

@@ -38,6 +38,29 @@ MaintenancePage.narrow #maintenance-right {
     width: 1fr;
 }
 
+MaintenancePage.very-narrow .maintenance-card {
+    margin-bottom: 0;
+}
+
+MaintenancePage.very-narrow .card-hint {
+    margin-bottom: 0;
+}
+
+MaintenancePage.very-narrow #maintenance-single-card .maintenance-controls {
+    layout: vertical;
+    align-vertical: top;
+}
+
+MaintenancePage.very-narrow #maintenance-single-card .maintenance-controls Select {
+    width: 1fr;
+    margin-right: 0;
+    margin-bottom: 1;
+}
+
+MaintenancePage.very-narrow #maintenance-single-desc {
+    margin-top: 0;
+}
+
 .maintenance-card {
     height: auto;
     border: round $border;
@@ -92,16 +115,33 @@ MaintenancePage Select:focus > SelectCurrent {
     text-style: bold;
 }
 
+.-theme-terminal-ansi MaintenancePage Select > SelectCurrent {
+    background: ansi_black;
+    color: ansi_default;
+}
+
 .-theme-terminal-ansi MaintenancePage Select:focus > SelectCurrent {
     background: ansi_black;
     color: ansi_bright_blue;
     text-style: bold;
 }
 
+Screen.monochrome MaintenancePage Select:focus > SelectCurrent {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
 MaintenancePage Select > SelectOverlay {
     background: $surface;
     color: $text;
     border: round $primary;
+}
+
+.-theme-terminal-ansi MaintenancePage Select > SelectOverlay {
+    background: ansi_black;
+    color: ansi_default;
+    border: round ansi_bright_blue;
 }
 
 MaintenancePage SelectCurrent > Static#label {
@@ -134,6 +174,20 @@ MaintenancePage SelectCurrent > Static#label {
     text-style: bold;
 }
 
+.-theme-terminal-ansi .maintenance-step-row MarkedCheckbox:focus,
+.-theme-terminal-ansi .maintenance-step-row MarkedCheckbox:focus > .toggle--label {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+Screen.monochrome .maintenance-step-row MarkedCheckbox:focus,
+Screen.monochrome .maintenance-step-row MarkedCheckbox:focus > .toggle--label {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
 .maintenance-step-row MarkedCheckbox:disabled {
     color: $text-muted;
     opacity: 0.55;
@@ -145,11 +199,17 @@ MaintenancePage SelectCurrent > Static#label {
     padding-left: 4;
 }
 
+#maintenance-history-label {
+    height: 1;
+    margin-top: 1;
+    margin-bottom: 0;
+}
+
 #maintenance-history-thread {
     height: 1;
     border: none;
     padding: 0 1;
-    margin-top: 1;
+    margin-top: 0;
     background: $panel;
     color: $text;
 }
@@ -170,6 +230,12 @@ MaintenancePage SelectCurrent > Static#label {
     text-style: bold;
 }
 
+Screen.monochrome #maintenance-history-thread:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
 #maintenance-single-desc {
     margin-top: 1;
     padding-left: 0;
@@ -177,11 +243,16 @@ MaintenancePage SelectCurrent > Static#label {
 
 #maintenance-config-actions {
     height: 1;
-    margin: 0 0 1 1;
+    margin: 0;
+    align-vertical: middle;
 }
 
 #maintenance-config-scope {
+    width: 1fr;
+    height: 1;
     color: $text-muted;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 .maintenance-card-actions {
@@ -199,6 +270,13 @@ PlanScreen Button {
     border: none;
     background: $panel;
     color: $text;
+}
+
+#maintenance-guide,
+#maintenance-preview,
+#maintenance-combine,
+#plan-apply {
+    margin-right: 0;
 }
 
 MaintenancePage Button:hover,
@@ -311,10 +389,10 @@ PlanScreen Button.-warning:disabled,
 }
 
 Screen.monochrome MaintenancePage Button:focus,
-Screen.monochrome PlanScreen Button:focus,
+PlanScreen.monochrome Button:focus,
 Screen.monochrome MaintenancePage Button.-primary:focus,
-Screen.monochrome PlanScreen Button.-primary:focus,
-Screen.monochrome PlanScreen Button.-warning:focus {
+PlanScreen.monochrome Button.-primary:focus,
+PlanScreen.monochrome Button.-warning:focus {
     background: transparent;
     color: $text;
     text-style: reverse bold;
@@ -396,7 +474,8 @@ PlanScreen.narrow #plan-dialog {
     background: ansi_black;
 }
 
-Screen.monochrome #plan-badge {
+PlanScreen.monochrome #plan-badge,
+PlanScreen.monochrome #plan-phrase-state {
     background: transparent;
     color: $text;
     text-style: reverse bold;
@@ -408,6 +487,19 @@ Screen.monochrome #plan-badge {
     margin-bottom: 1;
     background: $panel;
     color: $text;
+}
+
+#plan-next {
+    height: auto;
+    border-left: thick $primary;
+    background: $primary 10%;
+    padding: 0 1;
+    margin-bottom: 1;
+    color: $text;
+}
+
+.-theme-terminal-ansi #plan-next {
+    background: ansi_black;
 }
 
 #plan-blockers {
@@ -520,6 +612,11 @@ Screen.monochrome #plan-badge {
     margin-right: 1;
 }
 
+#plan-phrase-row.blocked #plan-phrase-label {
+    color: $text-muted;
+    opacity: 0.65;
+}
+
 #plan-phrase {
     width: 1fr;
     min-width: 14;
@@ -528,6 +625,10 @@ Screen.monochrome #plan-badge {
     padding: 0 1;
     background: $panel;
     color: $text;
+}
+
+#plan-phrase:disabled {
+    opacity: 0.55;
 }
 
 #plan-phrase > .input--placeholder {
@@ -544,6 +645,12 @@ Screen.monochrome #plan-badge {
     background: ansi_black;
     color: ansi_bright_blue;
     text-style: bold;
+}
+
+PlanScreen.monochrome #plan-phrase:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
 }
 
 #plan-phrase-state {
