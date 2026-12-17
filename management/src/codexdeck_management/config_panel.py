@@ -961,6 +961,128 @@ class ConfigPanel(Vertical):
                 self._controls()
                 break
 
+    # ── Event handlers (all stopped to prevent bubbling to MaintenancePage) ──
+
+    @on(DataTable.RowHighlighted, "#config-field-table")
+    def _on_field_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        event.stop()
+        if self._rebuilding_table or event.row_key is None or event.row_key.value is None:
+            return
+        key = str(event.row_key.value)
+        if key == self._selected_field:
+            return
+        self._selected_field = key
+        self._revealed_field = None
+        self._clear_edit_preview()
+        self._render_detail()
+        self._controls()
+
+    @on(DataTable.RowSelected, "#config-field-table")
+    def _on_field_selected(self, event: DataTable.RowSelected) -> None:
+        event.stop()
+        if event.row_key is None or event.row_key.value is None:
+            return
+        key = str(event.row_key.value)
+        if key != self._selected_field:
+            self._selected_field = key
+            self._revealed_field = None
+            self._clear_edit_preview()
+            self._render_detail()
+            self._controls()
+
+    @on(Checkbox.Changed, "MarkedCheckbox")
+    def _on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        event.stop()
+        cb_id = event.checkbox.id or ""
+        if cb_id.startswith("config-group-"):
+            had_preview = self._plan is not None or bool(self._conflict_options)
+            self._clear_sync_preview()
+            if not self._groups():
+                self._set_status("empty_groups")
+            elif had_preview:
+                self._set_status("group_changed")
+            else:
+                self._set_status("ready")
+            self._rebuild_table(preserve_selection=True)
+            self._render_detail(reset_inputs=False)
+            self._controls()
+
+    @on(Select.Changed)
+    def _on_select_changed(self, event: Select.Changed) -> None:
+        event.stop()
+        sid = event.select.id or ""
+        if sid == "config-conflict-select":
+            row = self._current_row()
+            if row is None:
+                return
+            source = event.value if isinstance(event.value, str) else None
+            if source == self._resolutions.get(row.key):
+                return
+            if source is None:
+                self._resolutions.pop(row.key, None)
+            else:
+                self._resolutions[row.key] = source
+            self._plan = None
+            sync_box = self.query_one("#config-sync-preview", Static)
+            if str(sync_box.content) and str(sync_box.content) != self._text("sync_preview_empty"):
+                sync_box.add_class("stale")
+            self._rebuild_table(preserve_selection=True)
+            self._render_detail(reset_inputs=False)
+            self._set_status("refresh_needed")
+            self._controls()
+        elif sid == "config-edit-target":
+            if isinstance(event.value, str) and event.value != self._edit_target:
+                self._edit_target = event.value
+                had_edit = self._edit_plan is not None
+                self._clear_edit_preview()
+                self._render_detail(reset_inputs=True)
+                if had_edit:
+                    self._set_status("edit_stale")
+                self._controls()
+        elif sid == "config-edit-select":
+            if self._syncing_editor:
+                return
+            if self._edit_plan is not None:
+                self._clear_edit_preview()
+                self._set_status("edit_stale")
+                self._controls()
+
+    @on(Input.Changed, "#config-edit-input")
+    def _on_edit_input_changed(self, event: Input.Changed) -> None:
+        event.stop()
+        if self._syncing_editor:
+            return
+        if self._edit_plan is not None:
+            self._clear_edit_preview()
+            self._set_status("edit_stale")
+            self._controls()
+
+    @on(Input.Submitted, "#config-edit-input")
+    def _on_edit_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        if not self._working:
+            self._preview_edit(clear=False)
+
+    @on(Button.Pressed)
+    def _on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if self._working:
+            return
+        actions: dict[str, Callable[[], None]] = {
+            "config-refresh": self.refresh_snapshot,
+            "config-preview": self._preview_sync,
+            "config-apply": self._apply_sync,
+            "config-save": self._save_preferences,
+            "config-reveal-preset": self._toggle_reveal_preset,
+            "config-next-conflict": self._jump_next_conflict,
+            "config-edit-preview": lambda: self._preview_edit(clear=False),
+            "config-edit-apply": self._apply_edit,
+            "config-edit-clear": lambda: self._preview_edit(clear=True),
+        }
+        handler = actions.get(event.button.id or "")
+        if handler is not None:
+            handler()
+
 
 class ConfigSyncScreen(ModalScreen):
     CSS_PATH = "config_panel.tcss"
