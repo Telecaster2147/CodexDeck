@@ -15,7 +15,7 @@ from codexdeck.models import (
     SessionHealth,
     TerminalSessionSummary,
 )
-from codexdeck.presentation.tui.i18n import t
+from codexdeck.presentation.tui.i18n import normalize_language, t
 from codexdeck.presentation.tui.theme import STATE_COLORS, state_colors
 from codexdeck.utils import compact_path, format_duration, operator_text
 
@@ -43,7 +43,10 @@ class TerminalPanel(Vertical):
     """Read-only view of currently running background processes."""
 
     def _language(self) -> str:
-        return str(getattr(self.app, "language", "zh")) if self.is_mounted else "zh"
+        try:
+            return normalize_language(getattr(self.app, "language", "zh"))
+        except RuntimeError:
+            return "zh"
 
     def _theme_colors(self) -> dict[str, str]:
         if not self.is_mounted:
@@ -51,12 +54,13 @@ class TerminalPanel(Vertical):
         return dict(state_colors(self.app.current_theme.dark, self.app.current_theme.name))
 
     def compose(self) -> ComposeResult:
+        lang = self._language()
         yield Static(
-            f"{t('terminal.empty_header_title', 'zh')}  ·  {t('terminal.empty', 'zh')}",
+            f"{t('terminal.empty_header_title', lang)}  ·  {t('terminal.empty', lang)}",
             id="terminal-header",
         )
         yield Input(
-            placeholder=t("app.search.terminal", "zh"),
+            placeholder=t("app.search.terminal", lang),
             id="terminal-search",
             classes="settled",
         )
@@ -85,6 +89,7 @@ class TerminalPanel(Vertical):
         self._output_render_language = self._language()
         self._search_query = ""
         self._match_rows: list[int] = []
+        self._row_visual_offsets: list[int] = []
         self._match_index = -1
 
     def apply_language(self, language: str) -> None:
@@ -271,6 +276,7 @@ class TerminalPanel(Vertical):
             self._output_terminal_id = ""
             self._output_signatures = ()
             self._output_render_width = 0
+            self._row_visual_offsets = []
             return
         render_width = log.size.width
         if render_width < 24:
@@ -300,15 +306,19 @@ class TerminalPanel(Vertical):
             and same_width
             and not style_changed
             and len(previous) > 1
+            and bool(self._row_visual_offsets)
             and signatures[: len(previous)] == previous
         ):
             previous_chunk_count = len(previous) - 1
             for chunk in terminal.chunks[previous_chunk_count:]:
                 for row in self._chunk_renderables(chunk):
+                    self._row_visual_offsets.append(len(log.lines))
                     log.write(row, width=render_width, scroll_end=False)
         elif signatures != previous or not same_terminal or not same_width or style_changed:
             log.clear()
+            self._row_visual_offsets = []
             for row in rows:
+                self._row_visual_offsets.append(len(log.lines))
                 log.write(row, width=render_width, scroll_end=False)
         if should_follow:
             log.scroll_end(animate=False, immediate=True, x_axis=False)
@@ -364,8 +374,14 @@ class TerminalPanel(Vertical):
     def _scroll_to_match(self) -> None:
         if self._match_index < 0 or not self._match_rows:
             return
+        logical = self._match_rows[self._match_index]
+        target_y = (
+            self._row_visual_offsets[logical]
+            if 0 <= logical < len(self._row_visual_offsets)
+            else logical
+        )
         self.query_one("#terminal-output", TerminalLog).scroll_to(
-            y=self._match_rows[self._match_index],
+            y=target_y,
             animate=False,
             immediate=True,
             force=True,

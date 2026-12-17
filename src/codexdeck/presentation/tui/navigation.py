@@ -359,15 +359,25 @@ def _session_heading(
     suffix = Text()
     if branch_key:
         disclosure = "▼" if branch_open else "▶"
-        suffix.append(
-            f"  {disclosure} {t('nav.subagent_count', language, count=agent_count)}",
-            style=colors["muted"],
-        )
+        full = Text(f"  {disclosure} {t('nav.subagent_count', language, count=agent_count)}", style=colors["muted"])
         if agent_attention:
-            suffix.append(f" · ?{agent_attention}", style=colors["warning"])
+            full.append(f" · ?{agent_attention}", style=colors["warning"])
+        if width - label.cell_len - full.cell_len >= 10:
+            suffix = full
+        else:
+            compact = Text(f"  {disclosure} {agent_count}", style=colors["muted"])
+            if agent_attention:
+                compact.append(f" · ?{agent_attention}", style=colors["warning"])
+            if width - label.cell_len - compact.cell_len >= 10:
+                suffix = compact
+            else:
+                tight = Text(f" {disclosure}{agent_count}", style=colors["muted"])
+                if agent_attention:
+                    tight.append(f"?{agent_attention}", style=colors["warning"])
+                suffix = tight
     if context:
         max_ctx = 16 if width >= 44 else 12
-        available = max(0, min(max_ctx, width - label.cell_len - suffix.cell_len - 8))
+        available = max(0, min(max_ctx, width - label.cell_len - suffix.cell_len - 12))
         if available:
             suffix.append("  ")
             suffix.append_text(_fit(Text(context, style=colors["muted"]), available))

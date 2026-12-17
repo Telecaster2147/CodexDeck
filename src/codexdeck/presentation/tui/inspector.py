@@ -19,7 +19,7 @@ from codexdeck.presentation.tui.activity import (
     _timeline_signature,
     timeline_entries,
 )
-from codexdeck.presentation.tui.i18n import t
+from codexdeck.presentation.tui.i18n import normalize_language, t
 from codexdeck.presentation.tui.navigation import session_marker, session_status, session_title
 from codexdeck.presentation.tui.terminal_panel import TerminalPanel, active_background_terminals
 from codexdeck.presentation.tui.theme import STATE_COLORS, state_colors
@@ -50,17 +50,21 @@ class SessionInspector(Vertical):
     _terminal_count_lang: str = ""
 
     def _language(self) -> str:
-        return str(getattr(self.app, "language", "zh")) if self.is_mounted else "zh"
+        try:
+            return normalize_language(getattr(self.app, "language", "zh"))
+        except RuntimeError:
+            return "zh"
 
     def compose(self) -> ComposeResult:
+        lang = self._language()
         with Vertical(id="inspector-header"):
-            yield Static(t("inspector.select_session", "zh"), id="session-title")
-            yield Static(t("inspector.waiting_session", "zh"), id="health-strip")
+            yield Static(t("inspector.select_session", lang), id="session-title")
+            yield Static(t("inspector.waiting_session", lang), id="health-strip")
             yield Static("", id="source-location")
         yield Static("", id="session-notice")
         yield Tabs(
-            Tab(t("inspector.tab_activity", "zh"), id="activity-tab"),
-            Tab(t("inspector.tab_terminal", "zh"), id="terminal-tab"),
+            Tab(t("inspector.tab_activity", lang), id="activity-tab"),
+            Tab(t("inspector.tab_terminal", lang), id="terminal-tab"),
             id="detail-tabs",
         )
         with ContentSwitcher(initial="activity-panel", id="detail-content"):
@@ -144,7 +148,7 @@ class SessionInspector(Vertical):
         language = self._language()
         colors = state_colors(self.app.current_theme.dark, self.app.current_theme.name)
         marker, color = session_marker(session, colors)
-        title = Text(overflow="ellipsis")
+        title = Text(overflow="ellipsis", no_wrap=True)
         title.append(f"{marker}  ", style=f"bold {color}")
         full_title = session_title(session, max_cells=512)
         title.append(full_title, style="bold")
