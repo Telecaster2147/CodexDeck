@@ -137,7 +137,7 @@ def test_refresh_preserves_totals_until_partial_result_finishes(auto_state, monk
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             page = app.quota_page
-            assert await pilot.click("#quota-scope")
+            assert page._view.group == "work"
             try:
                 assert await pilot.click("#quota-refresh")
                 await wait_for(pilot, lambda: "额度查询 1/2" in rendered(page, "#quota-receipt"))
@@ -172,7 +172,8 @@ def test_query_and_wake_reports_sent_and_confirmation_separately(auto_state, mon
         for name in names:
             yield name, quota.QuotaRefresh("可用", "可用", None, name == "west")
 
-    def wake(binary, directory, names, *, stop, on_progress):
+    def wake(binary, directory, names, *, stop, on_progress, group):
+        assert group == "work"
         assert names == ["west"]
         on_progress("west", "pending", None)
         on_progress("west", "sent", None)
@@ -201,7 +202,7 @@ def test_query_and_wake_reports_sent_and_confirmation_separately(auto_state, mon
             assert str(table.get_row_at(0)[1]) == "唤醒确认"
 
     asyncio.run(run())
-    assert requested == [["west", "north", ".codex", "other"]]
+    assert requested == [["west", "north"]]
 
 
 def test_scoped_wake_allows_config_changes_with_pinned_targets(auto_state, monkeypatch):
@@ -228,15 +229,14 @@ def test_scoped_wake_allows_config_changes_with_pinned_targets(auto_state, monke
         page = app.quota_page
         async with app.run_test(size=(120, 28)) as pilot:
             await pilot.pause()
-            assert await pilot.click("#quota-scope")
+            assert page._view.group == "work"
             assert await pilot.click("#quota-wake")
             assert await pilot.click("#quota-confirm-wake")
             try:
                 await wait_for(pilot, lambda: bool(queried))
                 for action in ("refresh", "refresh-one", "wake", "create", "delete", "clear"):
                     assert page.query_one(f"#quota-{action}", Button).disabled
-                scope = page.query_one("#quota-scope", Checkbox)
-                assert scope.disabled and scope.value
+                assert "work" in rendered(page, "#quota-batch-scope")
                 assert await pilot.click("#quota-default")
                 await wait_for(pilot, lambda: page._config.default == "west")
                 assert await pilot.click("#quota-toggle")
@@ -281,11 +281,11 @@ def test_quota_cancel_preserves_completed_results(auto_state, monkeypatch):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             assert await pilot.click("#quota-refresh")
-            await wait_for(pilot, lambda: "额度查询 1/4" in rendered(app.quota_page, "#quota-receipt"))
+            await wait_for(pilot, lambda: "额度查询 1/2" in rendered(app.quota_page, "#quota-receipt"))
             assert await pilot.click("#quota-stop")
             await wait_for(pilot, lambda: app.deck_task is None)
             receipt = rendered(app.quota_page, "#quota-receipt")
-            assert "已中断" in receipt and "1/4" in receipt
+            assert "已中断" in receipt and "1/2" in receipt
             assert "5h 80%" in rendered(app.quota_page, "#quota-summary")
             assert quota.read_quota(directory=auto_state).batch_interrupted
 
@@ -399,10 +399,7 @@ def test_rotation_switch_clear_marker_and_missing_group(auto_state, monkeypatch)
         async with app.run_test(size=(50, 26)) as pilot:
             await pilot.pause()
             page = app.quota_page
-            scope = page.query_one("#quota-scope", Checkbox)
-            assert str(scope.render()).startswith("[ ]")
-            assert await pilot.click("#quota-scope")
-            assert str(scope.render()).startswith("[x]")
+            assert page._view.group == "work"
 
             assert await pilot.click("#quota-clear")
             assert await pilot.click("#quota-confirm-clear")
@@ -420,12 +417,12 @@ def test_rotation_switch_clear_marker_and_missing_group(auto_state, monkeypatch)
             page.refresh_page()
             assert RotationState(auto_state).selected is None
             assert "全部 Home" in rendered(page, "#quota-summary")
-            assert scope.disabled and not scope.value
+            assert page._view.group not in page._groups
 
             monkeypatch.setenv("CODEX_AUTO_HOME_GROUP", "missing")
             page.refresh_page()
             assert "轮换组不存在" in rendered(page, "#quota-summary")
-            assert scope.disabled and not scope.value
+            assert page._view.group not in page._groups
             monkeypatch.delenv("CODEX_AUTO_HOME_GROUP")
             page.refresh_page()
             assert await pilot.click("#quota-groups")
