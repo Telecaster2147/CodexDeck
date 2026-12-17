@@ -631,6 +631,175 @@ class ConfigPanel(Vertical):
             preview_box.update("")
             preview_box.display = False
 
+    def _sample_value_for_editor(self, row: config_edit.FieldRow) -> object:
+        if self._snapshot is None:
+            return config_edit.UNSET
+        if self._edit_target != _ALL_TARGETS:
+            return self._snapshot.value_for(self._edit_target, row.key)
+        if row.present_homes:
+            return row.values[row.present_homes[0]]
+        return config_edit.UNSET
+
+    def _populate_editor_inputs(
+        self, row: config_edit.FieldRow, spec: config_edit.FieldSpec
+    ) -> None:
+        edit_select = self.query_one("#config-edit-select", Select)
+        edit_input = self.query_one("#config-edit-input", Input)
+        self._syncing_editor = True
+        try:
+            if not spec.editable:
+                edit_select.display = False
+                edit_input.display = False
+                return
+            sample = self._sample_value_for_editor(row)
+            if spec.kind in ("bool", "enum"):
+                edit_select.display = True
+                edit_input.display = False
+                choices = ("true", "false") if spec.kind == "bool" else spec.choices
+                options = [(choice, choice) for choice in choices]
+                prefill = config_edit.format_editable_input(row.key, sample)
+                target_val = prefill if prefill in choices else Select.NULL
+                _refresh_select(edit_select, options, target_val)
+            else:
+                edit_select.display = False
+                edit_input.display = True
+                prefill = config_edit.format_editable_input(row.key, sample)
+                with edit_input.prevent(Input.Changed):
+                    edit_input.value = prefill
+                    edit_input.placeholder = spec.hint(self._lang)
+        finally:
+            self._syncing_editor = False
+
+    def _render_sync_preview(self) -> None:
+        if not self.is_mounted:
+            return
+        widget = self.query_one("#config-sync-preview", Static)
+        if self._plan is None:
+            if not str(widget.content):
+                widget.update(self._text("sync_preview_empty"))
+            return
+        colors = _theme_colors(self)
+        widget.update(
+            view.sync_preview_text(
+                self._snapshot,
+                self._plan,
+                revealed_field=self._revealed_field,
+                lang=self._lang,
+                colors=colors,
+            )
+        )
+        widget.remove_class("stale")
+
+    def _clear_sync_preview(self) -> None:
+        self._plan = None
+        self._conflict_options.clear()
+        self._resolutions.clear()
+        widget = self.query_one("#config-sync-preview", Static)
+        widget.update(self._text("sync_preview_empty"))
+        widget.remove_class("stale")
+
+    def _clear_edit_preview(self) -> None:
+        self._edit_plan = None
+        box = self.query_one("#config-edit-preview-box", Static)
+        box.update("")
+        box.display = False
+
+    def _scroll_widget_into_view(self, widget_id: str) -> None:
+        try:
+            target = self.query_one(widget_id)
+            if target.display:
+                target.scroll_visible(top=True, animate=False)
+        except NoMatches:
+            pass
+
+    def _run(
+        self,
+        work: Callable[[Any], object],
+        done: Callable[[Any], None],
+        *,
+        lane: str = "exclusive",
+        on_error: Callable[[str], None] | None = None,
+    ) -> None:
+        def failed(error: str) -> None:
+            self._working = False
+            if on_error is not None:
+                on_error(error)
+            else:
+                self._set_status("failed")
+            self._controls()
+
+        if submit(self, view.CONFIG_TITLE[self._lang], work, done, failed=failed, lane=lane):
+            self._working = True
+            self._set_status("working")
+            self._controls()
+        else:
+            self._set_status("busy")
+
+    # ── Public actions ────────────────────────────────────────────────────
+
+    def refresh_snapshot(self) -> None:
+        if self._working:
+            return
+        directory = self.directory
+
+        def work(_task: Any) -> tuple[bool, tuple[str, ...], config_edit.ConfigSnapshot]:
+            enabled, saved_groups = config_sync.preferences(directory)
+            snap = config_edit.inspect_homes(directory, GROUPS)
+            return enabled, saved_groups, snap
+
+        def done(result: tuple[bool, tuple[str, ...], config_edit.ConfigSnapshot]) -> None:
+            enabled, saved_groups, snap = result
+            self._available = True
+            self._enabled, self._saved_groups = enabled, saved_groups
+            self._snapshot = snap
+            self._revealed_field = None
+            self._clear_edit_preview()
+            self._sync_target_options()
+            self._rebuild_table(preserve_selection=True)
+            self._render_detail()
+            self._working = False
+            self._set_status("ready" if self._groups() else "empty_groups")
+            self._controls()
+
+        self._run(work, done, lane="read")
+
+    def _preview_sync(self) -> None:
+        groups = self._groups()
+        if not groups:
+            self._set_status("empty_groups")
+            self._controls()
+            return
+        resolutions = self._resolutions.copy()
+        directory = self.directory
+        self._plan = None
+
+        def work(_task: Any) -> tuple[config_edit.ConfigSnapshot, config_sync.Plan]:
+            snap = config_edit.inspect_homes(directory, GROUPS)
+            plan = config_sync.preview(directory, groups, resolutions)
+            return snap, plan
+
+        def done(result: tuple[config_edit.ConfigSnapshot, config_sync.Plan]) -> None:
+            snap, plan = result
+            self._snapshot = snap
+            self._conflict_options.clear()
+            for field, homes in plan.conflicts.items():
+                self._conflict_options[field] = {
+                    home: home in plan.deletions.get(field, ()) for home in homes
+                }
+                if self._resolutions.get(field) not in self._conflict_options[field]:
+                    self._resolutions.pop(field, None)
+            self._plan = plan
+            self._sync_target_options()
+            self._rebuild_table(preserve_selection=True)
+            self._render_detail(reset_inputs=False)
+            self._render_sync_preview()
+            self._working = False
+            self._set_status("review")
+            self._controls()
+            self.call_after_refresh(self._scroll_widget_into_view, "#config-sync-preview-section")
+
+        self._run(work, done, lane="read")
+
 
 class ConfigSyncScreen(ModalScreen):
     CSS_PATH = "config_panel.tcss"
