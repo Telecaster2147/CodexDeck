@@ -1065,12 +1065,85 @@ def finish_install(root, plan, wizard):
             os.execv(command, [str(command)])
 
 
-def retire(target):
-    if target:
+def path_in_tree(candidate, prefixes):
+    if not candidate:
+        return False
+    cleaned = candidate[:-10] if candidate.endswith(" (deleted)") else candidate
+    if any(cleaned == prefix or cleaned.startswith(prefix + "/") for prefix in prefixes):
+        return True
+    if os.path.isabs(cleaned):
+        normalized = os.path.normpath(cleaned)
+        if any(normalized == prefix or normalized.startswith(prefix + "/") for prefix in prefixes):
+            return True
+    return False
+
+
+def active_pids_using(target, proc_root=Path("/proc")):
+    raw = Path(os.path.abspath(target))
+    resolved = Path(target).resolve()
+    prefixes = {prefix for prefix in (str(raw).rstrip("/"), str(resolved).rstrip("/")) if prefix}
+    if not prefixes:
+        return []
+    self_pid = os.getpid()
+    pids = []
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return pids
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid == self_pid:
+            continue
+        matched = False
         try:
-            shutil.rmtree(target)
-        except OSError as error:
-            warn(f"could not remove the inactive version {target}: {error}")
+            exe = os.readlink(entry / "exe")
+        except OSError:
+            exe = ""
+        if path_in_tree(exe, prefixes):
+            matched = True
+        if not matched:
+            try:
+                raw_cmdline = (entry / "cmdline").read_bytes()
+            except OSError:
+                raw_cmdline = b""
+            if raw_cmdline:
+                cwd = None
+                for item in raw_cmdline.split(b"\0"):
+                    if not item:
+                        continue
+                    arg = os.fsdecode(item)
+                    if path_in_tree(arg, prefixes):
+                        matched = True
+                        break
+                    if not os.path.isabs(arg) and "/" in arg:
+                        if cwd is None:
+                            try:
+                                cwd = os.readlink(entry / "cwd")
+                            except OSError:
+                                cwd = ""
+                        if cwd and path_in_tree(os.path.join(cwd, arg), prefixes):
+                            matched = True
+                            break
+        if matched:
+            pids.append(pid)
+    pids.sort()
+    return pids
+
+
+def retire(target):
+    if not target:
+        return
+    pids = active_pids_using(target)
+    if pids:
+        pid_list = ", ".join(str(pid) for pid in pids)
+        warn(f"kept the in-use version {target} (active PIDs: {pid_list})")
+        return
+    try:
+        shutil.rmtree(target)
+    except OSError as error:
+        warn(f"could not remove the inactive version {target}: {error}")
 
 
 def purge_preferences(directory):

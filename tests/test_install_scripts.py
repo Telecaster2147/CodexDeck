@@ -845,6 +845,46 @@ class IsolatedInstallTests(unittest.TestCase):
         self.assertFalse((self.bin_dir / "codexdeck").is_symlink())
         self.assertTrue((self.install_root / "unknown").is_file())
 
+    def test_upgrade_preserves_in_use_version_and_retires_unused_version(self) -> None:
+        self.assert_success(self.install())
+        current = self.install_root / "current"
+        first = current.readlink()
+        with subprocess.Popen(
+            [
+                str(first / "bin/python"),
+                "-c",
+                "import sys, time; sys.stdout.write('ready\\n'); sys.stdout.flush(); time.sleep(60)",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            env=self.environment,
+        ) as holder:
+            try:
+                assert holder.stdout is not None
+                self.assertEqual(holder.stdout.readline().strip(), "ready")
+                upgraded = self.install()
+                self.assert_success(upgraded)
+                second = current.readlink()
+                self.assertNotEqual(second, first)
+                self.assertTrue(first.is_dir())
+                self.assertIn("kept the in-use version", upgraded.stderr)
+                self.assertIn(str(holder.pid), upgraded.stderr)
+            finally:
+                holder.terminate()
+                with suppress(subprocess.TimeoutExpired):
+                    holder.wait(timeout=10)
+                if holder.poll() is None:
+                    holder.kill()
+                    holder.wait(timeout=10)
+        retired = self.install()
+        self.assert_success(retired)
+        third = current.readlink()
+        self.assertNotEqual(third, second)
+        self.assertFalse(second.exists())
+        self.assertNotIn("kept the in-use version", retired.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
