@@ -79,6 +79,8 @@ def test_show_distinguishes_primary_home_missing_from_unmanaged(monkeypatch, tmp
     assert runner.main(["show"]) == 0
     missing_out = capsys.readouterr().out
     assert "当前 Home  .codex [主 Home · 目录缺失]" in missing_out
+    assert "自动配置同步  关闭" in missing_out
+    assert "同步配置组  ui, presets, keymap" in missing_out
     assert ".codex [未管理]" not in missing_out
     assert "  .codex [目录缺失] · 当前" in missing_out
 

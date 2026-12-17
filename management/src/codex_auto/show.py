@@ -135,8 +135,11 @@ def _print_home_rows(view: QuotaView, current_name: str | None, now: float) -> N
 
 
 def show_config(home: Path, state: RotationState | None = None) -> None:
+    from .config_sync import preferences
+
     cfg, _, _ = parse_wrapper_args([])
     state = state or RotationState()
+    sync_enabled, sync_groups = preferences(state.path.parent)
     group = cfg["home_group"] if cfg["home_group"] is not None else state.selected
     members = state.groups.get(group, []) if group else []
     blocker = rotation_blocker(home, cfg["account_switch"], members)
@@ -163,6 +166,8 @@ def show_config(home: Path, state: RotationState | None = None) -> None:
         ("状态目录", AUTO_DIR),
         ("原生 Codex", binary),
         ("新建 Home 自动对齐", "开启" if align_new_home(state.path.parent) else "关闭（手动对齐）"),
+        ("自动配置同步", "开启" if sync_enabled else "关闭"),
+        ("同步配置组", ", ".join(sync_groups)),
         ("自动切号开关", "开启" if cfg["account_switch"] else "关闭"),
         ("轮换状态", f"未启用（{blocker}）" if blocker else "就绪（本地交互会话）"),
         ("轮换组", view.issue or group or "未选择"),

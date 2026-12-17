@@ -45,6 +45,7 @@ def print_help() -> None:
   codex-auto list                列出所有 Home 和本地额度状态
   codex-auto quota               刷新所有 Home 的额度，后台唤醒符合条件的 Home
   codex-a dedup-installs         预览各 Home 的安装文件去重；加 -e 执行
+  codex-a config-sync            预览各 Home 的配置同步；加 -e 执行
   codex-auto home-path           输出当前 Home 的绝对路径
   codex-auto show
   codex-auto --watch | -w
