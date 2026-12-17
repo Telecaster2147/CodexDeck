@@ -43,7 +43,11 @@ def test_four_pages_preserve_navigation_and_do_not_start_codex(width, height, tm
         async with app.run_test(size=(width, height)) as pilot:
             await pilot.pause()
             assert app.page == 1
-            assert str(app.query_one("#deck-f2", Button).label) == "F2 Home 与轮换"
+            assert str(app.query_one("#deck-f2", Button).label) == (
+                "F2 轮换" if width < 72 else "F2 Home 与轮换"
+            )
+            assert app.query_one("#deck-f4").region.right <= width
+            assert app.query_one("#deck-count").content_size.width > 0
             assert app.query_one("#deck-nav").region.height == 1
             assert app.query_one("#deck-summary").region.height == 0
             assert app.query_one("#shortcut-footer").region.height == 1
@@ -387,5 +391,181 @@ def test_first_f2_key_dismisses_animation_and_preserves_page_navigation(tmp_path
             assert app.pages[2]._view.group == "work"
             await pilot.press("right_square_bracket")
             assert app.page == 3
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("width,height", [(80, 24), (50, 20)])
+def test_dashboard_en_nav_no_clipping_localized_quota_and_unified_counts(
+    width, height, tmp_path, monkeypatch,
+):
+    from codexdeck.models import (
+        CodexPaths,
+        InstanceSnapshot,
+        NetworkEvidence,
+        NetworkState,
+        ProcessInfo,
+        SessionHealth,
+        SilenceAssessment,
+        SilenceState,
+    )
+    from codexdeck.preferences import CodexDeckPreferences
+
+    _setup_sandbox(tmp_path, monkeypatch)
+    stalled = SessionHealth(
+        instance_id="i1",
+        session_id="s-stalled",
+        process=ProcessInfo(
+            identity=ProcessIdentity(pid=4242, start_time=100),
+            ppid=1,
+            command="codex",
+            elapsed_seconds=60,
+            cpu_percent=0.0,
+            process_state="S",
+            wait_channel="ep_poll",
+            args="codex",
+            role="interactive",
+            cwd=str(tmp_path),
+            instance_id="i1",
+            session_id="s-stalled",
+        ),
+        network=NetworkEvidence(state=NetworkState.STALLED),
+        silence=SilenceAssessment(state=SilenceState.STALL_SUSPECT),
+    )
+    home = tmp_path / ".codex"
+    paths = CodexPaths(
+        codex_home=home,
+        sqlite_home=home,
+        state_db=home / "state_5.sqlite",
+        log_db=home / "logs_1.sqlite",
+        session_index=home / "session_index.jsonl",
+        sessions_dir=home / "sessions",
+    )
+    snapshot = MonitorSnapshot(
+        "",
+        2.0,
+        [
+            InstanceSnapshot(
+                instance_id="i1",
+                paths=paths,
+                display_codex_home=str(home),
+                display_sqlite_home=str(home),
+                discovery_method="default",
+                sessions=[stalled],
+            )
+        ],
+    )
+
+    async def exercise():
+        app = dashboard.Dashboard(
+            Engine(),
+            snapshot,
+            sampling=False,
+            preferences=CodexDeckPreferences(language="en", startup_animation=False),
+        )
+        async with app.run_test(size=(width, height)) as pilot:
+            await pilot.pause()
+            app._show_progress()
+            await pilot.pause()
+            f4 = app.query_one("#deck-f4", Button)
+            count = app.query_one("#deck-count", Static)
+            assert f4.region.right <= width
+            assert count.content_size.width > 0
+            capsule = str(count.content)
+            assert not any("\u4e00" <= ch <= "\u9fff" for ch in capsule), capsule
+            assert ("!1" in capsule) if width < 74 else ("Pend 1" in capsule)
+
+    asyncio.run(exercise())
+
+
+def test_dashboard_palette_wrapping_no_duplicate_help_and_config_sync(tmp_path, monkeypatch):
+    from codexdeck.preferences import CodexDeckPreferences
+
+    _setup_sandbox(tmp_path, monkeypatch)
+
+    async def exercise():
+        app = dashboard.Dashboard(
+            Engine(),
+            MonitorSnapshot("", 2.0, []),
+            sampling=False,
+            preferences=CodexDeckPreferences(language="en", startup_animation=False),
+        )
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            cmds = app.deck_palette_commands()
+            titles = [title for title, _, _ in cmds]
+            assert titles.count("Management Controls Help") == 0
+            assert sum("Control Reference" in title for title in titles) == 1
+            assert "Maintenance · Config sync" in titles
+
+            await pilot.press("f2")
+            await pilot.pause()
+            assert app.page == 2
+            search_cb = next(cb for title, _, cb in cmds if "Search sessions" in title)
+            res = search_cb()
+            if asyncio.iscoroutine(res):
+                await res
+            await pilot.pause()
+            assert app.page == 1
+            search_input = app.query_one("#search", Input)
+            assert search_input.has_focus and search_input.is_on_screen
+
+    asyncio.run(exercise())
+
+
+def test_dashboard_too_small_focus_recovery_settings_on_f4_and_guide_dialog(tmp_path, monkeypatch):
+    from codexdeck.presentation.tui.controls import SettingsScreen
+
+    from codexdeck_management.i18n import HELP_SECTIONS, MAINT, SHELL
+    from codexdeck_management.page_help import GuideDialog
+
+    _setup_sandbox(tmp_path, monkeypatch)
+    for lang in ("zh", "en"):
+        hints = dict((k, trig) for k, _, trig in SHELL[lang]["default_page_hints"])
+        assert hints["[]"] == "right_square_bracket"
+        f4_section = HELP_SECTIONS[lang][3][1]
+        assert any(k == "c" for k, _ in f4_section)
+        f3_section = HELP_SECTIONS[lang][2][1]
+        assert any(k == "y / Y" for k, _ in f3_section)
+    assert "  " not in MAINT["zh"]["env_loading"]
+    assert "检测 编辑器" not in MAINT["zh"]["env_loading"]
+
+    async def exercise():
+        app = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            await pilot.press("f4")
+            await pilot.pause(0.2)
+            assert app.page == 4
+
+            # Press s on F4 -> opens SettingsScreen
+            await pilot.press("s")
+            await pilot.pause()
+            assert isinstance(app.screen, SettingsScreen)
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.screen is app.default_screen
+
+            # Resize to too-small and back -> focus stays on visible F4 page, not hidden #session-list
+            await pilot.resize_terminal(45, 18)
+            await pilot.pause()
+            assert app.default_screen.has_class("too-small")
+            await pilot.resize_terminal(100, 30)
+            await pilot.pause()
+            assert app.page == 4
+            assert app.focused is not None
+            assert app.focused.id != "session-list"
+            assert app.focused.is_on_screen
+
+            # GuideDialog supports j/k scroll and q close
+            long_text = "\n".join(f"Line {i}" for i in range(40))
+            app.push_screen(GuideDialog("Guide", long_text))
+            await pilot.pause()
+            assert isinstance(app.screen, GuideDialog)
+            await pilot.press("j", "j", "k")
+            await pilot.pause()
+            await pilot.press("q")
+            await pilot.pause()
+            assert app.screen is app.default_screen
 
     asyncio.run(exercise())
