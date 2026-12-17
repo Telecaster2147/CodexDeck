@@ -465,6 +465,13 @@ class Dashboard(CodexDeckApp):
             )
             self.push_screen(ChoiceDialog(strings["help_title"], body))
 
+    def on_key(self, event: events.Key) -> None:
+        if self._startup_visible and re.fullmatch(r"(?:f|alt\+)[1-4]", event.key):
+            self._dismiss_startup()
+            event.stop()
+            event.prevent_default()
+            self.call_later(self.action_page, int(event.key[-1]))
+
     async def action_page(self, number: int):
         if number == self.page or self._startup_visible or self.screen is not self.default_screen:
             return

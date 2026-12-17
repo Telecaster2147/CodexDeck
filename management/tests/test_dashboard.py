@@ -362,3 +362,30 @@ def test_managed_context_uses_only_validated_frontend_group(monkeypatch):
         assert dashboard._managed(process) == label
     monkeypatch.setattr(dashboard.ProcReader, "identity", lambda self, pid: None)
     assert dashboard._managed(process) == ""
+
+
+def test_first_f2_key_dismisses_animation_and_preserves_page_navigation(tmp_path, monkeypatch):
+    from codex_auto.rotation import RotationState
+
+    _setup_sandbox(tmp_path, monkeypatch)
+    state = RotationState(tmp_path / "state")
+    state.set_group("work", [".codex"])
+    state.select("work")
+
+    async def exercise():
+        app = dashboard.Dashboard(
+            Engine(), MonitorSnapshot("", 2.0, []), sampling=False, startup_animation=True,
+        )
+        app.STARTUP_DURATION = 30
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("f2")
+            await pilot.pause()
+            assert app.page == 2 and not app._startup_visible
+            await pilot.press("comma")
+            assert app.page == 2 and app.pages[2]._view.group is None
+            await pilot.press("full_stop")
+            assert app.pages[2]._view.group == "work"
+            await pilot.press("right_square_bracket")
+            assert app.page == 3
+
+    asyncio.run(exercise())
