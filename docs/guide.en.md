@@ -153,6 +153,8 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 
 ### F4 · Maintenance
 
+**Config Sync** covers all managed Homes regardless of F4’s maintenance selection. Choose categories, preview, resolve conflicting sources and preview again. **Confirm sync** applies the reviewed fields. **Save preferences** separately stores categories and the automatic switch. If the preview expires, review it again. See [Home settings](homes-and-rotation.en.md).
+
 | Control or message | What it does |
 | --- | --- |
 | Scope / Rescan r | Select all Homes or one and rescan directories. Check shared library scope. |

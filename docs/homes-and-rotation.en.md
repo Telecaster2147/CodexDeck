@@ -2,7 +2,7 @@
 
 [Home](../README.en.md) · [Docs Portal](README.md) · [简体中文](homes-and-rotation.md) / **English**
 
-[What a Home Is](#what-a-home-is) · [Creating & Logging Into Homes](#creating--logging-into-homes) · [New-Home Auto-Alignment](#new-home-auto-alignment) · [Removing or Archiving Sub-Homes](#removing-or-archiving-sub-homes) · [Project Trust Preflight](#project-trust-preflight) · [Quota Queries vs. Wake](#quota-queries-vs-wake) · [Rotation Groups & Sorting](#rotation-groups--sorting) · [Automatic Handoff, Goal Recovery & Subagents](#automatic-handoff-goal-recovery--subagents)
+[What a Home Is](#what-a-home-is) · [Share preferences](#share-preferences-across-homes) · [Creating & Logging Into Homes](#creating--logging-into-homes) · [New-Home Auto-Alignment](#new-home-auto-alignment) · [Removing or Archiving Sub-Homes](#removing-or-archiving-sub-homes) · [Project Trust Preflight](#project-trust-preflight) · [Quota Queries vs. Wake](#quota-queries-vs-wake) · [Rotation Groups & Sorting](#rotation-groups--sorting) · [Automatic Handoff, Goal Recovery & Subagents](#automatic-handoff-goal-recovery--subagents)
 
 The Full edition of CodexDeck manages multiple isolated Codex directories as managed Homes. The dashboard and `codex-auto` manage Home configuration, quota checks, rotation groups, and automatic handoff; actual Codex sessions always run in their original work terminals, and opening or closing the dashboard never takes over or terminates existing clients.
 
@@ -36,6 +36,16 @@ Use the tabs, … or `,` and `.` to browse cached data. The tab dot marks Auto�
 | `d` / `c` | `d` set default Home; `c` clear limit or error markers |
 | `n` / `x` | `n` create sub-Home; `x` delete or archive sub-Home |
 | `t` / `g` / `h` / `i` | `t` toggle rotation; `g` manage groups; `h` rotation log; `i` Auto config |
+
+## Share preferences across Homes
+
+Use **F4 → Config Sync** or `codex-a config-sync`. All managed Homes participate, including those outside rotation groups. Auto-sync is off by default. This action is independent of session sync and index alignment.
+
+- Default categories are `ui` (theme, status line, terminal title and supported display preferences), `presets` (slots 0–9) and `keymap` (known TUI key bindings). Opt in to `model` and `agents` only if the target accounts support those settings.
+- In Codex, use `/presets` then `n` to create a prompt or slash command. Each slot includes the input and its optional label. Check prompts for private data before sharing. Credential detection is best effort. The preview and baseline never include prompt text. Login files, providers, MCP, trust, approval rules and storage paths are excluded.
+- First sync fills missing fields when existing values agree. After that, an edit in any Home propagates, including a field removal. Removing a Home or losing its entire configuration does not count as deleting individual fields. Conflicting edits are left untouched until you select a source. Check the original Home before choosing a deletion.
+- Saving automatic preferences enables local checks on interactive Auto launch, managed Home creation, manual selection and automatic handoff. Running clients may need a restart to reload settings. No periodic network check runs. The configuration directory holds `config-sync.json`. The state directory holds `config-sync-baseline.json` with field hashes and directory identities.
+- Each write checks the preview and replaces an independent file. A write failure triggers a rollback attempt. Avoid concurrent external edits. After interruption, preview again. [Command examples](cli-reference.en.md).
 
 ## Creating & Logging Into Homes
 

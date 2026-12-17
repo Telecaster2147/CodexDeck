@@ -64,6 +64,21 @@ codexdeck auto resume
   - `--auto-account-switch` / `--auto-no-account-switch`: enable or disable rotation for one run.
   - `--auto-help` / `--auto-codex-help`.
 
+#### Cross-Home configuration
+
+`codexdeck auto config-sync` and `codex-a config-sync` use the same local service as F4. With no flags, preview the saved categories. Choose a comma-separated subset with `--groups`. Add `-e` to apply the unambiguous changes and record a baseline. Repeat `--resolve FIELD=HOME` for conflicts, substituting an offered source for `work`. A deletion source removes the field everywhere. The command can succeed with unresolved fields skipped.
+
+`--auto on|off` requires `-e` and only saves preferences. Use `codex-a show` to inspect them. [Scope, privacy and deletion rules](homes-and-rotation.en.md).
+
+```bash
+codex-a config-sync
+codex-a config-sync --groups presets
+codex-a config-sync --groups presets -e
+codex-a config-sync --groups presets --resolve tui.presets.1=work -e
+codex-a config-sync --groups ui,presets,keymap --auto on -e
+codex-a config-sync --auto off -e
+```
+
 ### `codexdeck sessions` (`codex-s`, `codex-sessions`)
 
 Put the global options `--codex-home PATH` and `--codex-bin PATH` after `sessions` and before the action, as in `codexdeck sessions --codex-home PATH align`.

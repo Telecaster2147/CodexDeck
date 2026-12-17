@@ -64,6 +64,21 @@ codexdeck auto resume
   - `--auto-account-switch` / `--auto-no-account-switch`：覆盖本次自动轮换开关。
   - `--auto-help` / `--auto-codex-help`。
 
+#### 跨 Home 配置同步
+
+`codexdeck auto config-sync` 与 `codex-a config-sync` 共用 F4 的本地同步逻辑。默认预览已保存类别，`--groups` 以逗号分隔本次范围，`-e` 应用无冲突项并记录基线。可重复使用 `--resolve 字段=Home`，将示例中的 `work` 换成预览给出的来源。选择标为删除的来源会在所有 Home 删除该字段。即使部分冲突跳过，命令也可能成功退出。
+
+`--auto on|off` 需配合 `-e`，只保存偏好，不立即同步。`codex-a show` 查看当前设置。详见[同步范围、隐私与删除规则](homes-and-rotation.md)。
+
+```bash
+codex-a config-sync
+codex-a config-sync --groups presets
+codex-a config-sync --groups presets -e
+codex-a config-sync --groups presets --resolve tui.presets.1=work -e
+codex-a config-sync --groups ui,presets,keymap --auto on -e
+codex-a config-sync --auto off -e
+```
+
 ### `codexdeck sessions`（`codex-s`、`codex-sessions`）
 
 全局选项 `--codex-home PATH`、`--codex-bin PATH` 置于 `sessions` 之后、具体操作之前，例如 `codexdeck sessions --codex-home PATH align`。

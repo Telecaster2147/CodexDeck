@@ -12,12 +12,14 @@
 - 同版本的 `codexdeck` 基础包（`1.1.0`）
 - 官方 Codex CLI（用于登录、额度查询与会话启动）
 
+配置同步使用管理包依赖 `tomlkit` 保留目标文件的注释。默认仅预览，自动同步需手动开启。
+
 ### 安装的命令
 
 使用完整版安装或在同一虚拟环境中安装本包后，会注册以下命令：
 
 - `codex-auto`：按默认 Home 和轮换组启动或恢复 Codex 会话
-- `codex-a`：进入 Home 与轮换配置菜单（支持非交互子命令如 `list`、`show`、`quota`）
+- `codex-a`：进入 Home 与轮换配置菜单（支持 `list`、`show`、`quota`、`config-sync`）
 - `codex-sessions` / `codex-s`：列出、对齐、同步和清理多 Home 会话库
 - `codex-clean`：预览并停止已确认空闲的受管 Codex 后台服务
 - `codex-r`：直接调用原生 Codex CLI
