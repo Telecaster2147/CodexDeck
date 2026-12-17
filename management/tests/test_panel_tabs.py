@@ -45,7 +45,7 @@ def test_tab_scope_and_activation_are_independent(auto_state, monkeypatch):
             await pilot.press("r")
             await wait_for(pilot, lambda: app.deck_task is None)
             assert sorted(probes[-1]) == [".codex", "north", "other", "west"]
-            await pilot.press("right_square_bracket")
+            await pilot.press("full_stop")
             assert page._view.group == "side"
             assert await pilot.click("#quota-activate")
             await wait_for(pilot, lambda: app.deck_task is None)

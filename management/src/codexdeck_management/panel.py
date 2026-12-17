@@ -108,8 +108,8 @@ class QuotaPage(Vertical):
     BINDINGS = [
         Binding("j", "cursor_down", "下一行", show=False),
         Binding("k", "cursor_up", "上一行", show=False),
-        Binding("left_square_bracket", "cycle_group(-1)", "上一组", show=False),
-        Binding("right_square_bracket", "cycle_group(1)", "下一组", show=False),
+        Binding("comma", "cycle_group(-1)", "上一组", show=False),
+        Binding("full_stop", "cycle_group(1)", "下一组", show=False),
         Binding("o", "toggle_outsiders", "组外", show=False),
         Binding("R", "refresh_one", "刷新当前 Home", show=False),
         Binding("w", "wake_one", "唤醒当前 Home", show=False),

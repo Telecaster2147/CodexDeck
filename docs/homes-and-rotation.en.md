@@ -26,7 +26,7 @@ On **F2 Homes & Rotation**:
 - **●** and bold highlighting mark every Home where F1 Monitor detects an active session process (including Homes outside the active group).
 - The cursor row is the inspected target, not necessarily the default Home for future launches (shown separately in the details pane).
 
-Use the tabs, … or `[` and `]` to browse cached data. The tab dot marks Auto’s selected group. **Activate** saves a selection. Environment overrides take precedence. Browsing never changes an existing session. F1 shows a session’s launch group only when its Auto frontend identifies it.
+Use the tabs, … or `,` and `.` to browse cached data. The tab dot marks Auto’s selected group. **Activate** saves a selection. Environment overrides take precedence. Browsing never changes an existing session. F1 shows a session’s launch group only when its Auto frontend identifies it.
 
 | F2 Shortcut | Action |
 | --- | --- |

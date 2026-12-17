@@ -102,7 +102,7 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 | Control or message | What it does |
 | --- | --- |
 | Refresh r / Refresh and wake W | The first checks quota. The second may send a real hi to eligible Homes and consume quota. |
-| Tabs, …, [ and ] | Browse a group or All Homes. Numbers show available/total. The dot marks the selected rotation group. Batch actions use the tab you are viewing. Stop keeps saved results. |
+| Tabs, …, comma and period | Browse a group or All Homes. Numbers show available/total. The dot marks the selected rotation group. Batch actions use the tab you are viewing. Stop keeps saved results. |
 | + / Activate / Edit group | Create a group, select the displayed group for Auto, or edit its members. The rotation switch is separate. |
 | Manage g | Select, rename, duplicate or delete groups. Duplicating copies the order and auto-join setting. Deleting a group keeps its Homes. |
 | Outside o | Show or hide nonmembers without changing the query scope. Row numbers show configured order. |
