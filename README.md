@@ -34,12 +34,12 @@ CodexDeck 面向同时运行多个 Codex CLI 终端的开发者：无需改变�
 
 ## 四个页面
 
-| 页面 | 主要用途 |
-| --- | --- |
-| **F1 · 运行** | 只读查看工作区会话、动态时间线、命令输出与子代理，按 `!` 定位待处理请求，按 `y` 复制来源终端线索 |
-| **F2 · Home 与轮换** | 查看 5 小时与每周额度、按需唤醒（发送轻量 `hi` 提前开启新 5h 窗口）、创建和切换独立 Home 并管理轮换组 |
-| **F3 · 会话库** | 按工作区检索历史对话与父子关系，复制恢复命令，或单列检查与预览清理空会话 |
-| **F4 · 维护** | 在「共享配置」对照各 Home 的设置、复制预设或预览修改。在「维护工具」同步会话、对齐索引、回收存储或停止空闲服务。 |
+| 页面                        | 主要用途                                                                                                         |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **F1 · 运行**        | 只读查看工作区会话、动态时间线、命令输出与子代理，按 `!` 定位待处理请求，按 `y` 复制来源终端线索             |
+| **F2 · Home 与轮换** | 查看 5 小时与每周额度、按需唤醒（发送轻量 `hi` 提前开启新 5h 窗口）、创建和切换独立 Home 并管理轮换组          |
+| **F3 · 会话库**      | 按工作区检索历史对话与父子关系，复制恢复命令，或单列检查与预览清理空会话                                         |
+| **F4 · 维护**        | 在「共享配置」对照各 Home 的设置、复制预设或预览修改。在「维护工具」同步会话、对齐索引、回收存储或停止空闲服务。 |
 
 ## 安装
 
@@ -62,17 +62,27 @@ sh install.sh
 - **管理操作显式触发**：F2–F4 与管理命令作用于当前用户的 Home 和共享会话库。会话合并、索引对齐和维护清理默认预览，命令行加 `-e` / `--execute` 才会执行。
 - **分享前检查**　诊断和导出报告可能包含本地路径、命令参数或未识别的令牌。公开前请手动脱敏，切勿上传 `auth.json`、`.env` 或私人会话日志。
 
+## 使用前请注意
+
+- **登录与凭证**　登录和凭证存储由原生 Codex 管理，额度查询通过其 App Server 完成。CodexDeck 会在本地保存额度快照和轮换记录，并在执行同步或清理时直接更新配置、会话文件或 SQLite 数据库。
+- **额度与唤醒**　看板显示上次查询结果，查询失败时可能保留旧值。同一账号在多个 Home 登录不会增加实际额度。F2 的 `w`、`W` 和命令 `codex-a quota` 可能向符合条件的 Home 发送真实的 `hi` 并消耗额度。只想查额度时，在 F2 按 `r` 查当前标签，按 `R` 查选中行。
+- **跨账号续接**　共享会话在另一个 Home 续跑时，对话内容可能发送到目标账号所在的工作区。请只将获准共享内容的 Home 放进同一轮换组。切换账号后，同一会话可能无法复用先前的提示词缓存，导致额度消耗加快。长会话可尝试降低上下文上限，或适时使用 `/compact` 压缩上下文。
+- **配置同步**　自动同步默认关闭。F4 批量同步覆盖所有受管 Home，包括组外成员。预设里的私人提示词和已同步字段的删除都可能传播，确认前请核对来源和目标。
+- **磁盘占用**　会话正文可以共享，但每个 Home 仍有独立的 SQLite 索引和分页历史。含图片的长会话尤其占空间，全量补齐子代理历史还会增加同步耗时。可用 `codex-s history-stats` 查看各 Home 的占用。
+- **清理与备份**　删除共享会话可能影响多个 Home。执行前请核对预览中的受影响范围并备份重要会话。若维护操作提示占用，请先退出相关客户端。删除记录后，SQLite 文件可能不会立即缩小。
+- **重连与退出**　自动切换 Home 时，支持重连的原生窗口可保留 Tab 队列和草稿。彻底退出 CLI 后，`codex resume` 无法找回这些未发送的内容。
+
 ## 文档导航
 
-| 主题 | 简体中文 | English |
-| --- | --- | --- |
-| 全部文档目录 | [文档目录](docs/README.md) | [Documentation Portal](docs/README.md) |
-| 安装、升级与卸载 | [安装与入门](docs/getting-started.md) | [Getting Started](docs/getting-started.en.md) |
-| F1 监控、快捷键与导出 | [使用指南](docs/guide.md) | [User Guide](docs/guide.en.md) |
-| Home 管理与账号轮换 | [Home 与轮换](docs/homes-and-rotation.md) | [Homes & Rotation](docs/homes-and-rotation.en.md) |
-| 会话库、空会话与维护 | [会话与维护](docs/sessions-and-maintenance.md) | [Sessions & Maintenance](docs/sessions-and-maintenance.en.md) |
-| 命令行、退出码与 XDG 路径 | [CLI 参考](docs/cli-reference.md) | [CLI Reference](docs/cli-reference.en.md) |
-| 版本发布说明 | [1.1.0 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) | [1.1.0 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) |
+| 主题                      | 简体中文                                                                         | English                                                                               |
+| ------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 全部文档目录              | [文档目录](docs/README.md)                                                        | [Documentation Portal](docs/README.md)                                                 |
+| 安装、升级与卸载          | [安装与入门](docs/getting-started.md)                                             | [Getting Started](docs/getting-started.en.md)                                          |
+| F1 监控、快捷键与导出     | [使用指南](docs/guide.md)                                                         | [User Guide](docs/guide.en.md)                                                         |
+| Home 管理与账号轮换       | [Home 与轮换](docs/homes-and-rotation.md)                                         | [Homes &amp; Rotation](docs/homes-and-rotation.en.md)                                  |
+| 会话库、空会话与维护      | [会话与维护](docs/sessions-and-maintenance.md)                                    | [Sessions &amp; Maintenance](docs/sessions-and-maintenance.en.md)                      |
+| 命令行、退出码与 XDG 路径 | [CLI 参考](docs/cli-reference.md)                                                 | [CLI Reference](docs/cli-reference.en.md)                                              |
+| 版本发布说明              | [1.1.0 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) | [1.1.0 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) |
 
 遇到问题可先运行 `codexdeck doctor` 检查环境，或在 [GitHub Issues](https://github.com/Telecaster2147/CodexDeck/issues) 反馈。
 

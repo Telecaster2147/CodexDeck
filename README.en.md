@@ -62,6 +62,16 @@ The Full edition includes `codexdeck auto` for starting and resuming Codex, `cod
 - **Explicit management actions** work with the current user’s Homes and shared session library. Session sync, index alignment, and cleanup preview by default. Pass `-e` / `--execute` to apply them from the command line.
 - **Review before sharing.** Diagnostics and exports may contain local paths, command arguments, or unrecognized tokens. Redact sensitive details and keep `auth.json`, `.env`, and private session logs out of public issues.
 
+## Before you start
+
+- **Sign-in and credentials.** The native Codex CLI handles sign-in and credential storage. CodexDeck queries quota through the Codex App Server, saves quota snapshots and rotation history locally, and updates configuration files, session files, or SQLite databases during sync and cleanup.
+- **Quota and wake actions.** The dashboard shows the last known readings, which may be stale after a failed check. Signing in to the same account in multiple Homes does not increase its quota. In F2, `w` and `W` may send a real `hi` to eligible Homes and consume quota. So can `codex-a quota`. To check quota without sending a message, press `r` for the displayed tab or `R` for the highlighted row.
+- **Resuming across accounts.** Resuming a shared session in another Home may send conversation content to the destination account’s workspace. Group only Homes authorized to share that content. Switching accounts may also prevent reuse of the previous prompt cache, so the same conversation may consume quota faster. For long sessions, consider lowering the context window limit or using `/compact` to reduce the active context.
+- **Configuration sync.** Auto-sync is off by default. F4 batch sync covers all managed Homes, including those outside the rotation group. Private prompts in presets and deletions of previously synced fields can propagate. Review sources and destinations before confirming.
+- **Disk usage.** Homes can share session files, but each keeps its own SQLite indexes and paginated history. Long conversations with images can take up substantial space. Backfilling all subagent history also takes time. Run `codex-s history-stats` to check usage by Home.
+- **Cleanup and backups.** Deleting a shared session can affect multiple Homes. Review the affected Homes in the preview and back up important conversations first. If maintenance reports that a Home is busy, close the clients using it. SQLite files may not shrink immediately after records are deleted.
+- **Reconnecting and quitting.** During automatic Home rotation, compatible native clients can retain messages queued with Tab and unsent drafts. After you close the CLI process, `codex resume` cannot recover those unsent inputs.
+
 ## Documentation
 
 | Topic | 简体中文 | English |
