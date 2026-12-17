@@ -45,7 +45,7 @@ CodexDeck is built for developers running multiple Codex CLI terminals at once. 
 
 Run CodexDeck on the same Linux host (same WSL distro or SSH host) under the same user as Codex. Monitor requires Python 3.10+ and `ps` (`ss` recommended); Full requires Python 3.11+, `ps`, and the official `codex` CLI.
 
-This branch builds 1.1.0. The command below installs the latest public release. To install this branch, use the [local wheel instructions](docs/getting-started.en.md).
+The following command installs the latest public release from GitHub.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Telecaster2147/CodexDeck/main/install.sh -o install.sh
@@ -72,7 +72,7 @@ The Full edition includes `codexdeck auto` for starting and resuming Codex, `cod
 | Homes & account rotation | [Home 与轮换](docs/homes-and-rotation.md) | [Homes & Rotation](docs/homes-and-rotation.en.md) |
 | Session library & maintenance | [会话与维护](docs/sessions-and-maintenance.md) | [Sessions & Maintenance](docs/sessions-and-maintenance.en.md) |
 | CLI, exit codes & XDG paths | [CLI 参考](docs/cli-reference.md) | [CLI Reference](docs/cli-reference.en.md) |
-| Release notes | [1.1.0 发布说明](docs/releases/v1.1.0.md) | [1.1.0 Release Notes](docs/releases/v1.1.0.en.md) |
+| Release notes | [1.1.0 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) | [1.1.0 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) |
 
 Run `codexdeck doctor` first when troubleshooting, or open an issue on [GitHub Issues](https://github.com/Telecaster2147/CodexDeck/issues).
 

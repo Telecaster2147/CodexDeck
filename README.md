@@ -45,7 +45,7 @@ CodexDeck 面向同时运行多个 Codex CLI 终端的开发者：无需改变�
 
 在运行 Codex 的同一台 Linux 主机（WSL 同一发行版或 SSH 远端）使用同一用户安装。监控版需 Python 3.10+ 与 `ps`（安装 `ss` 可补充套接字观测）；完整版需 Python 3.11+、`ps` 与官方 `codex` CLI。
 
-本分支构建 1.1.0。以下命令安装 GitHub 公开的最新版本。如需安装本分支，请按[本地 wheel 安装说明](docs/getting-started.md)操作。
+以下命令安装 GitHub 上最新的正式版。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Telecaster2147/CodexDeck/main/install.sh -o install.sh
@@ -72,7 +72,7 @@ sh install.sh
 | Home 管理与账号轮换 | [Home 与轮换](docs/homes-and-rotation.md) | [Homes & Rotation](docs/homes-and-rotation.en.md) |
 | 会话库、空会话与维护 | [会话与维护](docs/sessions-and-maintenance.md) | [Sessions & Maintenance](docs/sessions-and-maintenance.en.md) |
 | 命令行、退出码与 XDG 路径 | [CLI 参考](docs/cli-reference.md) | [CLI Reference](docs/cli-reference.en.md) |
-| 版本发布说明 | [1.1.0 发布说明](docs/releases/v1.1.0.md) | [1.1.0 Release Notes](docs/releases/v1.1.0.en.md) |
+| 版本发布说明 | [1.1.0 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) | [1.1.0 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) |
 
 遇到问题可先运行 `codexdeck doctor` 检查环境，或在 [GitHub Issues](https://github.com/Telecaster2147/CodexDeck/issues) 反馈。
 
