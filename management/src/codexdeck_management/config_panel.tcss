@@ -263,6 +263,145 @@ ConfigSyncScreen.monochrome #config-field-table:focus > .datatable--cursor {
     text-style: reverse bold;
 }
 
+/* Right detail & editor sections */
+
+#config-field-header {
+    height: auto;
+    padding-bottom: 0;
+    border-bottom: solid $border;
+}
+
+.config-section {
+    height: auto;
+    margin-top: 1;
+}
+
+ConfigPanel.config-very-narrow .config-section {
+    margin-top: 0;
+    border-top: solid $border;
+}
+
+#config-field-homes,
+#config-edit-hint,
+#config-edit-preview-box,
+#config-sync-preview,
+#config-conflict-label,
+#config-conflict-note,
+.config-hint {
+    height: auto;
+}
+
+.config-hint,
+#config-edit-hint,
+#config-conflict-note {
+    color: $text-muted;
+}
+
+#config-conflict-label.resolved {
+    color: $success;
+    text-style: bold;
+}
+
+#config-conflict-actions {
+    height: auto;
+    margin-top: 0;
+    align-vertical: middle;
+}
+
+#config-edit-scope-row {
+    height: auto;
+    align-vertical: middle;
+}
+
+#config-edit-target-label {
+    width: auto;
+    height: 1;
+    margin-right: 1;
+    color: $text-muted;
+}
+
+#config-edit-target {
+    width: 1fr;
+    min-width: 12;
+}
+
+#config-edit-value-row {
+    height: auto;
+    margin-top: 0;
+}
+
+#config-edit-input {
+    width: 1fr;
+    height: 1;
+    border: none;
+    padding: 0 1;
+    background: $panel;
+    color: $text;
+}
+
+#config-edit-input > .input--placeholder {
+    color: $text-muted;
+}
+
+#config-edit-input:focus {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #config-edit-input {
+    background: ansi_black;
+    color: ansi_default;
+}
+
+.-theme-terminal-ansi #config-edit-input:focus {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+Screen.monochrome #config-edit-input:focus,
+ConfigSyncScreen.monochrome #config-edit-input:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+#config-edit-actions {
+    layout: horizontal;
+    height: 1;
+    margin-top: 0;
+}
+
+ConfigPanel.config-very-narrow #config-edit-actions {
+    layout: grid;
+    grid-size: 2 2;
+    grid-rows: 1 1;
+    grid-gutter: 0 1;
+    height: 2;
+}
+
+#config-edit-preview-box {
+    margin-top: 0;
+    padding: 0 1;
+    background: $panel;
+    border-left: solid $primary;
+}
+
+.-theme-terminal-ansi #config-edit-preview-box {
+    background: ansi_black;
+}
+
+#config-sync-preview.stale {
+    color: $text-muted;
+    opacity: 0.65;
+}
+
+#config-reveal-row {
+    height: 1;
+    margin-top: 0;
+}
+
 
 ConfigSyncScreen {
     align: center middle;
