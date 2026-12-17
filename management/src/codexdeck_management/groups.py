@@ -205,35 +205,37 @@ class GroupPicker(QuotaDialog):
 
     def compose(self) -> ComposeResult:
         en = self._lang() == "en"
-        with VerticalScroll(classes="quota-dialog-body"):
+        with Vertical(classes="quota-dialog-card"):
             yield Static("Rotation Groups" if en else "轮换组", classes="quota-dialog-title")
-            if self.override is not None:
-                if en:
-                    override_label = self.override or "All Homes"
-                    yield Static(Text(f"Env override · {override_label}"))
-                else:
-                    yield Static(Text(f"环境覆盖 · {self.override or '统计全部 Home'}"))
-            if self.state.selected is not None and self.state.selected not in self.state.groups:
-                msg = (
-                    f"Saved group missing · {self.state.selected}"
-                    if en
-                    else f"已保存的组不存在 · {self.state.selected}"
-                )
-                yield Static(Text(msg))
-            yield OptionList(*(self._option(name, en) for name in self.names), id="quota-group-list")
-            with Horizontal(classes="quota-dialog-actions"):
-                label = "Enable" if en else "启用"
+            with VerticalScroll(classes="quota-dialog-body"):
                 if self.override is not None:
-                    label = "Save choice" if en else "保存选择"
-                yield Button(label, id="quota-group-choose", variant="primary")
-                yield Button("Edit" if en else "编辑", id="quota-group-edit")
-                yield Button("New" if en else "新建", id="quota-group-new")
-                yield Button("Back" if en else "返回", id="quota-cancel")
-            with Horizontal(classes="quota-dialog-actions"):
-                yield Button("Rename" if en else "重命名", id="quota-group-rename")
-                yield Button("Duplicate" if en else "复制", id="quota-group-copy")
-                yield Button("Delete" if en else "删除", id="quota-group-delete", variant="error")
-            yield Static(id="quota-group-preview", classes="quota-dialog-detail")
+                    if en:
+                        override_label = self.override or "All Homes"
+                        yield Static(Text(f"Env override · {override_label}"))
+                    else:
+                        yield Static(Text(f"环境覆盖 · {self.override or '统计全部 Home'}"))
+                if self.state.selected is not None and self.state.selected not in self.state.groups:
+                    msg = (
+                        f"Saved group missing · {self.state.selected}"
+                        if en
+                        else f"已保存的组不存在 · {self.state.selected}"
+                    )
+                    yield Static(Text(msg))
+                yield OptionList(*(self._option(name, en) for name in self.names), id="quota-group-list")
+                yield Static(id="quota-group-preview", classes="quota-dialog-detail")
+            with Vertical(classes="quota-dialog-footer"):
+                with Horizontal(classes="quota-dialog-actions"):
+                    label = "Enable" if en else "启用"
+                    if self.override is not None:
+                        label = "Save choice" if en else "保存选择"
+                    yield Button(label, id="quota-group-choose", variant="primary")
+                    yield Button("Edit" if en else "编辑", id="quota-group-edit")
+                    yield Button("New" if en else "新建", id="quota-group-new")
+                    yield Button("Back Esc" if en else "返回 Esc", id="quota-cancel")
+                with Horizontal(classes="quota-dialog-actions"):
+                    yield Button("Rename" if en else "重命名", id="quota-group-rename")
+                    yield Button("Duplicate" if en else "复制", id="quota-group-copy")
+                    yield Button("Delete" if en else "删除", id="quota-group-delete", variant="error")
 
     def on_mount(self) -> None:
         super().on_mount()
@@ -300,16 +302,18 @@ class GroupNameDialog(QuotaDialog):
             title = "Duplicate group" if en else "复制组"
         else:
             title = "Rename group" if en else "重命名组"
-        with VerticalScroll(classes="quota-dialog-body"):
+        with Vertical(classes="quota-dialog-card"):
             yield Static(Text(f"{title} · {self.source}"), classes="quota-dialog-title")
-            yield Input(
-                placeholder="New group name" if en else "新组名",
-                max_length=48, compact=True, id="quota-group-new-name",
-            )
-            yield Static(id="quota-edit-status")
-            with Horizontal(classes="quota-dialog-actions"):
-                yield Button("Save" if en else "保存", id="quota-group-name-save", variant="primary")
-                yield Button("Back" if en else "返回", id="quota-cancel")
+            with VerticalScroll(classes="quota-dialog-body"):
+                yield Input(
+                    placeholder="New group name" if en else "新组名",
+                    max_length=48, compact=True, id="quota-group-new-name",
+                )
+                yield Static(id="quota-edit-status")
+            with Vertical(classes="quota-dialog-footer"):
+                with Horizontal(classes="quota-dialog-actions"):
+                    yield Button("Save" if en else "保存", id="quota-group-name-save", variant="primary")
+                    yield Button("Back Esc" if en else "返回 Esc", id="quota-cancel")
 
     def _submit(self, name: str) -> None:
         name = name.strip()
@@ -360,55 +364,61 @@ class GroupEditor(QuotaDialog):
             if en
             else (f"编辑轮换组 · {self.group_name}" if self.group_name else "新建轮换组")
         )
-        with VerticalScroll(classes="quota-dialog-body quota-group-editor"):
+        with Vertical(classes="quota-dialog-card quota-group-editor"):
             yield Static(Text(title), classes="quota-dialog-title")
-            if not self.group_name:
-                yield Input(
-                    placeholder="Group name" if en else "组名",
-                    max_length=48,
-                    compact=True,
-                    id="quota-group-name",
+            with VerticalScroll(classes="quota-dialog-body"):
+                if not self.group_name:
+                    yield Input(
+                        placeholder="Group name" if en else "组名",
+                        max_length=48,
+                        compact=True,
+                        id="quota-group-name",
+                    )
+                with Horizontal(id="quota-group-columns"):
+                    with Vertical(classes="quota-group-column"):
+                        yield Static("In group · order" if en else "组内 · 轮换顺序")
+                        yield SelectionList[str](id="quota-group-members")
+                    with Vertical(classes="quota-group-column"):
+                        yield Static("Available" if en else "未加入")
+                        yield SelectionList[str](id="quota-group-unjoined")
+                with Horizontal(classes="quota-dialog-actions"):
+                    yield Button("Add" if en else "加入", id="quota-add")
+                    yield Button("Remove" if en else "移除", id="quota-remove")
+                    yield Button("Up" if en else "上移", id="quota-up")
+                    yield Button("Down" if en else "下移", id="quota-down")
+                    yield Button("Undo" if en else "撤销", id="quota-undo", disabled=True)
+                with Horizontal(classes="quota-dialog-actions"):
+                    yield Input(
+                        placeholder="Index" if en else "目标序号",
+                        compact=True,
+                        id="quota-position",
+                    )
+                    yield Button("Move" if en else "移至", id="quota-move")
+                    yield Button("Swap" if en else "交换", id="quota-swap")
+                with Horizontal(id="quota-sort", classes="quota-dialog-actions"):
+                    for mode, (_, _, zh, english) in SORT_MODES.items():
+                        direction = "asc" if mode.endswith("+") else "desc"
+                        yield Button(english if en else zh, id=f"quota-sort-{mode[0]}-{direction}")
+                yield MarkedCheckbox(
+                    "Auto-join new Homes" if en else "自动加入新 Home",
+                    value=self.automatic,
+                    id="quota-auto-join",
                 )
-            with Horizontal(id="quota-group-columns"):
-                with Vertical(classes="quota-group-column"):
-                    yield Static("In group · order" if en else "组内 · 轮换顺序")
-                    yield SelectionList[str](id="quota-group-members")
-                with Vertical(classes="quota-group-column"):
-                    yield Static("Available" if en else "未加入")
-                    yield SelectionList[str](id="quota-group-unjoined")
-            with Horizontal(classes="quota-dialog-actions"):
-                yield Button("Add" if en else "加入", id="quota-add")
-                yield Button("Remove" if en else "移除", id="quota-remove")
-                yield Button("Up" if en else "上移", id="quota-up")
-                yield Button("Down" if en else "下移", id="quota-down")
-                yield Button("Undo" if en else "撤销", id="quota-undo")
-            with Horizontal(classes="quota-dialog-actions"):
-                yield Input(
-                    placeholder="Index" if en else "目标序号",
-                    compact=True,
-                    id="quota-position",
-                )
-                yield Button("Move" if en else "移至", id="quota-move")
-                yield Button("Swap" if en else "交换", id="quota-swap")
-            with Horizontal(id="quota-sort", classes="quota-dialog-actions"):
-                for mode, (_, _, zh, english) in SORT_MODES.items():
-                    direction = "asc" if mode.endswith("+") else "desc"
-                    yield Button(english if en else zh, id=f"quota-sort-{mode[0]}-{direction}")
-            yield MarkedCheckbox(
-                "Auto-join new Homes" if en else "自动加入新 Home",
-                value=self.automatic,
-                id="quota-auto-join",
-            )
-            yield Static("", id="quota-edit-status")
-            with Horizontal(classes="quota-dialog-actions"):
-                yield Button("Save" if en else "保存", id="quota-group-save", variant="primary")
-                if self.group_name:
-                    yield Button("Delete" if en else "删除组", id="quota-group-delete", variant="error")
-                yield Button("Back" if en else "返回", id="quota-cancel")
+                yield Static("", id="quota-edit-status")
+            with Vertical(classes="quota-dialog-footer"):
+                with Horizontal(classes="quota-dialog-actions"):
+                    yield Button("Save" if en else "保存", id="quota-group-save", variant="primary")
+                    yield Button("Back Esc" if en else "返回 Esc", id="quota-cancel")
+                    if self.group_name:
+                        yield Button("Delete" if en else "删除组", id="quota-group-delete", variant="error")
 
     def on_mount(self) -> None:
         super().on_mount()
         self._display_members()
+        self._sync_undo()
+
+    def _sync_undo(self) -> None:
+        self.query_one("#quota-undo", Button).disabled = not self.history
 
     def _display_members(self, highlight: int | None = None) -> None:
         en = self._lang() == "en"
@@ -431,6 +441,7 @@ class GroupEditor(QuotaDialog):
         self.history.append((self.members, self.automatic))
         self.members = members
         self._display_members(highlight)
+        self._sync_undo()
         self.query_one("#quota-edit-status", Static).update("")
 
     def _reorder(self, index: int | None, action: str) -> None:
@@ -459,6 +470,16 @@ class GroupEditor(QuotaDialog):
         if event.value != self.automatic:
             self.history.append((self.members, self.automatic))
             self.automatic = event.value
+            self._sync_undo()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "quota-position":
+            joined = self.query_one("#quota-group-members", SelectionList)
+            index = self.members.index(joined.selected[0]) if joined.selected else joined.highlighted
+            try:
+                self._reorder(index, "quota-move")
+            except (OSError, ValueError) as error:
+                self.query_one("#quota-edit-status", Static).update(Text(str(error)))
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         action = event.button.id
@@ -479,10 +500,21 @@ class GroupEditor(QuotaDialog):
                 self.query_one("#quota-edit-status", Static).update(Text(label + note))
             elif action == "quota-add":
                 selected = set(others.selected)
+                if not selected and others.highlighted is not None:
+                    available = [name for name in self.refs if name not in self.members]
+                    if 0 <= others.highlighted < len(available):
+                        selected = {available[others.highlighted]}
                 self._update([*self.members, *(name for name in self.refs if name in selected)])
             elif action == "quota-remove":
+                selected = set(joined.selected)
+                if (
+                    not selected
+                    and joined.highlighted is not None
+                    and 0 <= joined.highlighted < len(self.members)
+                ):
+                    selected = {self.members[joined.highlighted]}
                 self._update(
-                    [name for name in self.members if name not in joined.selected],
+                    [name for name in self.members if name not in selected],
                     joined.highlighted,
                 )
             elif action in {"quota-up", "quota-down", "quota-swap", "quota-move"}:
@@ -494,6 +526,7 @@ class GroupEditor(QuotaDialog):
                 with checkbox.prevent(Checkbox.Changed):
                     checkbox.value = self.automatic
                 self._display_members(joined.highlighted)
+                self._sync_undo()
                 self.query_one("#quota-edit-status", Static).update("")
             elif action == "quota-group-delete" and self.group_name:
                 self.dismiss(GroupEdit(self.group_name, group_value(self.state, self.group_name), None))
