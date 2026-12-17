@@ -1,0 +1,188 @@
+"""F4 configuration sync dialog backed by the shared config sync service."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from textual import on
+from textual.app import ComposeResult
+from textual.containers import Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Button, Checkbox, Select, Static
+
+from codex_auto import config_sync
+from codex_auto.config_fields import GROUPS
+
+from . import config_panel_view as view
+from .panel_common import Choice, ChoiceDialog
+from .tasks import submit
+
+
+class ConfigSyncScreen(ModalScreen):
+    CSS_PATH = "config_panel.tcss"
+    BINDINGS = [("escape", "close", "Close")]
+    AUTO_FOCUS = "#config-preview"
+
+    def __init__(self, directory: Path, lang: str) -> None:
+        super().__init__()
+        self.directory = directory
+        self.lang = lang
+        self._available = True
+        try:
+            self._enabled, self._saved_groups = config_sync.preferences(directory)
+        except (OSError, ValueError):
+            self._available = False
+            self._enabled, self._saved_groups = False, ()
+        self._working = False
+        self._plan: config_sync.Plan | None = None
+        self._options: dict[str, dict[str, bool]] = {}
+        self._resolutions: dict[str, str] = {}
+
+    def _text(self, key: str) -> str:
+        return view.config_text(self.lang, key)
+
+    def compose(self) -> ComposeResult:
+        return view.compose_dialog(self.lang, self._enabled, self._saved_groups, self._available)
+
+    def on_mount(self) -> None:
+        for action in self.query("#config-actions Button"):
+            action.styles.line_pad = 0
+        self._controls()
+
+    def _groups(self) -> tuple[str, ...]:
+        return tuple(group for group in GROUPS
+                     if self.query_one(f"#config-group-{group}", Checkbox).value)
+
+    def _controls(self) -> None:
+        locked = self._working or not self._available
+        groups = self._groups()
+        for widget in self.query("MarkedCheckbox, Select"):
+            widget.disabled = locked
+        self.query_one("#config-preview", Button).disabled = locked or not groups
+        self.query_one("#config-save", Button).disabled = locked or not groups
+        self.query_one("#config-close", Button).disabled = self._working
+        plan = self._plan
+        self.query_one("#config-apply", Button).disabled = locked or not (
+            plan and (any(plan.changes.values()) or plan.baseline_changed)
+        )
+
+    def _status(self, key: str) -> None:
+        self.query_one("#config-status", Static).update(self._text(key))
+
+    def action_close(self) -> None:
+        if not self._working:
+            self.dismiss()
+
+    async def _clear_preview(self) -> None:
+        self._plan = None
+        self._options.clear()
+        self._resolutions.clear()
+        self.query_one("#config-summary", Static).update("")
+        await self.query_one("#config-conflicts", Vertical).remove_children()
+
+    @on(Checkbox.Changed, "MarkedCheckbox")
+    async def _group_changed(self, event: Checkbox.Changed) -> None:
+        if (event.checkbox.id or "").startswith("config-group-"):
+            await self._clear_preview()
+            self._status("refresh")
+            self._controls()
+
+    @on(Select.Changed, "#config-conflicts Select")
+    def _source_changed(self, event: Select.Changed) -> None:
+        if event.select.parent is not self.query_one("#config-conflicts", Vertical):
+            return
+        index = int((event.select.id or "").removeprefix("config-source-"))
+        if index >= len(self._options):
+            return
+        field = tuple(self._options)[index]
+        source = event.value if isinstance(event.value, str) else None
+        if source == self._resolutions.get(field):
+            return
+        if source is None:
+            self._resolutions.pop(field, None)
+        else:
+            self._resolutions[field] = source
+        self._plan = None
+        self._status("refresh")
+        self._controls()
+
+    async def _show_plan(self, plan: config_sync.Plan) -> None:
+        for field, homes in plan.conflicts.items():
+            self._options[field] = {home: home in plan.deletions.get(field, ()) for home in homes}
+            if self._resolutions.get(field) not in self._options[field]:
+                self._resolutions.pop(field, None)
+        self._plan = plan
+        self.query_one("#config-summary", Static).update(view.plan_summary(self.lang, plan))
+        conflicts = self.query_one("#config-conflicts", Vertical)
+        await conflicts.remove_children()
+        await conflicts.mount(*(
+            widget for index, (field, homes) in enumerate(self._options.items())
+            for widget in view.conflict_controls(self.lang, index, field, homes, self._resolutions.get(field))
+        ))
+        self._working = False
+        self._status("review")
+        self._controls()
+
+    def _run(self, work, done, *, lane="exclusive") -> None:
+        def failed(_error: str) -> None:
+            self._working = False
+            self._status("failed")
+            self._controls()
+
+        if submit(self, view.CONFIG_TITLE[self.lang], work, done, failed=failed, lane=lane):
+            self._working = True
+            self._status("working")
+            self._controls()
+        else:
+            self._status("busy")
+
+    def _preview(self) -> None:
+        groups, resolutions = self._groups(), self._resolutions.copy()
+        self._plan = None
+        self._run(lambda _: config_sync.preview(self.directory, groups, resolutions),
+                  lambda plan: self.call_later(self._show_plan, plan), lane="read")
+        self._controls()
+
+    async def _applied(self) -> None:
+        await self._clear_preview()
+        self._working = False
+        self._status("applied")
+        self._controls()
+
+    def _apply(self) -> None:
+        if self._plan is not None:
+            plan, self._plan = self._plan, None
+            self._run(lambda _: config_sync.apply(plan), lambda _: self.call_later(self._applied))
+            self._controls()
+
+    def _save(self) -> None:
+        enabled = self.query_one("#config-auto", Checkbox).value
+        groups = self._groups()
+
+        def saved(_result) -> None:
+            self._enabled, self._saved_groups = enabled, groups
+            self._working = False
+            self._status("saved")
+            self._controls()
+
+        def confirm(choice: str | None) -> None:
+            if choice == "config-enable":
+                self._run(lambda _: config_sync.save_preferences(self.directory, enabled, groups), saved)
+
+        if enabled and (not self._enabled or set(groups).difference(self._saved_groups)):
+            title = self._text("expand" if self._enabled else "enable")
+            self.app.push_screen(ChoiceDialog(title, self._text("warning"), (
+                Choice("config-enable", self._text("save"), "warning"),
+            )), confirm)
+        else:
+            confirm("config-enable")
+
+    @on(Button.Pressed)
+    def _choose(self, event: Button.Pressed) -> None:
+        event.stop()
+        actions = {
+            "config-preview": self._preview, "config-apply": self._apply,
+            "config-save": self._save, "config-close": self.action_close,
+        }
+        if not self._working and event.button.id in actions:
+            actions[event.button.id]()
