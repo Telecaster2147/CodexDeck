@@ -5,19 +5,21 @@ from pathlib import Path
 import pytest
 from rich.cells import cell_len
 from textual.app import App, ComposeResult
-from textual.widgets import Button, Checkbox, Select, Static
+from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
 
 from codex_auto import config_sync
 from codexdeck_management import tasks
-from codexdeck_management.config_panel import ConfigSyncScreen
+from codexdeck_management.config_panel import ConfigPanel, ConfigSyncScreen
 from codexdeck_management.maintenance import MaintenancePage
 from codexdeck_management.panel_common import ChoiceDialog
 
+_CSS_DIR = Path(__file__).parent.parent / "src/codexdeck_management"
+
 
 class ConfigHarness(App):
-    CSS_PATH = Path(__file__).parent.parent / "src/codexdeck_management/maintenance.tcss"
+    CSS_PATH = [_CSS_DIR / "config_panel.tcss", _CSS_DIR / "maintenance.tcss"]
 
-    def __init__(self, lang):
+    def __init__(self, lang: str = "zh") -> None:
         super().__init__()
         self.language = lang
 
@@ -32,8 +34,11 @@ def config_homes(tmp_path, monkeypatch):
     for path in paths:
         path.parent.mkdir(parents=True)
     for key, value in {
-        "HOME": tmp_path, "CODEX_AUTO_DIR": auto, "XDG_STATE_HOME": tmp_path / "state",
-        "XDG_CONFIG_HOME": tmp_path / "config", "XDG_CACHE_HOME": tmp_path / "cache",
+        "HOME": tmp_path,
+        "CODEX_AUTO_DIR": auto,
+        "XDG_STATE_HOME": tmp_path / "state",
+        "XDG_CONFIG_HOME": tmp_path / "config",
+        "XDG_CACHE_HOME": tmp_path / "cache",
         "XDG_DATA_HOME": tmp_path / "data",
     }.items():
         monkeypatch.setenv(key, str(value))
@@ -41,37 +46,83 @@ def config_homes(tmp_path, monkeypatch):
     return auto, *paths
 
 
-async def wait_status(screen, pilot, expected):
-    status = screen.query_one("#config-status", Static)
-    for _ in range(40):
+async def wait_status(container, pilot, expected: str) -> None:
+    status = container.query_one("#config-status", Static)
+    for _ in range(60):
         if expected in str(status.content):
             return
         await pilot.pause(0.025)
     assert expected in str(status.content)
 
 
-@pytest.mark.parametrize(("lang", "label"), [("en", "Config Sync"), ("zh", "配置同步")])
-def test_f4_button_and_narrow_layout(config_homes, lang, label):
+def _select_field(panel: ConfigPanel, key: str) -> None:
+    table = panel.query_one("#config-field-table", DataTable)
+    assert panel._snapshot is not None
+    for idx, row in enumerate(panel._snapshot.fields):
+        if row.key == key:
+            table.move_cursor(row=idx, animate=False)
+            return
+    raise AssertionError(f"Field {key!r} not found in table")
+
+
+@pytest.mark.parametrize(
+    ("lang", "tools_label", "config_label"),
+    [("en", "Maintenance Tools", "Shared Config"), ("zh", "维护工具", "共享配置")],
+)
+def test_f4_subtab_embedded_switching_and_narrow_layout(
+    config_homes, lang, tools_label, config_label
+):
+    _, primary, child = config_homes
+    primary.write_text('model_reasoning_effort = "high"\n[tui]\nvim_mode_default = true\n')
+    child.write_text('model_reasoning_effort = "low"\n[tui]\nvim_mode_default = false\n')
+
     async def run():
         app = ConfigHarness(lang)
         async with app.run_test(size=(50, 20)) as pilot:
-            entry = app.query_one("#maintenance-config", Button)
-            assert str(entry.label) == label
-            assert await pilot.click("#maintenance-config")
-            assert isinstance(screen := app.screen, ConfigSyncScreen)
-            assert str(screen.query_one("#config-title", Static).content) == label
-            assert [screen.query_one(f"#config-group-{group}", Checkbox).value
-                    for group in ("ui", "presets", "keymap", "model", "agents")
-                    ] == [True, True, True, False, False]
-            assert screen.query_one("#config-apply", Button).disabled
-            assert screen.query_one("#config-body").region.height >= 4
-            footer = screen.query_one("#config-actions")
-            for button in footer.query(Button):
-                assert button.region in footer.region
-                assert cell_len(str(button.label)) <= button.content_size.width
+            await pilot.pause()
+            page = app.query_one(MaintenancePage)
+            # Standalone floating card in Tab 1 is gone; top sub-tabs exist.
+            assert not page.query("#maintenance-config-card")
+            tab_tools = page.query_one("#maint-tab-tools", Button)
+            tab_config = page.query_one("#maint-tab-config", Button)
+            assert str(tab_tools.label) == tools_label
+            assert str(tab_config.label) == config_label
+            assert page.active_tab == "tools"
+            assert not page.query_one("#maintenance-config-panel", ConfigPanel).display
+
+            # Click Tab 2 -> embedded ConfigPanel opens inline (NO modal!)
+            assert await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            assert app.screen is app.default_screen
+            assert page.active_tab == "config"
+            panel = page.query_one("#maintenance-config-panel", ConfigPanel)
+            assert panel.display
+            assert panel.has_class("config-narrow") and panel.has_class("config-very-narrow")
+            assert [
+                panel.query_one(f"#config-group-{group}", Checkbox).value
+                for group in ("ui", "presets", "keymap", "model", "agents")
+            ] == [True, True, True, False, False]
+            assert panel.query_one("#config-apply", Button).disabled
+
+            # Verify zero horizontal overflow / button label clipping at 50x20
+            action_row = panel.query_one("#config-action-row")
+            for btn in action_row.query(Button):
+                assert btn.region.right <= 50
+                assert cell_len(str(btn.label)) <= btn.content_size.width
+
+            # Escape returns cleanly to Tab 1
             await pilot.press("escape")
-            assert isinstance(app.query_one(MaintenancePage), MaintenancePage)
-            assert not isinstance(app.screen, ConfigSyncScreen)
+            await pilot.pause()
+            assert page.active_tab == "tools"
+            assert not panel.display
+
+            # 'c' toggles directly to Tab 2 and back to Tab 1
+            await pilot.press("c")
+            await pilot.pause()
+            assert page.active_tab == "config" and panel.display
+            await pilot.press("c")
+            await pilot.pause()
+            assert page.active_tab == "tools" and not panel.display
 
     asyncio.run(run())
 
