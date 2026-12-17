@@ -278,160 +278,71 @@ QuotaPage #quota-detail-title {
     height: 1;
     color: $text-muted;
     text-style: bold;
-    border-bottom: solid $border;
-    margin-bottom: 1;
 }
 
-QuotaPage #quota-detail-panel:focus-within #quota-detail-title {
-    color: $primary;
+QuotaPage #quota-detail-scroll {
+    height: 1fr;
+    scrollbar-size: 1 1;
 }
 
 QuotaPage #quota-detail {
     height: auto;
-    min-height: 2;
-    max-height: 6;
-    color: $text;
 }
 
 QuotaPage #quota-card-actions {
     layout: grid;
-    grid-size: 3 2;
+    grid-size: 4 2;
     grid-rows: 1;
     grid-gutter: 0 1;
-    height: auto;
+    height: 2;
 }
 
 QuotaPage #quota-card-actions Button {
     width: 1fr;
-    min-width: 0;
-    height: 1;
-    margin-right: 0;
-    padding: 0 1;
+    margin: 0;
+    padding: 0;
 }
 
-QuotaPage.quota-wide #quota-toolbar {
-    layout: horizontal;
-    height: 1;
-}
-
-QuotaPage.quota-wide #quota-toolbar-left {
+QuotaPage #quota-management #quota-toggle {
     width: 1fr;
-    height: 1;
 }
 
-QuotaPage.quota-wide #quota-toolbar-right {
-    width: auto;
-    height: 1;
-}
-
-QuotaPage.quota-wide #quota-toolbar-right Button {
-    margin-right: 0;
-    margin-left: 1;
+QuotaPage.quota-mini #quota-management Button {
+    padding: 0;
 }
 
 QuotaPage.quota-wide #quota-workspace {
     layout: horizontal;
 }
 
+QuotaPage.quota-wide #quota-list-panel,
+QuotaPage.quota-wide #quota-detail-panel {
+    border: round $border;
+    padding: 0 1;
+}
+
+QuotaPage.quota-wide #quota-list-panel:focus-within,
+QuotaPage.quota-wide #quota-detail-panel:focus-within {
+    border: round $primary;
+}
+
 QuotaPage.quota-wide #quota-list-panel {
     width: 3fr;
-    height: 1fr;
-    padding: 0 1;
 }
 
 QuotaPage.quota-wide #quota-detail-panel {
     width: 2fr;
     min-width: 36;
-    height: 1fr;
     margin-left: 1;
-    padding: 0 1;
 }
 
 QuotaPage.quota-wide #quota-detail-title {
     display: block;
 }
 
-QuotaPage.quota-wide #quota-detail {
-    height: 1fr;
-    max-height: 12;
-}
-
 QuotaPage.quota-wide #quota-card-actions {
-    layout: grid;
-    grid-size: 2 3;
-    grid-rows: 1;
-    grid-gutter: 0 1;
-    margin-top: 1;
-}
-
-.quota-dialog #quota-auto-join:focus {
-    background: $primary 18%;
-    color: $primary;
-    text-style: bold;
-}
-
-.quota-dialog #quota-auto-join:focus > .toggle--label {
-    background: transparent;
-    color: $primary;
-    text-style: bold;
-}
-
-Screen.monochrome .quota-dialog #quota-auto-join:focus {
-    background: transparent;
-    color: $text;
-    text-style: reverse bold;
-}
-
-QuotaPage.quota-narrow #quota-toolbar {
-    layout: vertical;
-    height: auto;
-}
-
-QuotaPage.quota-narrow #quota-toolbar-left,
-QuotaPage.quota-narrow #quota-toolbar-right {
-    width: 100%;
-    height: 1;
-}
-
-QuotaPage.quota-narrow #quota-workspace {
-    layout: vertical;
-}
-
-QuotaPage.quota-narrow #quota-list-panel {
-    width: 100%;
-    height: 1fr;
-    min-height: 5;
-    padding: 0;
-}
-
-QuotaPage.quota-narrow #quota-detail-panel {
-    width: 100%;
-    height: auto;
-    margin-left: 0;
-    padding: 0 1;
-}
-
-QuotaPage.quota-narrow #quota-detail-title {
-    display: none;
-}
-
-QuotaPage.quota-narrow #quota-detail {
-    max-height: 3;
-}
-
-QuotaPage.quota-narrow #quota-card-actions {
-    layout: grid;
-    grid-size: 3 2;
-    grid-rows: 1;
-    grid-gutter: 0 1;
-}
-
-QuotaPage.quota-mini #quota-detail-panel {
-    padding: 0;
-}
-
-QuotaPage.quota-mini #quota-card-actions Button {
-    padding: 0;
+    grid-size: 2 4;
+    height: 4;
 }
 
 QuotaPage #quota-receipt {
@@ -451,6 +362,24 @@ QuotaPage #quota-receipt.receipt-warn {
 
 QuotaPage #quota-receipt.receipt-error {
     color: $error;
+}
+
+.quota-dialog #quota-auto-join:focus {
+    background: $primary 18%;
+    color: $primary;
+    text-style: bold;
+}
+
+.quota-dialog #quota-auto-join:focus > .toggle--label {
+    background: transparent;
+    color: $primary;
+    text-style: bold;
+}
+
+Screen.monochrome .quota-dialog #quota-auto-join:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
 }
 
 .quota-dialog {
@@ -613,11 +542,10 @@ QuotaPage #quota-receipt.receipt-error {
     padding: 0;
 }
 
-QuotaPage #quota-single-action {
-    height: 1;
+QuotaPage #quota-refresh, QuotaPage #quota-wake,
+QuotaPage #quota-edit, QuotaPage #quota-activate {
+    width: 1fr;
 }
-
-QuotaPage #quota-single-action Button {
-    width: 100%;
-    margin: 0;
+QuotaPage #quota-management Button {
+    padding: 0;
 }
