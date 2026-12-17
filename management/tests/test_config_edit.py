@@ -324,3 +324,159 @@ def test_preview_and_apply_edit_all_homes_converges_baseline(multi_homes):
     # Repeating the exact same edit is a clean no-op
     noop = edit.preview_edit(directory, "model_reasoning_effort", "medium")
     assert noop.no_op and not noop.changes and not noop.baseline_changed
+
+
+def test_single_home_edit_then_converging_edit_and_unset_removed_baseline(multi_homes):
+    directory, main, work, backup = multi_homes
+    # Start converged on all 3 Homes
+    edit.apply_edit(edit.preview_edit(directory, "tui.vim_mode_default", True))
+    assert not sync.preview(directory, ("ui",)).changes
+
+    # Edit ONLY work -> False (diverges from .codex & backup, baseline stays at True)
+    single = edit.preview_edit(directory, "tui.vim_mode_default", False, targets=("work",))
+    assert single.targets == ("work",)
+    assert single.changes == {"work": (True, False)}
+    assert not single.baseline_changed and not single.no_op
+    edit.apply_edit(single)
+
+    assert tomllib.loads(work.read_text())["tui"]["vim_mode_default"] is False
+    assert tomllib.loads(main.read_text())["tui"]["vim_mode_default"] is True
+
+    # config_sync sees work as a clean 1-way edit from baseline, NOT a false conflict
+    sync_plan = sync.preview(directory, ("ui",))
+    assert not sync_plan.conflicts
+    assert sync_plan.sources == {"tui.vim_mode_default": "work"}
+    assert sync_plan.changes == {
+        ".codex": {"tui.vim_mode_default": False},
+        "backup": {"tui.vim_mode_default": False},
+    }
+
+    # Edit remaining Homes -> False so all converge again
+    converge = edit.preview_edit(
+        directory, "tui.vim_mode_default", False, targets=(".codex", "backup")
+    )
+    assert converge.baseline_changed
+    edit.apply_edit(converge)
+    assert not sync.preview(directory, ("ui",)).changes
+    assert not sync.preview(directory, ("ui",)).conflicts
+    assert not sync.preview(directory, ("ui",)).baseline_changed
+
+    # Clear/unset across all Homes -> records `removed` baseline so old copies don't resurrect it
+    clear_plan = edit.preview_edit(directory, "tui.vim_mode_default", None)
+    assert clear_plan.baseline_changed and not clear_plan.no_op
+    assert clear_plan.changes == {
+        ".codex": (False, edit.UNSET),
+        "backup": (False, edit.UNSET),
+        "work": (False, edit.UNSET),
+    }
+    edit.apply_edit(clear_plan)
+    for path in (main, work, backup):
+        assert "vim_mode_default" not in tomllib.loads(path.read_text()).get("tui", {})
+
+    after_clear = sync.preview(directory, ("ui",))
+    assert not after_clear.changes and not after_clear.conflicts and not after_clear.baseline_changed
+
+    # Newly imported Home carrying the old False value is cleaned instead of resurrecting it
+    clone = work.parent.parent / "imported"
+    clone.mkdir()
+    (clone / "config.toml").write_text("[tui]\nvim_mode_default = false\n")
+    resurrect_check = sync.preview(directory, ("ui",))
+    assert not resurrect_check.conflicts
+    assert resurrect_check.changes == {"imported": {"tui.vim_mode_default": None}}
+
+
+def test_clear_unbaselined_field_and_presets_keymap_clear_only(multi_homes):
+    directory, main, work, _ = multi_homes
+    main.write_text(
+        '[tui.presets.0]\nlabel = "Secret"\ninput = "PRIVATE_PRESET_BODY"\n'
+        '[tui.keymap.chat]\nopen_presets = "alt-p"\n'
+    )
+
+    # Non-None direct edit on presets / keymap is rejected
+    with pytest.raises(ValueError) as exc:
+        edit.preview_edit(directory, "tui.presets.0", {"input": "NEW_SECRET_PROMPT"})
+    assert "NEW_SECRET_PROMPT" not in str(exc.value)
+    with pytest.raises(ValueError):
+        edit.preview_edit(directory, "tui.keymap.chat.open_presets", "ctrl-p")
+
+    # Clearing presets & keymap IS allowed and never leaks preset content in repr or baseline
+    clear_preset = edit.preview_edit(directory, "tui.presets.0", None)
+    assert "PRIVATE_PRESET_BODY" not in repr(clear_preset)
+    assert not clear_preset.baseline_changed  # wasn't previously baselined
+    edit.apply_edit(clear_preset)
+    assert not work.exists()  # untouched Home without config.toml stays absent
+    assert "presets" not in tomllib.loads(main.read_text()).get("tui", {})
+    assert not sync.preview(directory, ("presets",)).changes
+
+    clear_keymap = edit.preview_edit(directory, "tui.keymap.chat.open_presets", None)
+    edit.apply_edit(clear_keymap)
+    assert "open_presets" not in tomllib.loads(main.read_text()).get("tui", {}).get("keymap", {}).get("chat", {})
+    assert not sync.preview(directory, ("keymap",)).changes
+
+
+def test_toctou_fingerprint_rejects_file_baseline_and_home_drift(multi_homes):
+    directory, main, work, backup = multi_homes
+    main.write_text('model = "alpha"\n')
+    work.write_text('model = "alpha"\n')
+
+    # Drift 1: target file modified between preview and apply
+    plan1 = edit.preview_edit(directory, "model", "beta", targets=(".codex",))
+    main.write_text('model = "gamma"\n')
+    with pytest.raises(ValueError, match="请重新预览"):
+        edit.apply_edit(plan1)
+    assert tomllib.loads(main.read_text())["model"] == "gamma"
+
+    # Drift 2: non-target Home modified between preview and apply
+    plan2 = edit.preview_edit(directory, "model", "beta", targets=(".codex",))
+    work.write_text('model = "delta"\n')
+    with pytest.raises(ValueError, match="请重新预览"):
+        edit.apply_edit(plan2)
+    assert tomllib.loads(main.read_text())["model"] == "gamma"
+
+    # Drift 3: baseline changed between preview and apply
+    plan3 = edit.preview_edit(directory, "model", "beta")
+    sync.apply(sync.preview(directory, ("ui",)))
+    directory_baseline = directory / "config-sync-baseline.json"
+    directory_baseline.write_text(
+        json.dumps({"version": 1, "fields": {"tui.theme": {"hash": "0" * 64, "homes": {}}}}),
+    )
+    with pytest.raises(ValueError, match="请重新预览"):
+        edit.apply_edit(plan3)
+
+    # Drift 4: target Home removed between preview and apply
+    directory_baseline.unlink()
+    plan4 = edit.preview_edit(directory, "model", "beta", targets=("backup",))
+    shutil.rmtree(backup.parent)
+    with pytest.raises(ValueError, match="请重新预览"):
+        edit.apply_edit(plan4)
+
+    # Drift 5: new Home added between preview and apply
+    plan5 = edit.preview_edit(directory, "model", "beta")
+    (work.parent.parent / "extra").mkdir()
+    with pytest.raises(ValueError, match="请重新预览"):
+        edit.apply_edit(plan5)
+
+
+def test_rejects_invalid_targets_symlink_home_and_busy_lock(multi_homes, tmp_path):
+    directory, main, work, _ = multi_homes
+    main.write_text('model = "alpha"\n')
+
+    for bad_targets in ("work", (), ("missing_home",)):
+        with pytest.raises(ValueError):
+            edit.preview_edit(directory, "model", "beta", targets=bad_targets)
+
+    # Busy lock prevents apply_edit
+    plan = edit.preview_edit(directory, "model", "beta")
+    with sync._lock(directory):
+        with pytest.raises(OSError):
+            edit.apply_edit(plan)
+    assert tomllib.loads(main.read_text())["model"] == "alpha"
+
+    # Symlink default Home is rejected by both inspect_homes and preview_edit
+    real_main = tmp_path / "real_codex"
+    shutil.move(str(main.parent), str(real_main))
+    main.parent.symlink_to(real_main)
+    with pytest.raises(ValueError, match="链接"):
+        edit.inspect_homes(directory)
+    with pytest.raises(ValueError, match="链接"):
+        edit.preview_edit(directory, "model", "beta")
