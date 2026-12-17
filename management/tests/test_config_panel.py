@@ -127,6 +127,169 @@ def test_f4_subtab_embedded_switching_and_narrow_layout(
     asyncio.run(run())
 
 
+def test_live_values_preset_masking_and_explicit_reveal(config_homes):
+    _, primary, child = config_homes
+    secret_prompt = "Super secret private prompt body"
+    primary.write_text(
+        'model_reasoning_effort = "high"\n'
+        '[tui.presets.0]\n'
+        'label = "Daily"\n'
+        f'input = "{secret_prompt}"\n'
+    )
+    child.write_text('model_reasoning_effort = "medium"\n')
+
+    async def run():
+        app = ConfigHarness("en")
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+            assert panel.has_class("config-wide")
+            left = panel.query_one("#config-left-pane")
+            right = panel.query_one("#config-right-pane")
+            assert left.region.x < right.region.x
+
+            # Inspect model_reasoning_effort -> shows per-Home actual values & conflict dropdown values
+            _select_field(panel, "model_reasoning_effort")
+            await pilot.pause()
+            homes_text = str(panel.query_one("#config-field-homes", Static).content)
+            assert ".codex: high" in homes_text
+            assert "work: medium" in homes_text
+            assert panel.query_one("#config-conflict-section").display
+            conflict_select = panel.query_one("#config-conflict-select", Select)
+            conflict_select.focus()
+            await pilot.press("enter")
+            overlay = conflict_select.query_one("SelectOverlay")
+            opt1 = str(overlay.get_option_at_index(1).prompt)
+            opt2 = str(overlay.get_option_at_index(2).prompt)
+            assert ".codex · high" in opt1
+            assert "work · medium" in opt2
+            await pilot.press("escape")
+            await pilot.pause()
+
+            # Inspect tui.presets.0 -> masked by default everywhere
+            _select_field(panel, "tui.presets.0")
+            await pilot.pause()
+            homes_text = str(panel.query_one("#config-field-homes", Static).content)
+            assert "masked" in homes_text
+            assert "Daily" in homes_text
+            assert secret_prompt not in homes_text
+            reveal_btn = panel.query_one("#config-reveal-preset", Button)
+            assert reveal_btn.is_on_screen
+            assert str(reveal_btn.label) == "Reveal preset"
+
+            # Explicit reveal shows prompt in memory only
+            await pilot.click("#config-reveal-preset")
+            await pilot.pause()
+            homes_text = str(panel.query_one("#config-field-homes", Static).content)
+            assert secret_prompt in homes_text
+            assert str(reveal_btn.label) == "Hide preset"
+
+            # Moving to another field automatically re-masks preset
+            _select_field(panel, "model_reasoning_effort")
+            await pilot.pause()
+            _select_field(panel, "tui.presets.0")
+            await pilot.pause()
+            homes_text = str(panel.query_one("#config-field-homes", Static).content)
+            assert secret_prompt not in homes_text
+            assert "masked" in homes_text
+
+    asyncio.run(run())
+
+
+def test_direct_edit_all_kinds_clear_and_baseline_convergence(config_homes):
+    auto, primary, child = config_homes
+    primary.write_text('model_reasoning_effort = "high"\n[tui]\nvim_mode_default = true\n')
+    child.write_text('model_reasoning_effort = "low"\n[tui]\nvim_mode_default = false\n')
+
+    async def run():
+        app = ConfigHarness("en")
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+
+            # 1. Enum edit across ALL managed Homes (model_reasoning_effort -> xhigh)
+            _select_field(panel, "model_reasoning_effort")
+            await pilot.pause()
+            edit_select = panel.query_one("#config-edit-select", Select)
+            assert edit_select.display and not panel.query_one("#config-edit-input").display
+            edit_select.value = "xhigh"
+            await pilot.pause()
+            await pilot.click("#config-edit-preview")
+            await wait_status(panel, pilot, "Review edit diff")
+            diff_text = str(panel.query_one("#config-edit-preview-box", Static).content)
+            assert ".codex: high → xhigh" in diff_text
+            assert "work: low → xhigh" in diff_text
+            assert not panel.query_one("#config-edit-apply", Button).disabled
+            await pilot.click("#config-edit-apply")
+            await wait_status(panel, pilot, "Config updated")
+            assert 'model_reasoning_effort = "xhigh"' in primary.read_text()
+            assert 'model_reasoning_effort = "xhigh"' in child.read_text()
+            # Baseline converged: config_sync.preview sees 0 conflicts and 0 changes for model!
+            plan = config_sync.preview(auto, ("model",))
+            assert not plan.conflicts and not any(plan.changes.values())
+
+            # 2. Bool edit for a single Home (tui.vim_mode_default -> true on work only)
+            _select_field(panel, "tui.vim_mode_default")
+            await pilot.pause()
+            panel.query_one("#config-edit-target", Select).value = "work"
+            await pilot.pause()
+            panel.query_one("#config-edit-select", Select).value = "true"
+            await pilot.pause()
+            await pilot.click("#config-edit-preview")
+            await wait_status(panel, pilot, "Review edit diff")
+            diff_text = str(panel.query_one("#config-edit-preview-box", Static).content)
+            assert "work: false → true" in diff_text
+            assert ".codex:" not in diff_text
+            await pilot.click("#config-edit-apply")
+            await wait_status(panel, pilot, "Config updated")
+            assert "vim_mode_default = true" in child.read_text()
+
+            # 3. Int edit with validation error then valid write (agents.max_threads -> 8)
+            _select_field(panel, "agents.max_threads")
+            await pilot.pause()
+            panel.query_one("#config-edit-target", Select).value = "__all__"
+            await pilot.pause()
+            inp = panel.query_one("#config-edit-input", Input)
+            assert inp.display
+            inp.value = "not-a-number"
+            await pilot.click("#config-edit-preview")
+            await pilot.pause(0.25)
+            assert panel.query_one("#config-status", Static).has_class("status-error")
+            assert "not-a-number" not in str(panel.query_one("#config-status", Static).content)
+            assert panel.query_one("#config-edit-apply", Button).disabled
+
+            inp.value = "8"
+            await pilot.click("#config-edit-preview")
+            await wait_status(panel, pilot, "Review edit diff")
+            await pilot.click("#config-edit-apply")
+            await wait_status(panel, pilot, "Config updated")
+            assert "max_threads = 8" in primary.read_text()
+            assert "max_threads = 8" in child.read_text()
+
+            # 4. Identifier edit + Clear / Unset flow (tui.theme)
+            _select_field(panel, "tui.theme")
+            await pilot.pause()
+            inp.value = "nord-dark"
+            await pilot.click("#config-edit-preview")
+            await wait_status(panel, pilot, "Review edit diff")
+            await pilot.click("#config-edit-apply")
+            await wait_status(panel, pilot, "Config updated")
+            assert 'theme = "nord-dark"' in primary.read_text()
+
+            await pilot.click("#config-edit-clear")
+            await wait_status(panel, pilot, "Review edit diff")
+            diff_text = str(panel.query_one("#config-edit-preview-box", Static).content)
+            assert "nord-dark → (unset)" in diff_text
+            await pilot.click("#config-edit-apply")
+            await wait_status(panel, pilot, "Config updated")
+            assert "nord-dark" not in primary.read_text()
+            assert "nord-dark" not in child.read_text()
+
+    asyncio.run(run())
+
+
 def test_preview_apply_conflicts_and_live_recheck(config_homes):
     auto, primary, child = config_homes
     primary.write_text('[tui]\ntheme = "private-theme"\n')
