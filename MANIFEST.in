@@ -3,3 +3,4 @@ include CHANGELOG.md CONTRIBUTING.md
 include install.sh uninstall.sh
 recursive-include docs *.md
 prune tests
+prune docs/releases

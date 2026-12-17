@@ -35,7 +35,7 @@ def audit(names: set[str]) -> None:
             or set(path.parts).intersection({
                 "tests", ".agents", ".claude", ".codex", ".multicodex", "AGENTS.override.md",
                 "CLAUDE.md", "development", "maintainers", "screenshots", "drafts", "reports",
-                "internal", "notes", ".planning", ".planning-with-skills", ".aws",
+                "internal", "releases", "notes", ".planning", ".planning-with-skills", ".aws",
                 "..", ".env", ".git", ".local", ".venv",
                 "__pycache__", ".pytest_cache", "AGENTS.md", "auth.json", "settings.json",
                 "groups.json", "preferences.json", "linked-homes.json", "quota-recheck.json",

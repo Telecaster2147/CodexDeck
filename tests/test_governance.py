@@ -158,7 +158,7 @@ class CompatibilityBudgetTests(unittest.TestCase):
 
 
 class StaticQualityBudgetTests(unittest.TestCase):
-    def test_private_material_is_ignored_and_public_release_docs_are_not(self) -> None:
+    def test_private_release_drafts_are_ignored_and_public_guides_are_not(self) -> None:
         private_paths = (
             "management/AGENTS.md", "src/AGENTS.override.md", ".claude/settings.json", "CLAUDE.md",
             "docs/internal/notes.md", "reports/analysis.md", ".venv-deck/bin/python",
@@ -171,7 +171,7 @@ class StaticQualityBudgetTests(unittest.TestCase):
             "config/codexdeck/preferences.json", "state/codexdeck/deck-tasks.jsonl",
             "state/codex-sessions/linked-homes.json",
             "cache/codex-sessions/goal-offsets-v1.json", "state/codex-sessions/last-maintenance.json",
-            ".aws/credentials",
+            ".aws/credentials", "docs/releases/v9.8.7.md", ".local/releases/v9.8.7.en.md",
         )
         for name in private_paths:
             with self.subTest(path=name):
@@ -181,7 +181,7 @@ class StaticQualityBudgetTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0)
         for name in (
-            "docs/releases/v9.8.7.md", "tests/fixtures/rollout-sample.jsonl",
+            "tools/create_draft.sh", "tests/fixtures/rollout-sample.jsonl",
             "management/tests/fixtures/rollout-sample.jsonl", "tests/fixtures/session_index.jsonl",
             "tests/fixtures/history.jsonl", "tests/fixtures/home-rotation.json",
             "uv.lock", "management/MANIFEST.in", "management/LICENSE",
@@ -212,7 +212,7 @@ class StaticQualityBudgetTests(unittest.TestCase):
             for path in (docs_root / "reference").glob("*.md")
             if not path.name.endswith(".en.md")
         )
-        all_pairs = [*guide_bases, *reference_bases, "docs/releases/v1.0.0", f"docs/releases/v{VERSION}"]
+        all_pairs = [*guide_bases, *reference_bases]
         for path in [*docs_root.glob("*.md"), *(docs_root / "reference").glob("*.md")]:
             if path.name == "README.md":
                 continue
@@ -230,9 +230,6 @@ class StaticQualityBudgetTests(unittest.TestCase):
             en = (PROJECT_ROOT / f"{base}.en.md").read_text()
             with self.subTest(document=base):
                 target = Path(base).name
-                if base.startswith("docs/releases/"):
-                    # Release notes are also rendered outside the repository file tree.
-                    target = f"https://github.com/Telecaster2147/CodexDeck/blob/{target}/{base}"
                 self.assertIn(f"]({target}.en.md)", zh)
                 self.assertIn(f"]({target}.md)", en)
                 examples = blocks.findall(zh)
@@ -253,7 +250,8 @@ class StaticQualityBudgetTests(unittest.TestCase):
             self.assertLessEqual(len(overview.splitlines()), 350)
             self.assertIn("](docs/README.md)", overview)
             combined = [overview]
-            for doc in (*user_docs, f"docs/releases/v{VERSION}"):
+            self.assertIn(f"https://github.com/Telecaster2147/CodexDeck/releases/tag/v{VERSION}", overview)
+            for doc in user_docs:
                 self.assertIn(f"]({doc}{suffix}.md)", overview)
             for doc in user_docs:
                 text = (PROJECT_ROOT / f"{doc}{suffix}.md").read_text()
@@ -266,6 +264,8 @@ class StaticQualityBudgetTests(unittest.TestCase):
         index = (PROJECT_ROOT / "docs/README.md").read_text()
         for page in sorted((PROJECT_ROOT / "docs").rglob("*.md")):
             relative = page.relative_to(PROJECT_ROOT / "docs").as_posix()
+            if relative.startswith("releases/"):
+                continue
             if relative == "README.md":
                 continue
             with self.subTest(page=relative):
@@ -279,7 +279,7 @@ class StaticQualityBudgetTests(unittest.TestCase):
             PROJECT_ROOT / "CONTRIBUTING.md",
             PROJECT_ROOT / "management" / "README.md",
         ]
-        pages.extend((PROJECT_ROOT / "docs").rglob("*.md"))
+        pages.extend(p for p in (PROJECT_ROOT / "docs").rglob("*.md") if "releases" not in p.relative_to(PROJECT_ROOT).parts)
         for page in pages:
             text = page.read_text()
             self.assertNotIn("docs/reference/management.md", text)

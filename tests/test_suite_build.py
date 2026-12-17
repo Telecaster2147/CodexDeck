@@ -12,6 +12,7 @@ from tools.build_suite import audit, audit_sdist, normalize_sdist, version
 class PackagingTests(unittest.TestCase):
     def test_no_runtime_data_in_releases(self):
         for filename in (
+            "pkg/docs/releases/v9.8.7.md",
             "pkg/docs/development/testing.md", "pkg/docs/maintainers/runbook.md",
             "pkg/assets/screenshots/overview.png", "pkg/tests/test_cli.py", ".env.local",
             "pkg/.agents/skills/tool.md", "pkg/AGENTS.override.md", "state.sqlite-journal",
