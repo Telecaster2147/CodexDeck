@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from textual import on
+from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import Vertical
+from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Select, Static
 
@@ -16,6 +17,17 @@ from codex_auto.config_fields import GROUPS
 from . import config_panel_view as view
 from .panel_common import Choice, ChoiceDialog
 from .tasks import submit
+
+_STATUS_CLASSES = {
+    "failed": "status-error",
+    "refresh": "status-warning",
+    "busy": "status-warning",
+    "empty_groups": "status-warning",
+    "applied": "status-success",
+    "saved": "status-success",
+    "working": "status-info",
+}
+_ALL_STATUS_CLASSES = ("status-error", "status-warning", "status-success", "status-info")
 
 
 class ConfigSyncScreen(ModalScreen):
@@ -45,9 +57,23 @@ class ConfigSyncScreen(ModalScreen):
         return view.compose_dialog(self.lang, self._enabled, self._saved_groups, self._available)
 
     def on_mount(self) -> None:
+        self._sync_screen_classes()
         for action in self.query("#config-actions Button"):
             action.styles.line_pad = 0
+        self._status("failed" if not self._available else ("ready" if self._groups() else "empty_groups"))
         self._controls()
+
+    def on_resize(self, _event: events.Resize) -> None:
+        self._sync_screen_classes()
+
+    def _sync_screen_classes(self) -> None:
+        try:
+            mono = self.app.default_screen.has_class("monochrome") or bool(
+                getattr(self.app, "no_color", False)
+            )
+        except Exception:
+            mono = False
+        self.set_class(mono, "monochrome")
 
     def _groups(self) -> tuple[str, ...]:
         return tuple(group for group in GROUPS
@@ -67,7 +93,11 @@ class ConfigSyncScreen(ModalScreen):
         )
 
     def _status(self, key: str) -> None:
-        self.query_one("#config-status", Static).update(self._text(key))
+        widget = self.query_one("#config-status", Static)
+        widget.update(self._text(key))
+        tone = _STATUS_CLASSES.get(key)
+        for cls in _ALL_STATUS_CLASSES:
+            widget.set_class(cls == tone, cls)
 
     def action_close(self) -> None:
         if not self._working:
@@ -77,14 +107,23 @@ class ConfigSyncScreen(ModalScreen):
         self._plan = None
         self._options.clear()
         self._resolutions.clear()
-        self.query_one("#config-summary", Static).update("")
+        summary = self.query_one("#config-summary", Static)
+        summary.update("")
+        summary.remove_class("stale")
         await self.query_one("#config-conflicts", Vertical).remove_children()
 
     @on(Checkbox.Changed, "MarkedCheckbox")
     async def _group_changed(self, event: Checkbox.Changed) -> None:
         if (event.checkbox.id or "").startswith("config-group-"):
+            summary_text = str(self.query_one("#config-summary", Static).content)
+            had_preview = self._plan is not None or bool(self._options) or bool(summary_text)
             await self._clear_preview()
-            self._status("refresh")
+            if not self._groups():
+                self._status("empty_groups")
+            elif had_preview:
+                self._status("refresh")
+            else:
+                self._status("ready")
             self._controls()
 
     @on(Select.Changed, "#config-conflicts Select")
@@ -102,9 +141,27 @@ class ConfigSyncScreen(ModalScreen):
             self._resolutions.pop(field, None)
         else:
             self._resolutions[field] = source
+        try:
+            label = self.query_one(f"#config-conflict-label-{index}", Static)
+            label.update(view.conflict_label_text(field, source))
+            label.set_class(source is not None, "resolved")
+        except NoMatches:
+            pass
         self._plan = None
+        summary = self.query_one("#config-summary", Static)
+        if str(summary.content):
+            summary.add_class("stale")
         self._status("refresh")
         self._controls()
+
+    def _scroll_preview_into_view(self) -> None:
+        try:
+            summary = self.query_one("#config-summary", Static)
+            if not str(summary.content):
+                return
+            summary.scroll_visible(top=True, animate=False)
+        except NoMatches:
+            pass
 
     async def _show_plan(self, plan: config_sync.Plan) -> None:
         for field, homes in plan.conflicts.items():
@@ -112,7 +169,9 @@ class ConfigSyncScreen(ModalScreen):
             if self._resolutions.get(field) not in self._options[field]:
                 self._resolutions.pop(field, None)
         self._plan = plan
-        self.query_one("#config-summary", Static).update(view.plan_summary(self.lang, plan))
+        summary = self.query_one("#config-summary", Static)
+        summary.update(view.plan_summary(self.lang, plan))
+        summary.remove_class("stale")
         conflicts = self.query_one("#config-conflicts", Vertical)
         await conflicts.remove_children()
         await conflicts.mount(*(
@@ -122,6 +181,7 @@ class ConfigSyncScreen(ModalScreen):
         self._working = False
         self._status("review")
         self._controls()
+        self.call_after_refresh(self._scroll_preview_into_view)
 
     def _run(self, work, done, *, lane="exclusive") -> None:
         def failed(_error: str) -> None:

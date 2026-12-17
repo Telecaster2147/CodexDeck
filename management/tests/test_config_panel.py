@@ -177,3 +177,68 @@ def test_auto_preferences_require_confirmation_and_task_lock(config_homes):
             assert config_sync.preferences(auto) == (True, ("ui", "presets", "keymap", "model"))
 
     asyncio.run(run())
+
+
+def test_config_panel_empty_groups_stale_status_autoscroll_and_monochrome(config_homes):
+    _, primary, child = config_homes
+    primary.write_text('[tui]\ntheme = "alpha"\nraw_output_mode = false\n')
+    child.write_text('[tui]\ntheme = "beta"\nraw_output_mode = true\n')
+
+    async def run():
+        app = ConfigHarness("en")
+        async with app.run_test(size=(50, 20)) as pilot:
+            app.default_screen.add_class("monochrome")
+            await pilot.press("c")
+            await pilot.pause()
+            assert isinstance(screen := app.screen, ConfigSyncScreen)
+            assert screen.has_class("monochrome")
+            assert "(Esc)" in str(screen.query_one("#config-close", Button).label)
+            footer = screen.query_one("#config-actions")
+            assert screen.query_one("#config-apply", Button).region.right == footer.content_region.right
+            assert screen.query_one("#config-close", Button).region.right == footer.content_region.right
+
+            # Changing groups before preview does not show "Preview again to continue."
+            screen.query_one("#config-group-model", Checkbox).value = True
+            await pilot.pause()
+            status = screen.query_one("#config-status", Static)
+            assert "Select categories, then preview." in str(status.content)
+
+            # Unchecking all categories shows explicit empty-group status, not refresh
+            for group in ("ui", "presets", "keymap", "model", "agents"):
+                screen.query_one(f"#config-group-{group}", Checkbox).value = False
+            await pilot.pause()
+            assert "Select at least one category." in str(status.content)
+            assert status.has_class("status-warning")
+            assert screen.query_one("#config-preview", Button).disabled
+
+            screen.query_one("#config-group-ui", Checkbox).value = True
+            await pilot.pause()
+            assert "Select categories, then preview." in str(status.content)
+
+            # Preview auto-scrolls summary into view on 50x20
+            await pilot.click("#config-preview")
+            await wait_status(screen, pilot, "Review the sync preview.")
+            await pilot.pause()
+            body = screen.query_one("#config-body")
+            summary = screen.query_one("#config-summary", Static)
+            assert body.scroll_y > 0
+            assert body.content_region.y <= summary.region.y < body.content_region.bottom
+
+            # Selecting a conflict source marks summary stale and shows resolved ✓ indicator
+            source = screen.query_one("#config-source-0", Select)
+            label = screen.query_one("#config-conflict-label-0", Static)
+            assert not label.has_class("resolved")
+            source.value = ".codex"
+            await pilot.pause()
+            assert summary.has_class("stale")
+            assert status.has_class("status-warning")
+            assert label.has_class("resolved")
+            assert "✓" in str(label.content)
+
+            # Re-preview clears stale state and preserves resolved indicator
+            await pilot.click("#config-preview")
+            await wait_status(screen, pilot, "Review the sync preview.")
+            assert not summary.has_class("stale")
+            assert screen.query_one("#config-conflict-label-0", Static).has_class("resolved")
+
+    asyncio.run(run())

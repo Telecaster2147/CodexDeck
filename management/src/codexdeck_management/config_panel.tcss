@@ -15,6 +15,7 @@ ConfigSyncScreen {
 
 #config-title {
     text-style: bold;
+    color: $primary;
     height: 1;
 }
 
@@ -34,11 +35,49 @@ ConfigSyncScreen {
 #config-body MarkedCheckbox {
     height: 1;
     padding: 0;
+    border: none;
+    background: transparent;
+    color: $text;
 }
 
-#config-auto,
+#config-body MarkedCheckbox:focus {
+    background: $panel;
+    color: $primary;
+    text-style: bold;
+}
+
+#config-body MarkedCheckbox:focus > .toggle--label {
+    background: transparent;
+    color: $primary;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #config-body MarkedCheckbox:focus,
+.-theme-terminal-ansi #config-body MarkedCheckbox:focus > .toggle--label {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+ConfigSyncScreen.monochrome #config-body MarkedCheckbox:focus,
+ConfigSyncScreen.monochrome #config-body MarkedCheckbox:focus > .toggle--label {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+#config-body MarkedCheckbox:disabled {
+    color: $text-muted;
+    opacity: 0.55;
+}
+
+#config-auto-hint,
 #config-summary {
     margin-top: 1;
+}
+
+#config-auto {
+    margin-top: 0;
 }
 
 #config-summary,

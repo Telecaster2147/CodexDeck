@@ -30,12 +30,14 @@ _GROUP_LABELS = {
 }
 
 _TEXT = {
+    "auto_section": ("启动自动同步 · 仅保存偏好", "On launch · preference only"),
     "auto": ("启动时自动同步", "Auto-sync on launch"),
     "preview": ("预览", "Preview"),
     "apply": ("确认同步", "Confirm sync"),
     "save": ("保存偏好", "Save preferences"),
-    "close": ("关闭", "Close"),
+    "close": ("关闭 (Esc)", "Close (Esc)"),
     "ready": ("选择类别后预览。", "Select categories, then preview."),
+    "empty_groups": ("请至少选择一个同步类别。", "Select at least one category."),
     "review": ("请核对同步预览。", "Review the sync preview."),
     "refresh": ("请重新预览。", "Preview again to continue."),
     "working": ("正在处理…", "Working…"),
@@ -76,6 +78,7 @@ def compose_dialog(lang: str, enabled: bool, groups: tuple[str, ...], available:
             for group in GROUPS:
                 yield MarkedCheckbox(_GROUP_LABELS[group][lang == "en"], group in groups,
                                      compact=True, id=f"config-group-{group}")
+            yield Static(config_text(lang, "auto_section"), id="config-auto-hint", classes="config-hint")
             yield MarkedCheckbox(config_text(lang, "auto"), enabled, compact=True, id="config-auto")
             yield Static("", id="config-summary")
             yield Vertical(id="config-conflicts")
@@ -108,6 +111,14 @@ def plan_summary(lang: str, plan: Plan) -> Text:
     return Text("\n".join(lines))
 
 
+def conflict_label_text(field: str, selected: str | None) -> Text:
+    label = Text()
+    if selected:
+        label.append("✓ ", style="bold")
+    label.append(operator_text(field))
+    return label
+
+
 def conflict_controls(lang: str, index: int, field: str, choices: dict[str, bool], selected: str | None):
     options = [
         (
@@ -116,8 +127,9 @@ def conflict_controls(lang: str, index: int, field: str, choices: dict[str, bool
         )
         for home, deletion in choices.items()
     ]
+    label_classes = "config-conflict-label resolved" if selected else "config-conflict-label"
     return (
-        Static(Text(operator_text(field)), classes="config-conflict-label"),
+        Static(conflict_label_text(field, selected), id=f"config-conflict-label-{index}", classes=label_classes),
         Select(options, prompt=config_text(lang, "source"), value=selected or Select.NULL,
                compact=True, id=f"config-source-{index}"),
     )
