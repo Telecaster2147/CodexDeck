@@ -6,7 +6,7 @@ import argparse
 import sys
 import threading
 import time
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from pathlib import Path
@@ -20,6 +20,7 @@ from .home_wake import (
     ProbeError,
     QuotaTransportError,
     WakeClient,
+    _check_home,
     changed_full_window,
     load_snapshots,
     publish_status,
@@ -27,6 +28,7 @@ from .home_wake import (
     quota_probe_lock,
     save_snapshot,
     schedule_wake,
+    wake_skip_reason,
     workspace_marker,
 )
 from .home_wake import wake_quota as wake_quota
@@ -102,12 +104,16 @@ def _refresh_home(
     stop: threading.Event | None = None,
     *,
     expected: QuotaVersion | None = None,
+    verify_target: Callable[[], None] | None = None,
+    expected_identity: str | None = None,
 ) -> QuotaRefresh:
     """Called under the batch lock. Only the snapshot merge needs serialization."""
     state = RotationState(directory)
     try:
         if stop is not None and stop.is_set():
             raise ProbeError("查询已中断")
+        if verify_target is not None:
+            verify_target()
         home = home_path(name)
         if not home.is_dir():
             raise ProbeError("Home 目录缺失")
@@ -127,6 +133,10 @@ def _refresh_home(
         with _COMMIT:
             if stop is not None and stop.is_set():
                 raise ProbeError("查询已中断")
+            if verify_target is not None:
+                verify_target()
+            if expected_identity is not None and expected_identity != identity:
+                raise ProbeError("确认后账号身份已变化")
             saved = load_snapshots(directory)
             entry = saved.get(name)
             entry = entry if isinstance(entry, dict) else {}
@@ -180,6 +190,34 @@ def _refresh_home(
         else:
             reason = "查询未完成"
         return QuotaRefresh(status, status, f"{reason}，沿用当前标记", False)
+
+
+def refresh_and_wake_home(
+    binary: str,
+    directory: Path,
+    name: str,
+    *,
+    stop: threading.Event,
+    verify_target: Callable[[], None],
+    expected_identity: str | None,
+    report: Callable[[str, str | None], None],
+) -> None:
+    """Probe and, if eligible, wake one Home while holding the shared quota lock."""
+    with quota_probe_lock(directory, stop=stop, wait=False) as acquired:
+        if not acquired:
+            raise ProbeError("查询已中断" if stop.is_set() else "已有额度查询或 Home 操作正在进行，请稍后重试")
+        result = _refresh_home(
+            binary, directory, name, stop, verify_target=verify_target,
+            expected_identity=expected_identity,
+        )
+        if result.reason:
+            raise ProbeError(result.reason)
+        snapshots = load_snapshots(directory)
+        if not result.wake:
+            report("skipped", wake_skip_reason(snapshots.get(name)))
+            return
+        _check_home(binary, directory, RotationState(directory), name, snapshots, stop, report,
+                    verify_target=verify_target)
 
 
 def persist_quota_batch(

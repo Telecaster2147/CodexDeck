@@ -442,6 +442,8 @@ def save_snapshot(
         updated["wake_observed_at"] = entry.get("wake_observed_at", entry.get("checked_at"))
     if same_account and type(entry.get("woken_window")) is int:
         updated["woken_window"] = entry["woken_window"]
+    if same_account and type(entry.get("woken_at")) is int:
+        updated["woken_at"] = entry["woken_at"]
     saved[name] = updated
     write_auto_config(directory / "home-wake.json", saved)
     return updated
@@ -491,7 +493,10 @@ def _check_home(
     report: Callable[[str, str | None], None],
     *,
     group: str | None = None,
+    verify_target: Callable[[], None] | None = None,
 ) -> None:
+    if verify_target is not None:
+        verify_target()
     home = home_path(name)
     if stop.is_set() or codex_home_in_use(home, frontend_only=True):
         report("skipped", "查询已中断" if stop.is_set() else "Home 有活跃客户端")
@@ -523,6 +528,8 @@ def _check_home(
         client = WakeClient(connection, stop=stop)
         client.initialize(home)
         identity, snapshot = client.snapshot()
+        if verify_target is not None:
+            verify_target()
         now = int(time.time())
         if stop.is_set():
             report("skipped", "查询已中断")
@@ -609,6 +616,8 @@ def _check_home(
             if reason:
                 report("skipped", reason)
                 return
+            if verify_target is not None:
+                verify_target()
             # Record before sending: a lost reply may still have started the window.
             report("pending", None)
             updated["pending"] = int(time.time())
@@ -617,6 +626,8 @@ def _check_home(
             write_auto_config(directory / "home-wake.json", saved)
             client.wake(thread["id"], on_sent=lambda: report("sent", None))
         after_identity, after = client.snapshot()
+        if verify_target is not None:
+            verify_target()
         if after_identity != identity:
             report("failed", "发送后账号身份已变化")
             return
@@ -628,6 +639,7 @@ def _check_home(
                 outcome="running",
                 running_until=after.short.reset,
                 woken_window=after.short.reset,
+                woken_at=now,
                 pending=None,
             )
             write_auto_config(directory / "home-wake.json", saved)
