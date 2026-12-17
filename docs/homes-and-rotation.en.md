@@ -155,6 +155,12 @@ codex-auto show
 3. Explicit `--model`/`-m`/`-p`/`-c` flags take priority over historical model fallback.
 4. If a candidate cannot resume the thread, Auto skips to the next member. If the global maintenance write lock remains busy after a short wait, Auto pauses rotation and prints `codex resume <thread_id>`.
 
+### Tab queue during automatic reconnection
+
+When the same native TUI reconnects during rotation (tested with Codex CLI 0.177.3), Auto first resumes an eligible Goal or sends `continue` for a confirmed interrupted task. Tab messages remain in the native queue until the resumed turn ends. The TUI then processes them in order. A draft stays in the composer. If recovery fails or times out, check the conversation before retrying. Keep the window open to retain its local inputs.
+
+Closing the CLI and launching `codex resume` starts a new client. Auto does not save or replay keyboard input across processes.
+
 ### Goal recovery after quota limit
 
 Standard `usageLimited` handoffs follow normal Goal recovery. If the native server marks the Goal `paused` on quota interruption, Auto reactivates it during rotation only when evidence confirms the pause came from that interruption on the matching turn and thread; manual pauses, clears, interrupts, or normal manual `resume` launches never reactivate paused Goals.
