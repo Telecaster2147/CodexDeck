@@ -1009,3 +1009,200 @@ def test_outside_group_highlight(auto_state, size, lang, label):
                 assert label not in page._detail_renderable(other, full=True).plain
 
     asyncio.run(run())
+
+
+def test_narrow_50x20_with_task_bar_and_empty_memberships(auto_state):
+    class ShellHarness(App):
+        CSS_PATH = QuotaPage.CSS_PATH
+        CSS = ".bar { height: 1; }"
+
+        def __init__(self, directory: Path) -> None:
+            super().__init__()
+            self.quota_page = QuotaPage(directory)
+            self.deck_active_homes = set()
+
+        def compose(self):
+            yield Static("Nav", classes="bar")
+            yield Static("Task running…", classes="bar")
+            yield self.quota_page
+            yield Static("Footer", classes="bar")
+
+    async def run():
+        app = ShellHarness(auto_state)
+        async with app.run_test(size=(50, 20)) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            detail_panel = page.query_one("#quota-detail-panel")
+            assert detail_panel.region.height >= 4
+            assert detail_panel.region.bottom <= 19
+            for button in page.query(Button):
+                if button.display:
+                    assert button.region.bottom <= 19, button.id
+                    assert button.region.right <= 50, button.id
+            # Select .codex (no group memberships) -> strip hidden when no other groups exist
+            RotationState(auto_state).delete_group("work")
+            page.refresh_page()
+            await pilot.pause()
+            assert not page.query_one("#quota-memberships").display
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("size", [(50, 20), (60, 22), (80, 24), (100, 30), (120, 36)])
+def test_table_no_horizontal_scroll_scope_bounded_and_compact_headers(auto_state, size):
+    for i in range(8):
+        (Path(os.environ["HOME"]) / ".multicodex" / f"extra-{i}").mkdir(parents=True)
+    state = RotationState(auto_state)
+    state.set_group("work", ["west", "north", *(f"extra-{i}" for i in range(6))], auto_join=True)
+    state.select("work")
+
+    async def run():
+        app = Harness(auto_state)
+        app.language = "en"
+        async with app.run_test(size=size) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            table = page.query_one(DataTable)
+            for target_group in ("work", None):
+                page.browse_group(target_group)
+                await pilot.pause()
+                assert table.max_scroll_x == 0, (size, target_group, table.max_scroll_x)
+                scope = page.query_one("#quota-batch-scope", Static)
+                assert scope.region.right <= scope.parent.content_region.right
+                headers = [str(col.label) for col in table.ordered_columns]
+                if size[0] < 80:
+                    assert headers[2] == "5h" and headers[3] == "Week"
+
+    asyncio.run(run())
+
+
+def test_modals_pin_actions_sync_monochrome_and_group_editor_ux(auto_state, monkeypatch):
+    from codexdeck_management.panel_common import Choice
+
+    monkeypatch.setenv("CODEX_HOME", str(Path.home() / ".multicodex" / "west"))
+    state = RotationState(auto_state)
+    for i in range(6):
+        state.set_group(f"team-{i}", ["north"])
+
+    async def run():
+        app = Harness(auto_state)
+        app.language = "en"
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            app.default_screen.add_class("monochrome")
+            page = app.quota_page
+
+            # 1. AutoSettings opens at top, actions pinned, English blocker translated, monochrome synced
+            await pilot.press("i")
+            await pilot.pause()
+            assert isinstance(app.screen, ChoiceDialog)
+            assert app.screen.has_class("monochrome")
+            assert "Explicit Home override" in app.screen.explanation
+            assert "显式指定" not in app.screen.explanation
+            body = app.screen.query_one(".quota-dialog-body")
+            assert body.scroll_y == 0
+            assert app.screen.query_one("#quota-toggle-align").region.bottom < 24
+            assert "Esc" in str(app.screen.query_one("#quota-cancel", Button).label)
+            await pilot.press("escape")
+            await pilot.pause()
+
+            # 2. GroupEditor at 80x24 pins Save/Back/Delete in view, undo disabled, highlighted add/remove, position Enter
+            await pilot.click("#quota-edit")
+            await pilot.pause()
+            assert isinstance(app.screen, GroupEditor)
+            assert app.screen.has_class("monochrome")
+            save_btn = app.screen.query_one("#quota-group-save", Button)
+            cancel_btn = app.screen.query_one("#quota-cancel", Button)
+            delete_btn = app.screen.query_one("#quota-group-delete", Button)
+            assert save_btn.region.bottom < 24 and cancel_btn.region.bottom < 24 and delete_btn.region.bottom < 24
+            assert save_btn.region.x < cancel_btn.region.x < delete_btn.region.x
+            assert app.screen.query_one("#quota-undo", Button).disabled
+            others = app.screen.query_one("#quota-group-unjoined", SelectionList)
+            others.highlighted = 0
+            await pilot.click("#quota-add")
+            assert len(app.screen.members) == 3
+            assert not app.screen.query_one("#quota-undo", Button).disabled
+            pos = app.screen.query_one("#quota-position", Input)
+            pos.value = "1"
+            joined = app.screen.query_one("#quota-group-members", SelectionList)
+            joined.highlighted = 2
+            pos.focus()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.screen.members[0] == ".codex" or app.screen.members[0] == "other"
+            await pilot.press("escape")
+            await pilot.pause()
+
+            # 3. Browse dialog wraps #quota-cancel in 1-row action bar
+            await pilot.resize_terminal(50, 20)
+            await pilot.pause()
+            await pilot.click("#quota-more-tabs")
+            await pilot.pause()
+            cancel = app.screen.query_one("#quota-cancel", Button)
+            assert cancel.region.height == 1 and cancel.region.bottom < 20
+            await pilot.press("escape")
+            await pilot.pause()
+
+            # 4. ChoiceDialog with 3 long buttons stacks cleanly at 50x20 without clipping
+            app.push_screen(ChoiceDialog(
+                "Quit while tasks run",
+                "Task 1\nTask 2",
+                (
+                    Choice("wait", "Wait for tasks to finish"),
+                    Choice("stop", "Stop cancellable & quit", "warning"),
+                ),
+            ))
+            await pilot.pause()
+            for btn in app.screen.query(Button):
+                assert btn.region.right < 50 and btn.region.bottom < 20
+            await pilot.press("escape")
+            await pilot.pause()
+
+            # 5. Remove Home puts Archive before Delete and shows confirm mismatch error on Enter
+            monkeypatch.setattr(auto_homes, "codex_home_in_use", lambda *_: None)
+            page.browse_group("work")
+            await pilot.pause()
+            await pilot.press("x")
+            await wait_for(pilot, lambda: isinstance(app.screen, ChoiceDialog))
+            archive_btn = app.screen.query_one("#quota-archive", Button)
+            purge_btn = app.screen.query_one("#quota-purge", Button)
+            assert archive_btn.region.x < purge_btn.region.x
+            await pilot.click("#quota-archive")
+            await pilot.pause()
+            app.screen.query_one(Input).value = "wrong"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert "west" in str(app.screen.query_one("#quota-confirm-error", Static).content)
+            await pilot.press("escape")
+
+    asyncio.run(run())
+
+
+def test_stale_tilde_prefix_and_footer_refresh_on_query(auto_state):
+    snapshot(auto_state, {"north": 10})
+    RotationState(auto_state).mark_blocked("north", int(time.time()) + 3600)
+    footer_updates: list[bool] = []
+
+    class FooterHarness(Harness):
+        def _update_shortcut_footer(self) -> None:
+            footer_updates.append(self.quota_page._query_running)
+
+    async def run():
+        app = FooterHarness(auto_state)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            row = page._rows["north"]
+            for bars in (True, False):
+                page._show_bars = bars
+                _, _, _, week = page._cells(row)
+                assert "~90%" in str(week)
+            assert "^K" in str(page.query_one("#quota-stop", Button).label)
+            footer_updates.clear()
+            page._query_running = True
+            page._update_controls()
+            page._query_running = False
+            page._update_controls()
+            assert footer_updates == [True, False]
+
+    asyncio.run(run())
