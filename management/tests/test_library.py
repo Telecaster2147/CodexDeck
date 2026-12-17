@@ -589,3 +589,137 @@ def test_escape_bubbles_from_table_and_category_updates_footer(tmp_path, monkeyp
             assert app.footer_updates > before
 
     asyncio.run(check())
+
+
+def test_click_checkbox_column_and_narrow_summary_selection_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    library(tmp_path, 1)
+
+    async def check():
+        app = LibraryHarness()
+        async with app.run_test(size=(50, 20)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            await pilot.pause(0.05)
+            table = page.query_one(DataTable)
+            x = table.content_region.x - table.region.x + 1
+            y = table.content_region.y - table.region.y + table.header_height
+            assert await pilot.click(table, offset=(x, y))
+            await pilot.pause(0.05)
+            assert len(page._checked) == 1
+            # Branch should not have expanded on column-0 click.
+            assert table.row_count == 1
+            summary = str(page.query_one("#library-summary", Static).content)
+            assert summary.startswith("已选 1 · ")
+            page.apply_language("en")
+            await pilot.pause(0.05)
+            assert str(page.query_one("#library-summary", Static).content).startswith("1 sel · ")
+            # Second click unchecks.
+            assert await pilot.click(table, offset=(x, y))
+            await pilot.pause(0.05)
+            assert not page._checked
+
+    asyncio.run(check())
+
+
+def test_empty_states_and_live_theme_switch(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    library(tmp_path, 1)
+
+    async def check():
+        app = LibraryHarness()
+        async with app.run_test(size=(90, 24)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            await pilot.pause(0.05)
+            table = page.query_one(DataTable)
+            table.focus()
+            await pilot.press("space")
+            dark_mark = table.get_cell_at((0, 0))
+            dark_style = str(dark_mark.style)
+
+            # Switching theme live re-renders [x] mark with light theme color.
+            app.theme = "textual-light"
+            await pilot.pause(0.05)
+            light_mark = table.get_cell_at((0, 0))
+            light_style = str(light_mark.style)
+            assert dark_style and light_style and dark_style != light_style
+
+            # Filter no-match shows empty state, updates detail placeholder, clears stale status.
+            page._status("已复制会话 ID。")
+            page.query_one("#library-workspace", Input).value = "no-such-workspace"
+            await pilot.pause(0.05)
+            empty_node = page.query_one("#library-empty-state", Static)
+            assert empty_node.display
+            assert "按 /" in str(empty_node.content)
+            assert "移动光标" not in str(page.query_one("#library-detail", Static).content)
+            assert str(page.query_one("#library-status", Static).content) == ""
+
+            # Empty category message distinguishes category emptiness.
+            page.query_one("#library-workspace", Input).value = ""
+            page.query_one("#library-category", Select).value = "review"
+            await pilot.pause(0.05)
+            assert empty_node.display
+            assert "自动评审" in str(empty_node.content)
+
+    asyncio.run(check())
+
+
+def test_multilevel_tree_prefixes_compact_badge_and_detail_format(tmp_path, monkeypatch):
+    from rich.cells import cell_len
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    first, shared = library(tmp_path, 2)
+    (shared / "sessions").symlink_to(first / "sessions")
+    (shared / "archived_sessions").symlink_to(first / "archived_sessions")
+    child_a2 = str(UUID(int=41))
+    child_a2_1 = str(UUID(int=42))
+    child_a2_2 = str(UUID(int=43))
+    child_b = str(UUID(int=44))
+    child_b_1 = str(UUID(int=45))
+    _add_session(first, child_a2, updated_at=20, thread_source="subagent", parent_id=MAIN)
+    _add_session(first, child_a2_1, updated_at=21, thread_source="subagent", parent_id=child_a2)
+    _add_session(first, child_a2_2, updated_at=22, thread_source="subagent", parent_id=child_a2)
+    _add_session(first, child_b, updated_at=23, thread_source="subagent", parent_id=MAIN)
+    _add_session(first, child_b_1, updated_at=24, thread_source="subagent", parent_id=child_b)
+
+    # Verify library_data.detail uses peer.name and zh suggestion prefix.
+    data = library_data.read_library()
+    main_entry = next(e for e in data.entries if e.thread == MAIN)
+    summary_zh, _, resume_zh = library_data.detail(main_entry, first, lang="zh")
+    assert str(shared) not in summary_zh
+    assert shared.name in summary_zh
+    assert resume_zh.split("\n", 1)[1].startswith("建议：")
+
+    async def check():
+        app = LibraryHarness()
+        app.language = "en"
+        async with app.run_test(size=(72, 24)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(data)
+            await pilot.pause(0.05)
+            table = page.query_one(DataTable)
+            # At 72 cols (5 cols, narrow sess_w < 32), compact badge preserves trailing " !".
+            col_widths = {key: width for key, _, width in page._col_spec}
+            sess_w = col_widths["session"]
+            root_cell = str(table.get_cell_at((0, 1)))
+            assert "(+6)" in root_cell
+            assert root_cell.endswith(" !")
+            assert cell_len(root_cell) <= sess_w
+
+            # Expand branch and check multi-level tree prefixes with continuation bars.
+            table.focus()
+            await pilot.press("e")
+            await pilot.pause(0.05)
+            cells = [str(table.get_cell_at((i, 1))) for i in range(1, table.row_count)]
+            assert any(c.startswith("│ ├─ ") for c in cells), cells
+            assert any(c.startswith("│ └─ ") for c in cells), cells
+            assert any(c.startswith("└─ ") for c in cells), cells
+
+    asyncio.run(check())
