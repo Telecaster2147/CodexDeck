@@ -107,6 +107,7 @@ class ConfigPanel(Vertical):
         self._plan: config_sync.Plan | None = None
         self._conflict_options: dict[str, dict[str, bool]] = {}
         self._resolutions: dict[str, str] = {}
+        self._source_picks: dict[str, str] = {}
 
         self._edit_plan: config_edit.EditPlan | None = None
         self._edit_target: str = _ALL_TARGETS
@@ -478,10 +479,18 @@ class ConfigPanel(Vertical):
         w_value = max(6, usable - w_status - w_field)
         return w_field, w_status, w_value
 
+    def _visible_fields(self) -> tuple[config_edit.FieldRow, ...]:
+        if self._snapshot is None:
+            return ()
+        active = set(self._groups())
+        if not active:
+            return ()
+        return tuple(row for row in self._snapshot.fields if row.group in active)
+
     def _rebuild_table(self, *, preserve_selection: bool) -> None:
         table = self.query_one("#config-field-table", DataTable)
         title = self.query_one("#config-list-title", Static)
-        rows = self._snapshot.fields if self._snapshot is not None else ()
+        rows = self._visible_fields()
         title.update(self._text("list_title").format(count=len(rows)))
 
         colors = _theme_colors(self)
@@ -528,14 +537,16 @@ class ConfigPanel(Vertical):
         return self._is_field_conflicted(row) or row.status == "partial"
 
     def _selected_source_for(self, key: str) -> str | None:
-        return self._resolutions.get(key)
+        return self._source_picks.get(key) or self._resolutions.get(key)
 
     def _all_conflict_fields(self) -> list[str]:
-        fields: list[str] = list(self._conflict_options)
-        if self._snapshot is not None:
-            for row in self._snapshot.fields:
-                if row.status == "conflict" and row.key not in fields:
-                    fields.append(row.key)
+        active = set(self._groups())
+        fields: list[str] = [
+            f for f in self._conflict_options if config_edit.field_spec(f).group in active
+        ]
+        for row in self._visible_fields():
+            if row.status == "conflict" and row.key not in fields:
+                fields.append(row.key)
         return fields
 
     def _render_detail(self, *, reset_inputs: bool = True) -> None:
@@ -564,7 +575,7 @@ class ConfigPanel(Vertical):
         header.update(view.field_header_text(row, self._lang, colors))
 
         revealed = row.sensitive and self._revealed_field == row.key
-        selected_source = self._resolutions.get(row.key)
+        selected_source = self._selected_source_for(row.key)
         homes_widget.update(
             view.per_home_values_text(
                 self._snapshot,
@@ -720,6 +731,7 @@ class ConfigPanel(Vertical):
         self._plan = None
         self._conflict_options.clear()
         self._resolutions.clear()
+        self._source_picks.clear()
         widget = self.query_one("#config-sync-preview", Static)
         widget.update(self._text("sync_preview_empty"))
         widget.remove_class("stale")
@@ -795,7 +807,12 @@ class ConfigPanel(Vertical):
             self._set_status("empty_groups")
             self._controls()
             return
-        resolutions = self._resolutions.copy()
+        group_set = set(groups)
+        resolutions = {
+            field: source
+            for field, source in self._resolutions.items()
+            if config_edit.field_spec(field).group in group_set
+        }
         directory = self.directory
         self._plan = None
 
@@ -950,6 +967,7 @@ class ConfigPanel(Vertical):
             self._clear_edit_preview()
             self._plan = None
             self._resolutions.pop(plan.field, None)
+            self._source_picks.pop(plan.field, None)
             self._conflict_options.pop(plan.field, None)
             sync_box = self.query_one("#config-sync-preview", Static)
             if str(sync_box.content) and str(sync_box.content) != self._text("sync_preview_empty"):
@@ -1002,7 +1020,7 @@ class ConfigPanel(Vertical):
             return
         target = next((f for f in unresolved if f != self._selected_field), unresolved[0])
         table = self.query_one("#config-field-table", DataTable)
-        for idx, row in enumerate(self._snapshot.fields):
+        for idx, row in enumerate(self._visible_fields()):
             if row.key == target:
                 self._selected_field = target
                 self._revealed_field = None
@@ -1067,19 +1085,25 @@ class ConfigPanel(Vertical):
             if row is None:
                 return
             source = event.value if isinstance(event.value, str) else None
-            if source == self._resolutions.get(row.key):
+            if source == self._selected_source_for(row.key):
                 return
             if source is None:
-                self._resolutions.pop(row.key, None)
+                self._source_picks.pop(row.key, None)
             else:
-                self._resolutions[row.key] = source
-            self._plan = None
-            sync_box = self.query_one("#config-sync-preview", Static)
-            if str(sync_box.content) and str(sync_box.content) != self._text("sync_preview_empty"):
-                sync_box.add_class("stale")
+                self._source_picks[row.key] = source
+            is_conflict = self._is_field_conflicted(row)
+            if is_conflict:
+                if source is None:
+                    self._resolutions.pop(row.key, None)
+                else:
+                    self._resolutions[row.key] = source
+                self._plan = None
+                sync_box = self.query_one("#config-sync-preview", Static)
+                if str(sync_box.content) and str(sync_box.content) != self._text("sync_preview_empty"):
+                    sync_box.add_class("stale")
+                self._set_status("refresh_needed")
             self._rebuild_table(preserve_selection=True)
             self._render_detail(reset_inputs=False)
-            self._set_status("refresh_needed")
             self._controls()
         elif sid == "config-edit-target":
             if isinstance(event.value, str) and event.value != self._edit_target:

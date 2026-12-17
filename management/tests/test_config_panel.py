@@ -149,6 +149,10 @@ def test_live_values_preset_masking_and_explicit_reveal(config_homes):
             right = panel.query_one("#config-right-pane")
             assert left.region.x < right.region.x
 
+            # Enable Model category so model_reasoning_effort appears in the filtered table
+            await pilot.click("#config-group-model")
+            await pilot.pause()
+
             # Inspect model_reasoning_effort -> shows per-Home actual values & conflict dropdown values
             _select_field(panel, "model_reasoning_effort")
             await pilot.pause()
@@ -185,10 +189,13 @@ def test_live_values_preset_masking_and_explicit_reveal(config_homes):
             assert secret_prompt in homes_text
             assert str(reveal_btn.label) == "Hide body"
 
-            # Partial preset exposes source-sync controls and syncs to other Homes
+            # Partial preset exposes source-sync controls without breaking batch preview
             assert panel.query_one("#config-conflict-section").display
             panel.query_one("#config-conflict-select", Select).value = ".codex"
             await pilot.pause()
+            await pilot.click("#config-preview")
+            await wait_status(panel, pilot, "Review the sync preview.")
+            assert not panel.query_one("#config-status", Static).has_class("status-error")
             sync_btn = panel.query_one("#config-sync-from-source", Button)
             assert not sync_btn.disabled
             await pilot.click("#config-sync-from-source")
@@ -221,6 +228,10 @@ def test_direct_edit_all_kinds_clear_and_baseline_convergence(config_homes):
             await pilot.click("#maint-tab-config")
             await pilot.pause()
             panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+            # Enable Model and Agents categories to show their fields in the filtered table
+            await pilot.click("#config-group-model")
+            await pilot.click("#config-group-agents")
+            await pilot.pause()
 
             # 1. Enum edit across ALL managed Homes (model_reasoning_effort -> xhigh)
             _select_field(panel, "model_reasoning_effort")
