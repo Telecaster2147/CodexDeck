@@ -65,7 +65,6 @@ from .panel_data import (
     percent,
     quota_style,
     quota_summary,
-    read_panel_config,
     recent_rotation_events,
     status_style,
     subcell_bar,
@@ -74,6 +73,11 @@ from .panel_data import (
     translate_status,
 )
 from .panel_data import compact_summary as compact_summary
+from .panel_layout import compose_workspace
+from .panel_membership import change_membership, update_memberships
+from .panel_rows import QuotaRows
+from .panel_single import copy_path, extra_detail, wake_one
+from .panel_tabs import GroupTab, browse_menu, config_line, load_views, update_tabs
 from .tasks import Task, busy, current, notify_busy, submit
 
 WAKE_CONFIRMATION_SECONDS = 120
@@ -129,10 +133,15 @@ class QuotaPage(Vertical):
         self._batch_version: tuple[int, int] | None = None
         self._batch_confirmed: frozenset[str] | None = None
         self._batch_scope: tuple[str | None, frozenset[str]] | None = None
-        self._displayed_cells: dict[str, tuple[Text, ...]] = {}
+        self._quota_rows = QuotaRows(self)
+        self._groups = {}
+        self._active_group = None
+        self._group_views = {}
+        self._following = True
+        self._browsing = None
+        self._query_target = ""
         self._displayed_text: dict[str, str] = {}
         self._lang_override: str | None = None
-        self._column_spec: tuple[tuple[int, int, int, int], int, str] | None = None
         self._track_width = 6
         self._show_bars = True
         self._receipt_state: tuple[str, str] = ("", "")
@@ -236,31 +245,27 @@ class QuotaPage(Vertical):
         self._sync_chrome_labels()
 
     def _sync_columns(self, width: int) -> None:
-        widths, track, show_bars = self._layout_metrics(width)
-        lang = self._lang()
-        spec = (widths, track, lang)
-        if spec == self._column_spec:
+        self._quota_rows.sync_columns(width)
+
+    def browse_group(self, name: str | None) -> None:
+        if name is not None and name not in self._groups:
             return
-        self._column_spec = spec
-        self._track_width = track
-        self._show_bars = show_bars
-        en = lang == "en"
-        headers = (
-            ("Home", "Status", "5h Left", "Week Left")
-            if en
-            else ("Home", "状态", "5h 剩余", "周剩余")
-        )
-        previous = self._selected_name()
-        self._table.clear(columns=True)
-        self._displayed_cells.clear()
-        for label, key, col_w in zip(headers, ("name", "status", "short", "week"), widths):
-            self._table.add_column(label, key=key, width=col_w)
-        for row in self._rows.values():
-            cells = self._cells(row)
-            self._table.add_row(*cells, key=row.name)
-            self._displayed_cells[row.name] = cells
-        if previous in self._rows:
-            self._table.move_cursor(row=tuple(self._rows).index(previous), animate=False)
+        self._following = False
+        self._browsing = name
+        self.refresh_page()
+        self._table.focus()
+
+    def action_cycle_group(self, step: int) -> None:
+        names = (None, *sorted(self._groups))
+        current_group = self._view.group if self._view else None
+        index = names.index(current_group) if current_group in names else 0
+        self.browse_group(names[(index + step) % len(names)])
+
+    def action_toggle_outsiders(self) -> None:
+        self._quota_rows.toggle_outsiders()
+
+    def on_data_table_row_label_selected(self, event: DataTable.RowLabelSelected) -> None:
+        self._table.move_cursor(row=event.row_index)
 
     def _rotation_toggle_label(self, *, en: bool, mini: bool) -> str:
         switch_on = self._config.switch_enabled if self._config else False
@@ -269,8 +274,8 @@ class QuotaPage(Vertical):
             state = "Off" if en else "关"
             return f"{prefix}: {state} t"
         blocker = self._config.blocker if self._config else None
-        issue = self._view.issue if self._view else None
-        has_group = bool(self._view and self._view.group)
+        issue = self._group_views[self._active_group].issue if self._group_views else None
+        has_group = bool(self._active_group)
         if not has_group or blocker == "未选择轮换组" or (issue and issue.startswith("轮换组不存在：")):
             state = "No group" if en else "待选组"
         elif blocker in {"当前 Home 不在轮换组", "默认或环境 Home 目录无效"}:
@@ -478,10 +483,7 @@ class QuotaPage(Vertical):
                 self._progress.clear()
                 self._batch_version = version
             state = RotationState(self.directory)
-            view = quota.read_quota(state=state, confirmed=self._batch_confirmed)
-            if self._batch_confirmed is not None and _view_scope(view) != self._batch_scope:
-                self._batch_confirmed = None
-                view = quota.read_quota(state=state)
+            view = load_views(self, state)
             previous = self._view
             if (
                 self._query_running and previous is not None
@@ -492,10 +494,12 @@ class QuotaPage(Vertical):
                     batch_scope=previous.batch_scope, batch_confirmed=previous.batch_confirmed,
                     batch_total=previous.batch_total, batch_interrupted=previous.batch_interrupted,
                 )
-            self._config = read_panel_config(self.directory, state, view)
         except (OSError, ValueError, RuntimeError) as error:
             self._view = None
             self._config = None
+            self._groups = {}
+            self._group_views = {}
+            update_tabs(self)
             prefix = "Failed to read local quota state" if en else "本地额度状态读取失败"
             self._update_text("quota-summary", f"{prefix} · {error}")
             self._update_text("quota-config", "")
@@ -505,19 +509,19 @@ class QuotaPage(Vertical):
             return
 
         self._view = view
-        text = quota_summary(view, lang=lang)
+        update_tabs(self)
+        prefix = ("Viewing " if en else "查看组 ") if view.group else ""
+        text = prefix + quota_summary(view, lang=lang, counts=self._width() >= 80)
         if view.issue:
             text += f" · {translate_blocker(view.issue, lang)}"
         self._update_text("quota-summary", text)
-        self._update_text("quota-config", self._config.render(lang=lang))
+        self._update_text("quota-config", config_line(self))
         self._show_rows(view.rows)
         self._sync_chrome_labels()
         self._update_controls()
 
     def _selected_name(self) -> str | None:
-        if 0 <= self._table.cursor_row < len(self._rows):
-            return tuple(self._rows)[self._table.cursor_row]
-        return None
+        return self._quota_rows.selected_name()
 
     def _invalidate_progress(self, row: quota.QuotaRow) -> bool:
         previous = self._rows.get(row.name)
@@ -529,24 +533,11 @@ class QuotaPage(Vertical):
         return False
 
     def _show_rows(self, rows: tuple[quota.QuotaRow, ...]) -> None:
-        previous = self._selected_name()
-        order = tuple(self._rows)
         for row in rows:
             self._invalidate_progress(row)
         self._rows = {row.name: row for row in rows}
         self._running_names = self._running_homes()
-        if tuple(self._rows) != order:
-            self._table.clear()
-            self._displayed_cells.clear()
-            for row in rows:
-                cells = self._cells(row)
-                self._table.add_row(*cells, key=row.name)
-                self._displayed_cells[row.name] = cells
-            if previous in self._rows:
-                self._table.move_cursor(row=tuple(self._rows).index(previous), animate=False)
-        else:
-            for row in rows:
-                self._update_row_cells(row)
+        self._quota_rows.render()
         self._show_detail()
 
     def _semantic_style(self, token: str) -> str:
@@ -630,13 +621,7 @@ class QuotaPage(Vertical):
         )
 
     def _update_row_cells(self, row: quota.QuotaRow) -> None:
-        cells = self._cells(row)
-        prev = self._displayed_cells.get(row.name)
-        if prev == cells and all(str(a.style) == str(b.style) for a, b in zip(prev, cells)):
-            return
-        for column, cell in zip(("name", "status", "short", "week"), cells):
-            self._table.update_cell(row.name, column, cell)
-        self._displayed_cells[row.name] = cells
+        self._quota_rows.update(row)
 
     def _detail_renderable(self, row: quota.QuotaRow, *, full: bool) -> Text:
         lang = self._lang()
@@ -1074,7 +1059,7 @@ class QuotaPage(Vertical):
         state = RotationState(self.directory)
         target = home_ref(name)
         plan = DefaultPlan(target, self._config.default)
-        group = self._view.group if self._view and not self._view.issue else None
+        group = self._active_group if self._active_group in self._groups else None
         members = tuple(state.groups.get(group, ()))
         if group and name not in members:
             en = self._en()
@@ -1374,6 +1359,7 @@ class QuotaPage(Vertical):
         lang = self._lang()
         en = lang == "en"
         batch = "No probe yet" if en else "暂无记录"
+        view = self._group_views.get(self._active_group)
         if view is not None and view.checked_at is not None:
             batch = timestamp_label(view.checked_at, lang)
             if view.batch_confirmed is not None and view.batch_total is not None:
@@ -1511,7 +1497,9 @@ class QuotaPage(Vertical):
         if event.button.disabled:
             return
         button = event.button.id
-        if button == "quota-refresh":
+        if isinstance(event.button, GroupTab):
+            self.browse_group(event.button.group)
+        elif button == "quota-refresh":
             self._start_query(False)
         elif button == "quota-wake":
             self._confirm_wake()
