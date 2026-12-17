@@ -119,6 +119,10 @@ def create_home(name: str, *, align: bool = False, directory: Path | None = None
             except (ValueError, RuntimeError, OSError, sqlite3.Error, subprocess.SubprocessError, LookupError) as exc:
                 raise ValueError(f"自动对齐失败，未创建 Home。可关闭开关后手动对齐。{exc}") from exc
         staging.rename(path)
+    if directory is not None:
+        from .config_sync import automatic
+
+        automatic(directory)
     return path
 
 

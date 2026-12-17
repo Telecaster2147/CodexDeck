@@ -203,6 +203,10 @@ def select_home(panel: Panel, current: Path, state: RotationState) -> tuple[Path
         name = names[int(choice) - 1]
         target = home_path(name)
     save_settings({HOME_SETTING: name})
+    if choice.lower() != "n":
+        from .config_sync import automatic
+
+        automatic(state.path.parent)
     if joined:
         panel.line("已加入轮换组 · " + "、".join(joined), "32")
     notice = f"已切换 Home · {name}"

@@ -90,6 +90,9 @@ def set_default(directory: Path, plan: DefaultPlan) -> str | DefaultConflict:
                 if plan.home.name not in state.groups[plan.group]:
                     state.groups[plan.group].append(plan.home.name)
         settings[HOME_SETTING] = plan.home.name
+    from codex_auto.config_sync import automatic
+
+    automatic(directory)
     suffix = f"并已加入轮换组 {plan.group}" if plan.group else ""
     return f"已设为默认 · {plan.home.name}{suffix}"
 

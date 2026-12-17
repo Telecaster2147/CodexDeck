@@ -29,6 +29,7 @@ from .cli import (
     should_wrap,
     split_codex_args,
 )
+from .config_sync import automatic as sync_preferences
 from .config_ui import run_config, run_home_picker, save_settings
 from .constants import SESSIONS_MODULE
 from .goal_handoff import QuotaPause
@@ -606,6 +607,7 @@ def _rotate(real_codex, args, current, group, window):
             )
 
         assert failure is not None
+        sync_preferences(state.path.parent)
         members = state.groups.get(group, [])
         if current not in members:
             if window is not None:
@@ -681,6 +683,10 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args[:1] == ["dedup-installs"]:
         return run_dedup(args[1:])
+    if args[:1] == ["config-sync"]:
+        from .config_sync_cli import run_config_sync
+
+        return run_config_sync(args[1:])
     prune_auto_log()
     if args[:1] == ["show"]:
         return run_show(args[1:])
@@ -719,6 +725,8 @@ def main(argv: list[str] | None = None) -> int:
         if should_wrap(codex_args):
             state = RotationState()
             current = next((name for name in list_homes() if home_path(name) == home), None)
+            if current is not None:
+                sync_preferences(state.path.parent)
             explicit_home = "home" in cfg or bool(os.environ.get("CODEX_HOME"))
             if cfg["account_switch"] and not explicit_home:
                 group = cfg["home_group"] if cfg["home_group"] is not None else state.selected
