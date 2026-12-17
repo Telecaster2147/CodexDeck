@@ -1,3 +1,148 @@
+/* Embedded F4 Shared Config Center (ConfigPanel) + thin modal wrapper (ConfigSyncScreen) */
+
+ConfigPanel {
+    height: 1fr;
+    width: 1fr;
+    background: $background;
+    padding: 0 1;
+}
+
+#config-scroll-shell {
+    height: 1fr;
+    width: 1fr;
+    scrollbar-size: 1 1;
+}
+
+ConfigPanel.config-wide #config-scroll-shell {
+    overflow-y: hidden;
+}
+
+#config-pinned-bar {
+    height: auto;
+    margin-bottom: 0;
+}
+
+#config-topbar {
+    height: auto;
+    margin-bottom: 0;
+}
+
+ConfigPanel.config-very-narrow {
+    padding: 0;
+}
+
+#config-cat-row {
+    layout: grid;
+    grid-size: 3 2;
+    grid-rows: 1 1;
+    grid-gutter: 0 1;
+    height: 2;
+}
+
+ConfigPanel.config-very-narrow #config-cat-row {
+    layout: grid;
+    grid-size: 2 3;
+    grid-rows: 1 1 1;
+    grid-gutter: 0 1;
+    height: 3;
+}
+
+ConfigPanel MarkedCheckbox {
+    width: 1fr;
+    height: 1;
+    padding: 0;
+    margin-right: 0;
+    border: none;
+    background: transparent;
+    color: $text;
+}
+
+ConfigPanel MarkedCheckbox:focus {
+    background: $panel;
+    color: $primary;
+    text-style: bold;
+}
+
+ConfigPanel MarkedCheckbox:focus > .toggle--label {
+    background: transparent;
+    color: $primary;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi ConfigPanel MarkedCheckbox:focus,
+.-theme-terminal-ansi ConfigPanel MarkedCheckbox:focus > .toggle--label {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+Screen.monochrome ConfigPanel MarkedCheckbox:focus,
+Screen.monochrome ConfigPanel MarkedCheckbox:focus > .toggle--label,
+ConfigSyncScreen.monochrome ConfigPanel MarkedCheckbox:focus,
+ConfigSyncScreen.monochrome ConfigPanel MarkedCheckbox:focus > .toggle--label {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+ConfigPanel MarkedCheckbox:disabled {
+    color: $text-muted;
+    opacity: 0.55;
+}
+
+#config-action-row {
+    layout: horizontal;
+    height: 1;
+    margin-top: 0;
+    align-vertical: middle;
+}
+
+ConfigPanel.config-very-narrow #config-action-row {
+    layout: grid;
+    grid-size: 2 2;
+    grid-rows: 1 1;
+    grid-gutter: 0 1;
+    height: 2;
+}
+
+ConfigPanel.config-very-narrow #config-cli-hint {
+    display: none;
+}
+
+#config-cli-hint {
+    width: 1fr;
+    height: 1;
+    content-align: right middle;
+    color: $text-muted;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#config-status {
+    height: auto;
+    min-height: 1;
+    padding: 0;
+    color: $text-muted;
+}
+
+#config-status.status-error {
+    color: $error;
+    text-style: bold;
+}
+
+#config-status.status-warning {
+    color: $warning;
+}
+
+#config-status.status-success {
+    color: $success;
+}
+
+#config-status.status-info {
+    color: $primary;
+}
+
+
 ConfigSyncScreen {
     align: center middle;
     background: $background 78%;
