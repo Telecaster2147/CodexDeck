@@ -7,17 +7,17 @@ import re
 BRAILLE_SPINNER = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧")
 
 _PAGE_LABELS = {
-    "zh": ("运行", "Home 切换", "会话库", "维护"),
-    "en": ("Monitor", "Homes", "Library", "Maintenance"),
+    "zh": ("运行", "Home 与轮换", "会话库", "维护"),
+    "en": ("Monitor", "Homes & Rotation", "Library", "Maintenance"),
 }
 
 _PAGE_TITLES = {
-    "zh": ("F1 运行监控", "F2 Home 切换与额度", "F3 会话库", "F4 系统维护"),
-    "en": ("F1 Monitor", "F2 Homes & Quota", "F3 Session Library", "F4 Maintenance"),
+    "zh": ("F1 运行监控", "F2 Home 与轮换", "F3 会话库", "F4 系统维护"),
+    "en": ("F1 Monitor", "F2 Homes & Rotation", "F3 Session Library", "F4 Maintenance"),
 }
 
 _MODE_LABELS = {
-    "zh": {2: "Home 切换", 3: "会话库", 4: "维护"},
+    "zh": {2: "Home 与轮换", 3: "会话库", 4: "维护"},
     "en": {2: "Homes", 3: "Library", 4: "Maintenance"},
 }
 
@@ -93,7 +93,7 @@ HELP_SECTIONS = {
         (
             "全局与切页",
             (
-                ("F1–F4", "直接切换到 运行 / Home 切换 / 会话库 / 维护 页面。"),
+                ("F1–F4", "直接切换到 运行 / Home 与轮换 / 会话库 / 维护 页面。"),
                 ("Alt+1..4", "在 VS Code 等拦截 F 键的终端中快速切页。"),
                 ("[ / ]", "向左 / 向右切换页面（输入框未获焦点时生效）。"),
                 ("Ctrl+G", "按 F1 → F2 → F3 → F4 顺序循环切页。"),
@@ -103,10 +103,12 @@ HELP_SECTIONS = {
             ),
         ),
         (
-            "F2 · Home 切换与额度",
+            "F2 · Home 与轮换",
             (
                 ("j / k / ↑↓", "上下选择 Home，● 标记所有运行中的 Home。"),
-                ("r / W", "r 只查额度；W 查询额度并唤醒待测 Home。"),
+                ("r / W", "按查看范围批量查额 / 确认后查额并唤醒。"),
+                ("R / w", "只查当前行 / 确认后仅尝试唤醒当前行。"),
+                ("[ / ] / o", "浏览上组或下组，o 收起或展开组外成员。启用本组才改变选组。"),
                 ("d / c", "d 设为默认 Home；c 清除限制或失败标记。"),
                 ("n / x", "n 新建受管 Home；x 删除 Home（需输入名称确认）。"),
                 ("t / g / h / i", "t 开关自动轮换；g 轮换组；h 轮换记录；i Auto 配置。"),
@@ -146,10 +148,12 @@ HELP_SECTIONS = {
             ),
         ),
         (
-            "F2 · Homes & Quota",
+            "F2 · Homes & Rotation",
             (
                 ("j / k / ↑↓", "Move selection. ● marks each Home in use."),
-                ("r / W", "r refresh quota only; W refresh quota and wake Homes."),
+                ("r / W", "Probe the displayed scope. W asks before waking eligible Homes."),
+                ("R / w", "Check or confirm a wake for just the selected Home."),
+                ("[ / ] / o", "Browse groups or toggle outsiders. Choose Activate to change rotation."),
                 ("d / c", "d set default Home; c clear limit/error markers."),
                 ("n / x", "n create managed Home; x delete Home (typed-name confirm)."),
                 ("t / g / h / i", "t toggle rotation; g groups; h rotation log; i Auto config."),

@@ -49,25 +49,30 @@ LABELS = page_labels("zh")
 _EN_COMPACT_LABELS = ("Mon", "Homes", "Lib", "Maint")
 
 
-def _managed(process) -> bool:
+def _managed(process) -> str:
     """Only trust an explicit marker on this same incarnation of the process."""
     try:
         reader = ProcReader()
         if not process.identity.start_time or reader.identity(process.pid) != process.identity:
-            return False
+            return ""
         raw = (Path("/proc") / str(process.pid) / "environ").read_bytes()
-        return (
-            b"CODEXDECK_MANAGED=1" in raw.split(b"\0")
-            and reader.identity(process.pid) == process.identity
-        )
+        fields = raw.split(b"\0")
+        if b"CODEXDECK_MANAGED=1" not in fields or reader.identity(process.pid) != process.identity:
+            return ""
+        for field in fields:
+            if re.fullmatch(rb"CODEXDECK_ROTATION_GROUP=[A-Za-z0-9][A-Za-z0-9_-]{0,47}", field):
+                return "Auto · " + field.partition(b"=")[2].decode("ascii")
+        return "Auto"
     except (OSError, ValueError):
-        return False
+        return ""
 
 
 def _extract_quota_badge(summary: str, lang: str) -> str:
     match = re.search(r"5h\s+(\S+)", summary)
     if match:
-        return f"5h {match.group(1)}"
+        group = summary.partition(" · ")[0]
+        prefix = f"{group[:12]} · " if " · " in summary else ""
+        return f"{prefix}5h {match.group(1)}"
     return SHELL[lang]["quota_na"]
 
 
@@ -179,7 +184,7 @@ class Dashboard(CodexDeckApp):
                         self._indicators[p.identity] = _managed(p)
                     fresh[p.identity] = self._indicators[p.identity]
                 self._contexts[item.key] = (
-                    f"{name} · Auto" if fresh.get(p.identity) else name
+                    f"{name} · {fresh[p.identity]}" if fresh.get(p.identity) else name
                 )
         self._indicators = fresh
 
@@ -261,7 +266,7 @@ class Dashboard(CodexDeckApp):
                 )
             elif width >= 74:
                 capsule = strings["metrics_quota"].format(
-                    sessions=len(sessions), pending=pending, short=quota_badge.removeprefix("5h ")
+                    sessions=len(sessions), pending=pending, short=quota_badge.split("5h ")[-1]
                 )
             else:
                 capsule = strings["metrics_narrow"].format(

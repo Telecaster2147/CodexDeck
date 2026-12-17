@@ -24,6 +24,7 @@ class RotationWindow:
     """The TUI owns its drafts. Never reconstruct them from terminal input."""
 
     def __init__(self):
+        self.rotation_group = None
         self.stack = ExitStack()
         self.ready = threading.Condition()
         self.bridge = None

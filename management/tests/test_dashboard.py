@@ -7,7 +7,7 @@ from codexdeck.models import (
     MonitorSnapshot,
     ProcessIdentity,
 )
-from textual.widgets import Button, Checkbox, Input, Static, Tabs
+from textual.widgets import Button, Input, Static, Tabs
 
 from codex_auto import cli, constants, quota, quota_view
 from codexdeck_management import dashboard, panel_data, tasks
@@ -43,14 +43,14 @@ def test_four_pages_preserve_navigation_and_do_not_start_codex(width, height, tm
         async with app.run_test(size=(width, height)) as pilot:
             await pilot.pause()
             assert app.page == 1
-            assert str(app.query_one("#deck-f2", Button).label) == "F2 Home 切换"
+            assert str(app.query_one("#deck-f2", Button).label) == "F2 Home 与轮换"
             assert app.query_one("#deck-nav").region.height == 1
             assert app.query_one("#deck-summary").region.height == 0
             assert app.query_one("#shortcut-footer").region.height == 1
             assert app.query_one("#shortcut-footer").region.y == height - 1
             await pilot.press("f2")
             await pilot.pause()
-            assert app.page == 2 and not app.query_one("#quota-scope", Checkbox).value
+            assert app.page == 2 and app.query_one("#quota-tabs").display
             assert app.query_one("#deck-quota").region.height > 0
             assert app.query_one("#workspace").region.height == 0
             assert app.query_one("#deck-summary").region.height == 0
@@ -140,7 +140,7 @@ def test_navigation_row_context_omits_question_mark_for_unmanaged(tmp_path, monk
             ),
         ],
     )
-    monkeypatch.setattr(dashboard, "_managed", lambda proc: proc.pid == 101)
+    monkeypatch.setattr(dashboard, "_managed", lambda proc: "Auto" if proc.pid == 101 else "")
     app = dashboard.Dashboard(Engine(), snapshot, sampling=False)
     app._read_contexts()
     assert app.navigation_row_context(s_managed) == "work-a · Auto"
@@ -195,7 +195,7 @@ def test_bilingual_switching_palette_and_help_modal(tmp_path, monkeypatch):
             app.language = "en"
             app._on_language_changed()
             await pilot.pause()
-            assert str(app.query_one("#deck-f2", Button).label) == "F2 Homes"
+            assert str(app.query_one("#deck-f2", Button).label) == "F2 Homes & Rotation"
             assert str(app.query_one("#deck-f4", Button).label) == "F4 Maintenance"
             assert str(app.query_one("#maintenance-scope-title", Static).content) == "Scope"
 
@@ -346,3 +346,19 @@ def test_parallel_tasks_show_progress_cancel_by_page_and_drain_on_quit(
             assert app._monitor_closing
 
     asyncio.run(exercise())
+
+
+def test_managed_context_uses_only_validated_frontend_group(monkeypatch):
+    from types import SimpleNamespace
+
+    process = SimpleNamespace(pid=42, identity=SimpleNamespace(start_time=7))
+    monkeypatch.setattr(dashboard.ProcReader, "identity", lambda self, pid: process.identity)
+    for raw, label in [
+        (b"CODEXDECK_ROTATION_GROUP=demo", ""),
+        (b"CODEXDECK_MANAGED=1\0CODEXDECK_ROTATION_GROUP=demo", "Auto · demo"),
+        (b"CODEXDECK_MANAGED=1\0CODEXDECK_ROTATION_GROUP=/bad", "Auto"),
+    ]:
+        monkeypatch.setattr(dashboard.Path, "read_bytes", lambda self: raw)
+        assert dashboard._managed(process) == label
+    monkeypatch.setattr(dashboard.ProcReader, "identity", lambda self, pid: None)
+    assert dashboard._managed(process) == ""

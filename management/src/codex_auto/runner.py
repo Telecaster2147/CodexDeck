@@ -233,6 +233,9 @@ def _run_session(
                     frontend, guard = window.process, window.guard
                 else:
                     frontend_env = {**env, "CODEXDECK_MANAGED": "1"}
+                    frontend_env.pop("CODEXDECK_ROTATION_GROUP", None)
+                    if group_name := getattr(window, "rotation_group", None):
+                        frontend_env["CODEXDECK_ROTATION_GROUP"] = group_name
                     frontend_env.pop("CODEXDECK_PRIVATE_BRIDGE", None)
                     if getattr(bridge, "daemon_socket", False) is None:
                         frontend_env["CODEXDECK_PRIVATE_BRIDGE"] = str(socket)
@@ -496,6 +499,8 @@ def _recheck_rotation_members(
 
 def run_rotation(real_codex: str, args: list[str], current: str, group: str) -> int:
     window = RotationWindow() if sys.stdin.isatty() and sys.stdout.isatty() else None
+    if window is not None:
+        window.rotation_group = group
 
     def stop(signum, _frame):
         raise SystemExit(128 + signum)
