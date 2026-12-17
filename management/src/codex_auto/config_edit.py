@@ -374,3 +374,184 @@ def parse_input(key: str, raw_text: str) -> object:
     if not FIELDS[spec.group][key](parsed):
         raise ValueError("配置字段值无效或含敏感内容")
     return parsed
+
+
+@dataclass(frozen=True)
+class FieldRow:
+    """Per-field summary across all managed Homes (values stay out of repr)."""
+
+    key: str
+    group: str
+    kind: str
+    editable: bool
+    sensitive: bool
+    status: str  # "same" | "conflict" | "partial" | "unset"
+    present_homes: tuple[str, ...]
+    missing_homes: tuple[str, ...]
+    distinct_count: int
+    values: dict[str, object] = dataclass_field(repr=False)
+
+
+@dataclass(frozen=True)
+class ConfigSnapshot:
+    """In-memory snapshot of live whitelisted config values across managed Homes."""
+
+    directory: Path
+    groups: tuple[str, ...]
+    homes: tuple[str, ...]
+    values: dict[str, dict[str, object]] = dataclass_field(repr=False)
+    fields: tuple[FieldRow, ...]
+
+    def field_row(self, key: str) -> FieldRow | None:
+        for row in self.fields:
+            if row.key == key:
+                return row
+        return None
+
+    def value_for(self, home: str, key: str) -> object:
+        home_values = self.values.get(home)
+        if home_values is None or key not in home_values:
+            return UNSET
+        return home_values[key]
+
+
+@dataclass(frozen=True)
+class PlanDelta:
+    """Human-readable before/after display delta for one config_sync change."""
+
+    home: str
+    field: str
+    group: str
+    action: str  # "set" | "delete"
+    source: str | None
+    before_text: str = dataclass_field(repr=False)
+    after_text: str = dataclass_field(repr=False)
+
+
+@dataclass(frozen=True)
+class EditPlan:
+    """Validated, TOCTOU-guarded direct edit plan (values stay out of repr)."""
+
+    directory: Path
+    field: str
+    group: str
+    targets: tuple[str, ...]
+    homes: tuple[str, ...]
+    value: object = dataclass_field(repr=False)
+    changes: dict[str, tuple[object, object]] = dataclass_field(repr=False)
+    baseline_changed: bool
+    no_op: bool
+    fingerprint: tuple = dataclass_field(repr=False)
+
+
+def _scan_homes(
+    directory: Path,
+    groups: Sequence[str],
+    *,
+    load_baseline: bool,
+) -> tuple[
+    tuple[str, ...],
+    dict[str, str],
+    dict[str, dict[str, object]],
+    dict[str, Path],
+    dict[Path, bytes | None],
+    dict,
+]:
+    selected = _groups(groups)
+    if directory.is_symlink():
+        raise ValueError("配置同步目录不能是链接")
+    identities: dict[str, str] = {}
+    values: dict[str, dict[str, object]] = {}
+    paths: dict[str, Path] = {}
+    before: dict[Path, bytes | None] = {}
+    previous: dict = {}
+    if load_baseline:
+        state = directory / _STATE
+        before[state] = read(state)
+        previous = _baseline(before[state])
+    for name in list_homes():
+        home = home_path(name)
+        if name == DEFAULT_HOME and (Path.home() / name).is_symlink():
+            raise ValueError("主 Home 不能是链接")
+        if not home.is_dir():
+            continue
+        info = home.stat()
+        if info.st_uid != os.geteuid():
+            raise ValueError("Home 目录不属于当前用户")
+        identities[name] = f"{info.st_dev}:{info.st_ino}"
+        path = paths[name] = home / "config.toml"
+        raw = before[path] = read(path)
+        try:
+            values[name] = extract(raw or b"", selected)
+        except (ValueError, RecursionError, OverflowError):
+            raise ValueError(f"{name} 的配置字段无效") from None
+    if not values or len(set(identities.values())) != len(values):
+        raise ValueError("未找到独立的 Home 目录")
+    return selected, identities, values, paths, before, previous
+
+
+def _build_field_row(key: str, homes: tuple[str, ...], values: dict[str, dict[str, object]]) -> FieldRow:
+    spec = field_spec(key)
+    row_values: dict[str, object] = {}
+    present: list[str] = []
+    missing: list[str] = []
+    hashes: set[str] = set()
+    for home in homes:
+        if key in values[home]:
+            val = values[home][key]
+            row_values[home] = val
+            present.append(home)
+            hashes.add(digest(val))
+        else:
+            row_values[home] = UNSET
+            missing.append(home)
+    distinct = len(hashes)
+    if not present:
+        status = "unset"
+    elif distinct > 1:
+        status = "conflict"
+    elif missing:
+        status = "partial"
+    else:
+        status = "same"
+    return FieldRow(
+        key=key,
+        group=spec.group,
+        kind=spec.kind,
+        editable=spec.editable,
+        sensitive=spec.sensitive,
+        status=status,
+        present_homes=tuple(present),
+        missing_homes=tuple(missing),
+        distinct_count=distinct,
+        values=row_values,
+    )
+
+
+def inspect_homes(
+    directory: Path,
+    groups: Sequence[str] = GROUPS,
+    *,
+    include_empty_presets: bool = False,
+) -> ConfigSnapshot:
+    """Read live whitelisted config values across all managed Homes into memory."""
+    selected, _, values, _, _, _ = _scan_homes(directory, groups, load_baseline=False)
+    homes = tuple(values)
+    present_keys = {key for home_data in values.values() for key in home_data}
+    rows: list[FieldRow] = []
+    for group in selected:
+        for key in FIELDS[group]:
+            if group in EDITABLE_GROUPS:
+                rows.append(_build_field_row(key, homes, values))
+            elif group == "presets":
+                if include_empty_presets or key in present_keys:
+                    rows.append(_build_field_row(key, homes, values))
+            elif key in present_keys:
+                rows.append(_build_field_row(key, homes, values))
+    return ConfigSnapshot(
+        directory=directory,
+        groups=selected,
+        homes=homes,
+        values=values,
+        fields=tuple(rows),
+    )
