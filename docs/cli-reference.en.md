@@ -118,7 +118,7 @@ codex-r --version
 | Mode | Commands |
 | --- | --- |
 | **Read-only** | `codexdeck monitor/doctor/export`, `codex-a list/show/home-path`, `codex-s list/history-stats`, `codex-clean --dry-run` |
-| **Preview by default (`-e` / `--execute` to apply)** | `codexdeck clean`, `codexdeck auto dedup-installs`, and the `codexdeck sessions` actions `sync`, `sync-homes`, `align`, `prune*`, `delete`, `recover-deletions`, `repair-spawn-index`, `vacuum`, `prune-history`, `restore-history` |
+| **Preview by default (`-e` / `--execute` to apply)** | `codexdeck clean`, `codex-a config-sync`, `codexdeck auto dedup-installs`, and the `codexdeck sessions` actions `sync`, `sync-homes`, `align`, `prune*`, `delete`, `recover-deletions`, `repair-spawn-index`, `vacuum`, `prune-history`, `restore-history` |
 | **Executes by default** | `codex-s preserve-home`, `codex-s sync-goal`, `codex-a quota` (queues background wakes for eligible Homes) |
 
 If an existing script relies on `sync` or `dedup-installs` writing by default, add `-e` or `--execute` to keep that behavior. An explicit preview such as `codex-s sync --dry-run` still works.
@@ -146,6 +146,8 @@ Keep the same directory environment across install, launch, and uninstall. XDG v
 | Isolated Python env, install manifest & downgrade wheels | `CODEXDECK_INSTALL_ROOT` / `XDG_DATA_HOME` | `~/.local/share/codexdeck/` |
 | Dashboard preferences | `XDG_CONFIG_HOME` | `~/.config/codexdeck/preferences.json` |
 | Default Home, toggles & rotation groups | `XDG_CONFIG_HOME` | `~/.config/codex-auto/settings.json` and `groups.json` |
+| Shared Config preferences | `XDG_CONFIG_HOME` | `~/.config/codex-auto/config-sync.json` |
+| Field digests and directory identities | `XDG_STATE_HOME` | `~/.local/state/codex-auto/config-sync-baseline.json` |
 | Quota markers, wake records, logs & cross-process locks | `XDG_STATE_HOME` | `~/.local/state/codex-auto/` |
 | Custom shared Home registry, maintenance summary & write locks | `XDG_STATE_HOME` | `~/.local/state/codex-sessions/` |
 | Rebuildable Goal scan cache | `XDG_CACHE_HOME` | `~/.cache/codex-sessions/` |

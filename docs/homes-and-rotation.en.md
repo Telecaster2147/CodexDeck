@@ -39,11 +39,11 @@ Use the tabs, … or `,` and `.` to browse cached data. The tab dot marks Auto�
 
 ## Share preferences across Homes
 
-Use **F4 → Config Sync** or `codex-a config-sync`. All managed Homes participate, including those outside rotation groups. Auto-sync is off by default. This action is independent of session sync and index alignment.
+Use **F4 → Shared Config** (`c`) or `codex-a config-sync`. Batch sync covers all managed Homes, even outside rotation groups. For one field, choose a single target or all Homes in [Shared Config](guide.en.md#f4--maintenance). Auto-sync is off by default. This action is independent of session sync and index alignment.
 
 - Default categories are `ui` (theme, status line, terminal title and supported display preferences), `presets` (slots 0–9) and `keymap` (known TUI key bindings). Opt in to `model` and `agents` only if the target accounts support those settings.
-- In Codex, use `/presets` then `n` to create a prompt or slash command. Each slot includes the input and its optional label. Check prompts for private data before sharing. Credential detection is best effort. The preview and baseline never include prompt text. Login files, providers, MCP, trust, approval rules and storage paths are excluded.
-- First sync fills missing fields when existing values agree. After that, an edit in any Home propagates, including a field removal. Removing a Home or losing its entire configuration does not count as deleting individual fields. Conflicting edits are left untouched until you select a source. Check the original Home before choosing a deletion.
+- In Codex, use `/presets` then `n` to create a prompt or slash command. Each slot includes the input and its optional label. Check prompts for private data before sharing. Credential detection is best effort. The panel hides prompt bodies by default. Show body can reveal them. The CLI preview and sync baseline omit them. Login files, providers, MCP, trust, approval rules and storage paths are excluded.
+- Batch sync fills missing fields when existing values agree. Later edits or deletions in any Home can propagate, including changes made to just one Home in the editor. Missing files do not count as field deletions. Resolve conflicts by choosing a source and previewing again. Check deletion sources carefully.
 - Saving automatic preferences enables local checks on interactive Auto launch, managed Home creation, manual selection and automatic handoff. Running clients may need a restart to reload settings. No periodic network check runs. The configuration directory holds `config-sync.json`. The state directory holds `config-sync-baseline.json` with field hashes and directory identities.
 - Each write checks the preview and replaces an independent file. A write failure triggers a rollback attempt. Avoid concurrent external edits. After interruption, preview again. [Command examples](cli-reference.en.md).
 

@@ -118,7 +118,7 @@ codex-r --version
 | 模式 | 涉及命令 |
 | --- | --- |
 | **只读** | `codexdeck monitor/doctor/export`、`codex-a list/show/home-path`、`codex-s list/history-stats`、`codex-clean --dry-run` |
-| **默认仅预览，加 `-e` / `--execute` 执行** | `codexdeck clean`、`codexdeck auto dedup-installs`、`codexdeck sessions` 下 `sync`、`sync-homes`、`align`、`prune*`、`delete`、`recover-deletions`、`repair-spawn-index`、`vacuum`、`prune-history`、`restore-history` |
+| **默认仅预览，加 `-e` / `--execute` 执行** | `codexdeck clean`、`codex-a config-sync`、`codexdeck auto dedup-installs`、`codexdeck sessions` 下 `sync`、`sync-homes`、`align`、`prune*`、`delete`、`recover-deletions`、`repair-spawn-index`、`vacuum`、`prune-history`、`restore-history` |
 | **默认直接执行** | `codex-s preserve-home`、`codex-s sync-goal`、`codex-a quota`（查完后后台唤醒符合条件 Home） |
 
 脚本若此前省略执行参数调用 `sync` 或 `dedup-installs`，请加 `-e` 或 `--execute` 以继续写入。`--dry-run` 仍可用于明确请求预览，例如 `codex-s sync --dry-run`。
@@ -146,6 +146,8 @@ codex-r --version
 | 独立 Python 环境、安装记录与离线降级 wheel | `CODEXDECK_INSTALL_ROOT` / `XDG_DATA_HOME` | `~/.local/share/codexdeck/` |
 | 面板界面偏好 | `XDG_CONFIG_HOME` | `~/.config/codexdeck/preferences.json` |
 | 默认 Home、开关与轮换组 | `XDG_CONFIG_HOME` | `~/.config/codex-auto/settings.json` 与 `groups.json` |
+| 共享配置类别与自动开关 | `XDG_CONFIG_HOME` | `~/.config/codex-auto/config-sync.json` |
+| 字段摘要与目录身份 | `XDG_STATE_HOME` | `~/.local/state/codex-auto/config-sync-baseline.json` |
 | 额度标记、唤醒记录、日志与跨进程锁 | `XDG_STATE_HOME` | `~/.local/state/codex-auto/` |
 | 自定义共享 Home 清单、维护记录与写入锁 | `XDG_STATE_HOME` | `~/.local/state/codex-sessions/` |
 | 可重建的 Goal 扫描缓存 | `XDG_CACHE_HOME` | `~/.cache/codex-sessions/` |

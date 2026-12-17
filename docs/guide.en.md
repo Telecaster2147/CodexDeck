@@ -20,7 +20,7 @@ One terminal is running tests, another is editing code, and a third Codex sessio
 The Full edition opens on F1 Monitor. See [Homes & Rotation](homes-and-rotation.en.md) and [Sessions & Maintenance](sessions-and-maintenance.en.md) for F2–F4 workflows:
 
 - **Switching pages**: use `F1`–`F4`, the top bar buttons, or `Ctrl+G` to cycle pages; use `Alt+1`–`Alt+4` when your terminal or IDE intercepts function keys. Outside text inputs, `[` and `]` also switch pages.
-- **Terminal size & focus**: wait for the startup overlay to finish and close any modal before switching pages, with a terminal of at least 50 columns × 20 rows. If `q` types into a search or input field on F2–F4 instead of quitting, press `Esc` or `F1` first, then `q`.
+- **Focus and terminal size.** Use at least 50 columns × 20 rows. F1–F4 and Alt+1–Alt+4 work during startup. Close dialogs before switching pages. If a text field captures `q`, press `Esc` to leave it first.
 - **Concurrent tasks**: During quota checks or wakes, change defaults, groups and toggles, browse F3, rescan F4 or individually preview deletion, cleanup, deduplication, vacuum and history statistics. Sync, alignment, combined previews, additional probes, clearing markers, Home creation/removal and maintenance writes must wait.
 - **Progress and cancellation**: Switching pages keeps tasks running. `Ctrl+K` stops only a cancellable task on this page. Committed changes remain. On exit, wait for all tasks or cancel eligible tasks and wait for the rest.
 - **Wake confirmed**: Each Home returns to its local quota status after two minutes. New restrictions take priority. Batch scope is fixed at launch. Group-only wakes recheck membership in the original group before sending.
@@ -153,7 +153,18 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 
 ### F4 · Maintenance
 
-**Config Sync** covers all managed Homes regardless of F4’s maintenance selection. Choose categories, preview, resolve conflicting sources and preview again. **Confirm sync** applies the reviewed fields. **Save preferences** separately stores categories and the automatic switch. If the preview expires, review it again. See [Home settings](homes-and-rotation.en.md).
+Press `c` to switch between **Maintenance Tools** and **Shared Config**. The tools’ scope selector does not limit configuration sync.
+
+| Shared Config | What it does |
+| --- | --- |
+| Categories / Refresh | Checked categories filter the field list and batch preview. Select a field to compare values across Homes. Refresh reloads local files. |
+| Show body / Hide body | Reveal a preset only when needed. Hide it before sharing the screen. |
+| Source / Target / Preview Sync Field | For presets and key bindings, select a source and copy one field to a specific Home or all Homes. Review the preview before Apply Edit. |
+| Direct Edit / Clear | Choose a target, enter a supported value or clear the field. Preview Edit, then Apply Edit. |
+| Preview Sync / Confirm Sync | Batch sync spans all managed Homes. Resolve conflicting fields by selecting a source and previewing again. Unresolved conflicts are skipped. |
+| Auto-sync on launch / Save Prefs | Save categories and the automatic switch separately from applying a preview. See [Home settings](homes-and-rotation.en.md). |
+
+**Maintenance Tools**
 
 | Control or message | What it does |
 | --- | --- |

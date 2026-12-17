@@ -12,7 +12,7 @@
 - 同版本的 `codexdeck` 基础包（`1.1.0`）
 - 官方 Codex CLI（用于登录、额度查询与会话启动）
 
-配置同步使用管理包依赖 `tomlkit` 保留目标文件的注释。默认仅预览，自动同步需手动开启。
+在 F4 按 `c` 进入「共享配置」，对照各 Home 的设置、编辑支持的字段或复制预设。配置同步使用管理包依赖 `tomlkit` 保留目标文件的注释。默认仅预览，自动同步需手动开启。
 
 ### 安装的命令
 
@@ -46,12 +46,14 @@
 - The matching version of `codexdeck` (`1.1.0`)
 - The official Codex CLI (for login, quota checks, and launching sessions)
 
+Open **F4 → Shared Config** with `c` to compare settings, edit supported fields or copy presets. Automatic sync is off by default. Full installs use `tomlkit` to preserve TOML comments.
+
 ### Installed Commands
 
 Installing the full profile or installing this package into the same virtual environment registers:
 
 - `codex-auto`: Launch or resume Codex sessions using your default Home and rotation group
-- `codex-a`: Open the Home and rotation menu (or run subcommands such as `list`, `show`, and `quota`)
+- `codex-a`: Open the Home and rotation menu (or run subcommands such as `list`, `show`, `quota` and `config-sync`)
 - `codex-sessions` / `codex-s`: List, align, sync, and prune multi-Home session libraries
 - `codex-clean`: Preview and stop confirmed idle managed Codex daemons
 - `codex-r`: Invoke the native Codex CLI directly

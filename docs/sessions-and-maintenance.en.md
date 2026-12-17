@@ -13,6 +13,7 @@ Unlike F1's observation filters, **F3 Library** covers `~/.codex`, all managed s
 | `/` / `Esc` | `/` focuses the workspace filter; `Esc` leaves details or input focus |
 | `j` / `k` / `↑` / `↓` | Move selection |
 | `→` / `←` / `e` / `E` | Expand or collapse subagents on the selected main branch (`E` toggles all) |
+| First column | Click the checkbox to toggle selection. Review checked rows before previewing deletion. |
 | `Space` / `Ctrl+Space` | Toggle row selection |
 | `a` / `A` / `u` | `a` select visible; `A` select all matching; `u` clear selection |
 | `y` / `Y` | `y` copy thread ID; `Y` copy resume command (run in your work terminal) |
@@ -95,7 +96,9 @@ codexdeck auto dedup-installs -e
 
 ## F4 Maintenance, Recovery & Vacuum
 
-**F4 Maintenance** provides a scope selector (`All Homes` or a specific Home), **Combo Maintenance** (all checkboxes off by default; `p` previews in fixed step order: `clean` → `sync` → `align` → `vacuum`), **Single Tool** (`o` previews the selected tool), **Last Run Summary**, and editor CLI integration status (`code` / `codium` / `cursor`).
+Press `c` in F4 for [Shared Config](guide.en.md#f4--maintenance). Its batch sync covers all managed Homes.
+
+**Maintenance Tools** provides a scope selector (`All Homes` or a specific Home), **Combo Maintenance** (all checkboxes off by default; `p` previews in fixed step order: `clean` → `sync` → `align` → `vacuum`), **Single Tool** (`o` previews the selected tool), **Last Run Summary**, and editor CLI integration status (`code` / `codium` / `cursor`).
 
 - **Concurrent tasks**: During quota checks or wakes, change defaults, groups and toggles, browse F3, rescan F4 or individually preview deletion, cleanup, deduplication, vacuum and history statistics. Sync, alignment, combined previews, additional probes, clearing markers, Home creation/removal and maintenance writes must wait.
 - **Progress and cancellation**: Switching pages keeps tasks running. `Ctrl+K` stops only a cancellable task on this page. Committed changes remain. On exit, wait for all tasks or cancel eligible tasks and wait for the rest.

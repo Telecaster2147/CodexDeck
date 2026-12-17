@@ -6,8 +6,11 @@ See the [documentation index](docs/README.md#版本说明--releases) for release
 
 [简体中文](docs/releases/v1.1.0.md) · [English](docs/releases/v1.1.0.en.md)
 
-- Separate browsing from rotation selection and distinguish batch from single-Home actions.
-- Show group membership and order, add individual wake confirmation and handle navigation during startup.
+- **F2** separates group browsing from activation. Batch actions follow the displayed tab. Use `R` and `w` for a single Home.
+- **F4** adds Shared Config, field comparisons, previewed edits, source selection for presets and key bindings, and opt-in automatic sync.
+- **Auto** resumes interrupted work before the native Tab queue drains during a supported reconnect.
+- **F1 and F3** improve launch-group visibility, tree navigation, selection and copy targets. Startup keys and narrow or monochrome layouts are more consistent.
+- **Installer** compares editions and retains detected in-use runtime directories during upgrades. Full now depends on `tomlkit`.
 
 ## 1.0.0
 

@@ -20,7 +20,7 @@ CodexDeck is built for developers running multiple Codex CLI terminals at once. 
 *F1 · Monitor — Live session states, approval alerts, and activity timelines grouped by workspace*
 
 ![CodexDeck F2 Homes & Quota: multi-Home quota bars and rotation](assets/screenshots/homes.png)
-*F2 · Homes & Rotation — Compare 5-hour and weekly quotas, set the default Home, and manage rotation groups*
+*F2 · Homes & Rotation (1.0.0 shown). Version 1.1.0 adds group tabs and single-Home wake.*
 
 ## Why CodexDeck
 
@@ -39,7 +39,7 @@ CodexDeck is built for developers running multiple Codex CLI terminals at once. 
 | **F1 · Monitor** | Read-only workspace view of sessions, activity timelines, command output, and subagents; jump to pending requests with `!` and copy terminal clues with `y` |
 | **F2 · Homes & Rotation** | Track 5-hour and weekly quotas, wake reset accounts on demand (sending a lightweight `hi` to start a new 5h window), create/switch isolated Homes, and configure rotation groups |
 | **F3 · Library** | Search conversations and parent/child trees by workspace, copy resume commands, or inspect and preview empty-session cleanup |
-| **F4 · Maintenance** | Preview directory sync, cross-Home index alignment, stale history/subagent cleanup, and idle daemon cleanup with explicit blockers and scope |
+| **F4 · Maintenance** | Compare Home settings, copy presets and preview edits in Shared Config. Use Maintenance Tools to sync sessions, align indexes, reclaim storage or stop idle services. |
 
 ## Install
 

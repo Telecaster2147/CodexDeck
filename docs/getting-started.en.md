@@ -19,7 +19,7 @@ If you already have the official `codex` CLI installed and signed in on your pri
 
 1. **Install Full edition**: Run the installer with the `full` profile (enable the optional `codex` shell wrapper if you want `codex` itself to auto-rotate, or keep `--wrap-codex no` and invoke `codexdeck auto` explicitly).
 2. **Launch the dashboard**: Open a new terminal and run `codexdeck` to view live workspace sessions and command output on `F1`.
-3. **Add a second Home & rotation group**: Press `F2` for Homes, press `n` to create a second isolated Home (e.g. `work`), run `codexdeck auto --auto-home work login` in a terminal to sign in, then press `g` on `F2` to create a rotation group containing both Homes and press `t` to enable auto-rotation.
+3. **Create and activate a group.** Press `n` in F2 to add a Home such as `work`. Run `codexdeck auto --auto-home work login` in another terminal. Back in F2, press `g`, create a group with both Homes and save it. Select its tab and choose **Activate**. Check that the default Home belongs to it. Press `t` only if rotation is off.
 4. **Launch a work session.** In your project directory, run `codexdeck auto` to start or `codexdeck auto resume` to resume. When the active Home hits its 5-hour quota limit, Auto hands off the conversation to the next ready Home in your group.
 
 ```bash
@@ -44,7 +44,7 @@ sh install.sh
 The wizard supports English and Simplified Chinese. Select with the arrow keys or a number, press Enter to confirm, Esc to go back, or Q to cancel. Narrow terminals use a single-line numbered menu. Set `NO_COLOR`, set `TERM=dumb`, or pass `--no-color` for plain output.
 
 1. Choose a language and review the environment check.
-2. Choose Monitor (`monitor`) or Full (`full`). Full asks separately whether to wrap `codex` in interactive Bash. The default keeps the native command.
+2. Compare Monitor and Full. On a first interactive install with Python 3.11+ available, the wizard preselects Full. Interactive Bash wrapping is a separate choice and defaults to keeping the native command.
 3. Review the planned changes and explicitly choose to proceed. Pressing Enter on the final confirmation page cancels.
 4. The wizard displays the current step and elapsed time. The completion page shows the commands you can run next and offers to open the dashboard.
 
@@ -106,7 +106,7 @@ If you choose `--wrap-codex no`, F1–F4 and all CLI tools remain available; run
 
 ## Upgrading
 
-1. **Exit running managed sessions and dashboards first**: close active `codexdeck` windows and any sessions started by the launcher before upgrading.
+1. **Finish active work first.** Upgrades retain old runtime directories when the installer detects processes using them. Restart the dashboard and work sessions to use the new version. Offline Full installations need dependency wheels for the target Python, including `tomlkit`.
 2. **Keep package versions matched**: the Full edition requires `codexdeck` and `codexdeck-management` to have the exact same version in the same Python environment.
 3. **Run the installer**: if you installed via `install.sh` into `~/.local/share/codexdeck`, running the updated `install.sh` builds and verifies the new environment before atomically switching the `current` symlink. For source installs, create a fresh virtual environment.
 4. **Layout and keybinding conventions**:

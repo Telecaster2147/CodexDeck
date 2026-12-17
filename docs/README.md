@@ -18,6 +18,7 @@ Browse CodexDeck documentation by workflow and topic. Every core page is availab
 | --- | --- | --- |
 | 日常工作流、入门术语、面板速查与排障 / Daily workflow, basic terminology, dashboard controls, and troubleshooting | [使用指南](guide.md) | [User Guide](guide.en.md) |
 | F2 Home 管理、额度查询与唤醒、轮换组、自动续接与 Goal/子代理交接 / F2 Homes, quota refresh vs wake, rotation groups, automatic handoff, and Goal/subagent recovery | [Home 与轮换](homes-and-rotation.md) | [Homes & Rotation](homes-and-rotation.en.md) |
+| F4 共享配置、单项编辑与预设迁移 / Shared Config, direct edits and preset transfer | [共享配置](guide.md#f4--系统维护) | [Shared Config](guide.en.md#f4--maintenance) |
 | F3 会话库、共享目录同步与对齐、空会话、分页历史、F4 维护与后台服务清理 / F3 Library, shared session sync & alignment, empty sessions, paged history, F4 maintenance, and daemon cleanup | [会话与维护](sessions-and-maintenance.md) | [Sessions & Maintenance](sessions-and-maintenance.en.md) |
 
 ## 参考与命令行 / Reference & CLI
