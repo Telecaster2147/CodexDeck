@@ -183,6 +183,7 @@ def read_quota(
 def read_quota_views(
     state: RotationState, *, confirmed: Collection[str] | None = None,
     now: float | None = None, only: str | None = None, include_groups: bool = False,
+    confirmed_scope: tuple[str | None, frozenset[str]] | None = None,
 ) -> tuple[str | None, dict[str | None, QuotaView]]:
     """Derive every requested view from a single local snapshot and identity scan."""
     directory = state.path.parent
@@ -227,7 +228,10 @@ def read_quota_views(
             by_name[n] if n in scope else replace(by_name[n], in_scope=False)
             for n in quota_names(group, state, managed)
         ]
-        views[group] = _summarize(group, issue, ordered, scope, home_ids, confirmed, batch, enabled)
+        relevant = confirmed_scope is None or confirmed_scope == (group, frozenset(scope))
+        views[group] = _summarize(
+            group, issue, ordered, scope, home_ids, confirmed if relevant else None, batch, enabled,
+        )
     return active, views
 
 
