@@ -33,10 +33,13 @@ from .groups import (
     GroupConflict,
     GroupEdit,
     GroupEditor,
+    GroupNameChange,
     GroupPicker,
     apply_group,
+    apply_group_name_change,
     choose_group,
     describe_group,
+    group_choice,
 )
 from .homes import (
     CreatedHome,
@@ -1233,15 +1236,39 @@ class QuotaPage(Vertical):
             lambda choice: self._run(title, lambda _: remove_managed_home(self.directory, plan, retire=retire)) if choice else None,
         )
 
+    def _activate(self) -> None:
+        if self._view and self._view.group in self._groups:
+            state = RotationState(self.directory)
+            choice = group_choice(state, self._view.group)
+            if state.selected != self._config.selected or choice.group.members != self._groups[self._view.group]:
+                raise ValueError("组成员已变更，请刷新后重试")
+            self._handle_group(choice)
+
+    def _editor(self, name: str | None) -> None:
+        self.app.push_screen(GroupEditor(name, RotationState(self.directory)), self._prepare_group)
+
     def _pick_group(self) -> None:
         state = RotationState(self.directory)
         self.app.push_screen(
-            GroupPicker(state, os.environ.get("CODEX_AUTO_HOME_GROUP")), self._handle_group,
+            GroupPicker(state, os.environ.get("CODEX_AUTO_HOME_GROUP"),
+                        summaries={name or "": data for name, data in self._group_views.items()}),
+            self._handle_group,
         )
 
-    def _handle_group(self, result: GroupChoice | tuple | None) -> None:
+    def _handle_group(self, result: GroupChoice | GroupEdit | GroupNameChange | tuple | None) -> None:
         if isinstance(result, GroupChoice):
-            self._run("选择轮换组", lambda _: choose_group(self.directory, result), lane="config")
+            def selected(message):
+                self._following = True
+                self.refresh_page()
+                self._notice(message, severity="ok")
+            self._run("选择轮换组", lambda _: choose_group(self.directory, result), selected, lane="config")
+        elif isinstance(result, GroupEdit):
+            self._prepare_group(result)
+        elif isinstance(result, GroupNameChange):
+            def renamed(message):
+                self.browse_group(result.name)
+                self._notice(message, severity="ok")
+            self._run("保存轮换组", lambda _: apply_group_name_change(self.directory, result), renamed, lane="config")
         elif result is not None:
             self.app.push_screen(GroupEditor(*result), self._prepare_group)
 
@@ -1283,6 +1310,8 @@ class QuotaPage(Vertical):
                     if choice else None,
                 )
             else:
+                if edit.value and not edit.expected:
+                    self.browse_group(edit.name)
                 self._notice(result, severity="ok")
 
         self._run("保存轮换组", lambda _: apply_group(self.directory, edit), done, lane="config")
