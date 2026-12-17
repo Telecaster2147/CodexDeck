@@ -142,6 +142,127 @@ ConfigPanel.config-very-narrow #config-cli-hint {
     color: $primary;
 }
 
+/* Main dual-pane workspace */
+
+#config-workspace {
+    layout: vertical;
+    height: auto;
+    margin-top: 0;
+}
+
+ConfigPanel.config-wide #config-workspace {
+    layout: horizontal;
+    height: 1fr;
+}
+
+#config-left-pane,
+#config-right-pane {
+    background: $surface;
+    border: round $border;
+    padding: 0 1;
+}
+
+#config-left-pane:focus-within,
+#config-right-pane:focus-within {
+    border: round $primary;
+}
+
+ConfigPanel.config-wide #config-left-pane {
+    width: 5fr;
+    height: 1fr;
+    margin-right: 1;
+}
+
+ConfigPanel.config-wide #config-right-pane {
+    width: 6fr;
+    height: 1fr;
+    scrollbar-size: 1 1;
+}
+
+ConfigPanel.config-narrow #config-left-pane {
+    width: 1fr;
+    height: 9;
+    margin-bottom: 0;
+}
+
+ConfigPanel.config-very-narrow #config-left-pane {
+    width: 1fr;
+    height: 7;
+    padding: 0;
+}
+
+ConfigPanel.config-narrow #config-right-pane {
+    width: 1fr;
+    height: auto;
+    overflow-y: hidden;
+}
+
+ConfigPanel.config-very-narrow #config-right-pane {
+    width: 1fr;
+    height: auto;
+    padding: 0;
+    overflow-y: hidden;
+}
+
+.config-pane-title,
+.config-section-title {
+    height: 1;
+    text-style: bold;
+    color: $primary;
+}
+
+#config-field-table {
+    height: 1fr;
+    min-height: 3;
+    background: transparent;
+    overflow-x: hidden;
+    scrollbar-size: 1 1;
+}
+
+#config-field-table > .datatable--header,
+#config-field-table:ansi > .datatable--header {
+    background: $surface;
+    color: $text-muted;
+    text-style: bold;
+}
+
+#config-field-table > .datatable--odd-row,
+#config-field-table > .datatable--even-row {
+    background: transparent;
+}
+
+#config-field-table > .datatable--hover {
+    background: $panel 50%;
+}
+
+#config-field-table > .datatable--cursor {
+    background: $panel;
+    color: $text;
+    text-style: bold;
+}
+
+#config-field-table:focus > .datatable--cursor {
+    background: $primary 18%;
+    color: $text;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi #config-field-table > .datatable--cursor,
+.-theme-terminal-ansi #config-field-table:focus > .datatable--cursor {
+    background: ansi_black;
+    color: ansi_bright_white;
+    text-style: bold;
+}
+
+Screen.monochrome #config-field-table > .datatable--cursor,
+Screen.monochrome #config-field-table:focus > .datatable--cursor,
+ConfigSyncScreen.monochrome #config-field-table > .datatable--cursor,
+ConfigSyncScreen.monochrome #config-field-table:focus > .datatable--cursor {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
 
 ConfigSyncScreen {
     align: center middle;
