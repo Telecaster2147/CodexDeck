@@ -66,6 +66,8 @@ OPERATIONS = (
 
 _INPUT_SAFE_ACTIONS = {"show_library"}
 _NON_TABLE_PASS_ACTIONS = {"toggle_row"}
+_SAFE_OPERATIONS = frozenset({"sync", "align", "repair-spawn-index"})
+_DANGER_OPERATIONS = frozenset({"delete"})
 
 
 def _category_options(lang: str) -> list[tuple[str, str]]:
@@ -114,6 +116,38 @@ def _tree(entries: list[Entry]) -> list[tuple[Entry, int]]:
         result.append((root, 0))
         result.extend(descendants)
     return result
+
+
+def _tree_prefixes(shown_desc: list[tuple[Entry, int]]) -> list[str]:
+    """Compute per-parent tree connector prefixes with ancestor continuation bars."""
+    prefixes: list[str] = []
+    total = len(shown_desc)
+    for idx, (_, depth) in enumerate(shown_desc):
+        if depth <= 0:
+            prefixes.append("")
+            continue
+        parts: list[str] = []
+        for lvl in range(1, depth):
+            has_more = False
+            for nxt in range(idx + 1, total):
+                nxt_depth = shown_desc[nxt][1]
+                if nxt_depth < lvl:
+                    break
+                if nxt_depth == lvl:
+                    has_more = True
+                    break
+            parts.append("│ " if has_more else "  ")
+        is_last = True
+        for nxt in range(idx + 1, total):
+            nxt_depth = shown_desc[nxt][1]
+            if nxt_depth < depth:
+                break
+            if nxt_depth == depth:
+                is_last = False
+                break
+        parts.append("└─ " if is_last else "├─ ")
+        prefixes.append("".join(parts))
+    return prefixes
 
 
 def _unique_prefix(entry: Entry, entries: list[Entry], home: Path) -> str:
@@ -196,23 +230,37 @@ class LibraryTable(DataTable):
         return None
 
     def on_click(self, event: events.Click) -> None:
-        # Leave the selection column, header, leaves and flat views to DataTable.
         meta = event.style.meta
         row = meta.get("row")
-        if (event.button != 1 or meta.get("column") != 1 or not isinstance(row, int)
-                or not 0 <= row < self.row_count):
+        col = meta.get("column")
+        if event.button != 1 or not isinstance(row, int) or not 0 <= row < self.row_count:
             return
         page = self._page()
-        if page is None or not page._in_main_tree():
+        if page is None:
             return
         key = self.ordered_rows[row].key.value
-        if key not in page._branch_roots or key not in page._visible:
+        if key not in page._visible:
+            return
+        if col == 0:
+            event.prevent_default()
+            event.stop()
+            self.focus()
+            self.move_cursor(row=row, scroll=False)
+            page._current = page._visible[key]
+            page.action_toggle_row()
+            return
+        if col != 1 or not page._in_main_tree() or key not in page._branch_roots:
             return
         event.prevent_default()
         event.stop()
         self.focus()
         page._current = page._visible[key]
         page.action_toggle_branch()
+
+    def on_resize(self) -> None:
+        page = self._page()
+        if page is not None:
+            page.call_after_refresh(page._sync_table_layout)
 
     def action_cursor_right(self) -> None:
         page = self._page()
@@ -266,11 +314,15 @@ class LibraryPage(Container):
         self._command = ""
         self._details: Entry | None = None
         self._details_lang = ""
+        self._detail_summary = ""
+        self._detail_suggestion = ""
         self._in_flight: tuple[str, str, int] | None = None
         self._preview_timer: Timer | None = None
         self._preview_seq = 0
         self._base_summary = ""
         self._col_spec: tuple[tuple[str, str, int], ...] = ()
+        self._status_is_error = False
+        self._narrow_split = False
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="library-header"):
@@ -297,13 +349,14 @@ class LibraryPage(Container):
                     cursor_type="row",
                     cursor_foreground_priority="renderable",
                 )
+                yield Static("", id="library-empty-state", markup=False)
             with Vertical(id="library-inspector"):
                 with VerticalScroll(id="library-inspector-scroll"):
                     yield Static("移动光标自动预览，或按 Enter 查看详情。", id="library-detail")
                     yield Static("", id="library-health")
                     yield Static("", id="library-resume")
                 with Horizontal(id="library-inspector-actions"):
-                    yield Button("索引状态", id="library-health-toggle", disabled=True)
+                    yield Button("▸ 索引状态", id="library-health-toggle", disabled=True)
                     yield Button("复制 ID y", id="library-copy-id", disabled=True)
                     yield Button("复制恢复 Y", id="library-copy-resume", disabled=True)
                     yield Button("返回 Esc", id="library-return")
@@ -317,7 +370,7 @@ class LibraryPage(Container):
                     compact=True,
                     id="library-action",
                 )
-                yield Button("选项", id="library-options-btn")
+                yield Button("选项 o", id="library-options-btn")
                 yield Button("预览 p", id="library-preview", variant="primary")
             with Horizontal(id="library-options"):
                 yield MarkedCheckbox("含子代理", compact=True, id="library-subagents")
@@ -328,7 +381,7 @@ class LibraryPage(Container):
                     "仅显示无对话回合的空会话 · 默认保护最近 24 小时 · 预览确认后才会清理",
                     id="empty-banner",
                 )
-                yield Button("预览清理空会话 · 全部匹配", id="empty-preview", variant="primary")
+                yield Button("预览清理空会话 p · 全部匹配", id="empty-preview", variant="primary")
         yield Static("", id="library-status")
 
     def on_mount(self) -> None:
@@ -336,6 +389,31 @@ class LibraryPage(Container):
         self._sync_responsive_classes()
         self._ensure_table_columns()
         self.apply_language(self._lang)
+        self.watch(self.app, "theme", self._on_theme_changed, init=False)
+
+    def _on_theme_changed(self, _theme: str) -> None:
+        if not self.is_mounted:
+            return
+        if self._library is not None:
+            self._draw()
+        if self._details is not None and self._details.key in self._visible:
+            self._render_detail_body()
+
+    def _layout_width(self) -> int:
+        if self.outer_size.width:
+            return self.outer_size.width
+        if self.size.width:
+            return self.size.width
+        if self.is_attached and self.app.size.width:
+            return self.app.size.width
+        return 120
+
+    def _is_wide(self) -> bool:
+        return self._layout_width() >= 100
+
+    def _is_narrow_split(self) -> bool:
+        width = self._layout_width()
+        return 100 <= width < 110
 
     def _table_inner_width(self) -> int:
         table = self.query_one(DataTable)
@@ -343,7 +421,7 @@ class LibraryPage(Container):
             return max(30, table.scrollable_content_region.width - 1)
         if table.size.width > 0:
             return max(30, table.size.width - 1)
-        width = self.size.width or 120
+        width = self._layout_width()
         if width >= 100:
             return max(30, ((width - 2) * 3 // 5) - 3)
         return max(30, width - 5)
@@ -395,16 +473,17 @@ class LibraryPage(Container):
         return self.query_one("#library-category", Select).value == "main"
 
     def _is_tight(self) -> bool:
-        return bool(self.size.width and self.size.width < 72)
+        return self._layout_width() < 72
 
     def _is_narrow_bar(self) -> bool:
-        return bool(self.size.width and self.size.width < 96)
+        return self._layout_width() < 96
 
     def _sync_responsive_classes(self) -> None:
-        width = self.size.width or 120
+        width = self._layout_width()
         self.set_class(width < 100, "library-compact")
         self.set_class(width < 96, "library-narrow-bar")
         self.set_class(width < 72, "library-tight")
+        self._narrow_split = 100 <= width < 110
 
     def _set_button_label(self, selector: str, label: str) -> None:
         button = self.query_one(selector, Button)
@@ -431,7 +510,7 @@ class LibraryPage(Container):
 
     def apply_language(self, lang: str) -> None:
         self._lang = "en" if lang == "en" else "zh"
-        if not self.is_mounted:
+        if not self.children:
             return
         en = self._lang == "en"
         tight = self._is_tight()
@@ -480,7 +559,7 @@ class LibraryPage(Container):
             "#library-refresh",
             "↻" if tight else ("Refresh r" if en else "刷新 r"),
         )
-        self._set_button_label("#library-options-btn", "Opts" if en else "选项")
+        self._set_button_label("#library-options-btn", "Opts o" if en else "选项 o")
         self._set_button_label(
             "#library-preview",
             ("Preview" if tight else "Preview p") if en else ("预览" if tight else "预览 p"),
@@ -494,24 +573,30 @@ class LibraryPage(Container):
             cb.label = label
             cb.refresh(layout=True)
 
-        self.query_one("#empty-banner", Static).update(
-            "Empty sessions only (no turns) · 24h grace protected · Preview required"
-            if en
-            else "仅显示无对话回合的空会话 · 默认保护最近 24 小时 · 预览确认后才会清理"
-        )
-        self._set_button_label(
-            "#library-health-toggle",
-            ("Idx" if tight else "Index Status") if en else ("索引" if tight else "索引状态"),
-        )
+        if tight:
+            banner_text = (
+                "Empty only · 24h protected · Preview first"
+                if en
+                else "仅空会话 · 24h 保护 · 预览确认后清理"
+            )
+        else:
+            banner_text = (
+                "Empty sessions only (no turns) · 24h grace protected · Preview required"
+                if en
+                else "仅显示无对话回合的空会话 · 默认保护最近 24 小时 · 预览确认后才会清理"
+            )
+        self.query_one("#empty-banner", Static).update(banner_text)
+        self._update_health_toggle_label()
         self._set_button_label(
             "#library-copy-id",
             "ID y" if tight else ("Copy ID y" if en else "复制 ID y"),
         )
         self._set_button_label(
             "#library-copy-resume",
-            "Cmd Y" if tight else ("Resume Y" if en else "复制恢复 Y"),
+            ("Cmd Y" if en else "恢复 Y") if tight else ("Resume Y" if en else "复制恢复 Y"),
         )
-        self._set_button_label("#library-return", "Back" if en else "返回 Esc")
+        self._set_button_label("#library-return", "Back Esc" if en else "返回 Esc")
+        self._update_empty_preview_label()
         if self._details is None:
             self._reset_detail()
 
@@ -633,14 +718,21 @@ class LibraryPage(Container):
         if self._library is None:
             self._load()
 
-    def _status(self, message: str) -> None:
+    def _status(self, message: str, *, error: bool = False) -> None:
+        self._status_is_error = bool(error and message)
         self.query_one("#library-status", Static).update(Text(message))
 
     def _load(self) -> None:
         title = "Scan library" if self._lang == "en" else "读取会话库"
         loading = "Reading session index..." if self._lang == "en" else "正在读取会话索引。"
         if submit(
-            self, title, self._scan, self._loaded, failed=self._status, cancellable=True, lane="read"
+            self,
+            title,
+            self._scan,
+            self._loaded,
+            failed=lambda msg: self._status(msg, error=True),
+            cancellable=True,
+            lane="read",
         ):
             self._status(loading)
         else:
@@ -660,6 +752,8 @@ class LibraryPage(Container):
         self._expanded_roots.intersection_update(valid_keys)
         self._details = None
         self._details_lang = ""
+        self._detail_summary = ""
+        self._detail_suggestion = ""
         self._in_flight = None
         self._command = ""
         self._reset_detail()
@@ -673,6 +767,7 @@ class LibraryPage(Container):
         )
         self._action_hint()
         self._draw()
+        self.call_after_refresh(self._sync_table_layout)
         if not library.entries:
             self._status(
                 "No sessions in selected Home scope." if self._lang == "en" else "当前 Home 范围没有会话记录。"
@@ -683,14 +778,35 @@ class LibraryPage(Container):
         }:
             self._status("")
 
-    def _reset_detail(self) -> None:
-        hint = (
-            "Move cursor to auto-preview (wide) or press Enter for details."
-            if self._lang == "en"
-            else "移动光标自动预览，或按 Enter 查看详情。"
-        )
-        self.query_one("#library-detail", Static).update(hint)
+    def _update_health_toggle_label(self) -> None:
+        if not self.children:
+            return
+        expanded = bool(self.query_one("#library-health", Static).display)
+        arrow = "▾" if expanded else "▸"
+        en = self._lang == "en"
+        if self._is_tight():
+            text = "Idx" if en else "索引"
+        elif self._is_narrow_split():
+            text = "Index" if en else "索引"
+        else:
+            text = "Index Status" if en else "索引状态"
+        self._set_button_label("#library-health-toggle", f"{arrow} {text}")
+        self.query_one("#library-health-toggle", Button).set_class(expanded, "health-open")
+
+    def _reset_detail(self, empty_reason: str | None = None) -> None:
+        if empty_reason is not None:
+            hint = empty_reason
+        else:
+            hint = (
+                "Move cursor to auto-preview (wide) or press Enter for details."
+                if self._lang == "en"
+                else "移动光标自动预览，或按 Enter 查看详情。"
+            )
+        self._detail_summary = ""
+        self._detail_suggestion = ""
+        self.query_one("#library-detail", Static).update(Text(hint))
         self.query_one("#library-health", Static).display = False
+        self._update_health_toggle_label()
         resume = self.query_one("#library-resume", Static)
         resume.update("")
         resume.display = False
@@ -705,7 +821,7 @@ class LibraryPage(Container):
         return bool(self._branch_roots) and self._branch_roots.issubset(self._expanded_roots)
 
     def _update_expand_button(self) -> None:
-        if not self.is_mounted:
+        if not self.children:
             return
         btn = self.query_one("#library-expand-toggle", Button)
         in_main = self._in_main_tree()
@@ -726,14 +842,14 @@ class LibraryPage(Container):
         self._set_button_label("#library-expand-toggle", label)
 
     def _update_summary_text(self) -> None:
-        if not self.is_mounted:
+        if not self.children:
             return
         selected_count = len(self._checked)
-        if self._lang == "en":
-            suffix = f" · {selected_count} sel" if selected_count else ""
+        if selected_count:
+            prefix = f"{selected_count} sel · " if self._lang == "en" else f"已选 {selected_count} · "
         else:
-            suffix = f" · 已选 {selected_count}" if selected_count else ""
-        self.query_one("#library-summary", Static).update(self._base_summary + suffix)
+            prefix = ""
+        self.query_one("#library-summary", Static).update(prefix + self._base_summary)
 
     def _cancel_auto_preview(self) -> None:
         if self._preview_timer is not None:
