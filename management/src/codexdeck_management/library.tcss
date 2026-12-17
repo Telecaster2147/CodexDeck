@@ -151,6 +151,14 @@ LibraryPage Button:disabled,
     text-style: bold;
 }
 
+Screen.monochrome #library-filters Input:focus,
+Screen.monochrome #library-filters Select:focus > SelectCurrent,
+Screen.monochrome #library-actions Select:focus > SelectCurrent {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
 LibraryPage Select > SelectOverlay {
     background: $surface;
     color: $text;
@@ -190,6 +198,13 @@ LibraryPage SelectCurrent > Static#label {
     height: 1fr;
     background: transparent;
     scrollbar-size: 1 1;
+}
+
+#library-empty-state {
+    display: none;
+    height: auto;
+    padding: 0 1;
+    color: $text-muted;
 }
 
 #library-table > .datatable--header,
@@ -292,6 +307,15 @@ Screen.monochrome #library-table:focus > .datatable--cursor {
     margin-top: 1;
 }
 
+#library-health-toggle.health-open {
+    color: $primary;
+    text-style: bold;
+}
+
+#library-copy-resume {
+    margin-right: 0;
+}
+
 #library-return {
     display: none;
     margin-right: 0;
@@ -308,6 +332,10 @@ Screen.monochrome #library-table:focus > .datatable--cursor {
 
 .library-compact #library-area.show-details #library-list {
     display: none;
+}
+
+.library-compact #library-copy-resume {
+    margin-right: 1;
 }
 
 .library-compact #library-return {
@@ -357,6 +385,30 @@ LibraryPage Checkbox:focus > .toggle--label {
     background: transparent;
     color: $primary;
     text-style: bold;
+}
+
+.-theme-terminal-ansi LibraryPage Checkbox:focus {
+    background: ansi_black;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi LibraryPage Checkbox:focus > .toggle--label {
+    background: transparent;
+    color: ansi_bright_blue;
+    text-style: bold;
+}
+
+Screen.monochrome LibraryPage Checkbox:focus {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
+}
+
+Screen.monochrome LibraryPage Checkbox:focus > .toggle--label {
+    background: transparent;
+    color: $text;
+    text-style: reverse bold;
 }
 
 LibraryPage.library-narrow-bar #library-action-bar {
@@ -420,6 +472,10 @@ LibraryPage.library-narrow-bar.empty-only #empty-bar {
     height: auto;
 }
 
+LibraryPage.library-narrow-bar.empty-only #empty-banner {
+    margin-right: 0;
+}
+
 #empty-banner {
     width: 1fr;
     height: 1;
@@ -452,6 +508,20 @@ LibraryPage.empty-only #empty-preview {
 #library-action-hint {
     height: auto;
     color: $warning;
+}
+
+#library-action-hint.hint-safe {
+    color: $text-muted;
+}
+
+#library-action-hint.hint-danger {
+    color: $error;
+}
+
+LibraryPage.library-tight #library-action-hint {
+    height: 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 LibraryPage.empty-only #library-action-hint {

@@ -165,7 +165,7 @@ def detail(entry: Entry, home: Path, *, lang: str = "zh") -> tuple[str, str, str
         if alias and alias != row.name:
             flags.append(f"{'Alias pending align' if en else '别名待对齐'} {alias}")
         sep = ", " if en else "，"
-        (anomalies if flags else healthy).append(str(peer) + (" · " + sep.join(flags) if flags else ""))
+        (anomalies if flags else healthy).append(peer.name + (" · " + sep.join(flags) if flags else ""))
         parents.update(row.parent_ids)
         forks.update(row.fork_protected_by)
         try:
@@ -209,11 +209,11 @@ def detail(entry: Entry, home: Path, *, lang: str = "zh") -> tuple[str, str, str
     args = [*prefix, "-C", entry.workspace or str(home), "resume", entry.thread]
     resume = shlex.join(args) if all(arg.isprintable() for arg in args) else ""
     if entry.missing:
-        suggestion = "Suggestion: fill missing index & visibility" if en else "补齐索引及可见性"
+        suggestion = "Suggestion: fill missing index & visibility" if en else "建议：补齐索引及可见性"
     elif entry.category in {"main", "subagent"}:
-        suggestion = "Suggestion: preview subagent tree & history repair" if en else "预览子代理树及分页历史修复"
+        suggestion = "Suggestion: preview subagent tree & history repair" if en else "建议：预览子代理树及分页历史修复"
     elif anomalies:
-        suggestion = "Suggestion: preview visibility alignment" if en else "预览可见性对齐"
+        suggestion = "Suggestion: preview visibility alignment" if en else "建议：预览可见性对齐"
     else:
         suggestion = ""
     return "\n".join(summary), "\n".join(healthy), f"{resume}\n{suggestion}"

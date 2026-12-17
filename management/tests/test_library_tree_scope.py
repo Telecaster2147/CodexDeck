@@ -67,7 +67,7 @@ def test_library_action_explains_what_selection_controls(tmp_path, monkeypatch):
 
     async def check():
         app = LibraryHarness()
-        async with app.run_test(size=(50, 20)) as pilot:
+        async with app.run_test(size=(80, 24)) as pilot:
             page = app.query_one(ui.LibraryPage)
             page._loaded(library_data.read_library())
             action = page.query_one("#library-action", Select)
@@ -83,12 +83,21 @@ def test_library_action_explains_what_selection_controls(tmp_path, monkeypatch):
             page.query_one("#library-home", Select).value = str(root)
             await pilot.pause()
             assert "共享副本" in str(hint.content) and "codex-s prune -e" not in str(hint.content)
-            yellow = Color.parse(app.get_css_variables()["warning"])
+            css_vars = app.get_css_variables()
+            yellow = Color.parse(css_vars["warning"])
+            danger = Color.parse(css_vars["error"])
             for op in ui.OPERATIONS:
                 action.value = op
                 await pilot.pause()
                 assert str(hint.content).splitlines()[-1]
-                assert hint.styles.color == yellow, op
+                assert hint.has_class("hint-safe") == (op in ui._SAFE_OPERATIONS), op
+                assert hint.has_class("hint-danger") == (op in ui._DANGER_OPERATIONS), op
+                if op in ui._SAFE_OPERATIONS:
+                    assert hint.styles.color != yellow and hint.styles.color != danger, op
+                elif op in ui._DANGER_OPERATIONS:
+                    assert hint.styles.color == danger, op
+                else:
+                    assert hint.styles.color == yellow, op
                 assert page.query_one("#library-subagents").display == (op == "delete")
                 assert page.query_one("#library-history").display == (op in {"sync", "align"})
             assert "当前行" in str(hint.content)
@@ -103,5 +112,15 @@ def test_library_action_explains_what_selection_controls(tmp_path, monkeypatch):
             action.value = "prune"
             await pilot.pause()
             assert "archives" in str(hint.content)
+
+            # Under library-tight (50x20), hint stays 1 line in both zh & en without crushing table.
+            await pilot.resize_terminal(50, 20)
+            await pilot.pause(0.05)
+            assert hint.region.height == 1
+            assert "archives" in str(hint.tooltip)
+            page.apply_language("zh")
+            await pilot.pause(0.05)
+            assert hint.region.height == 1
+            assert "删除自动评审" in str(hint.tooltip)
 
     asyncio.run(check())
