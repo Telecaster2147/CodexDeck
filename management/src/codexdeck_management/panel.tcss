@@ -332,18 +332,29 @@ QuotaPage #quota-workspace {
 QuotaPage #quota-list-panel,
 QuotaPage #quota-detail-panel {
     width: 100%;
-    height: 1fr;
     border-left: solid $border;
     border-right: solid $border;
     background: $surface;
 }
 
 QuotaPage #quota-list-panel {
-    min-height: 7;
+    height: 1fr;
+    min-height: 6;
 }
 
 QuotaPage #quota-detail-panel {
-    min-height: 6;
+    height: auto;
+    min-height: 4;
+    border-top: solid $border;
+}
+
+QuotaPage.quota-narrow #quota-detail-panel {
+    max-height: 7;
+}
+
+QuotaPage.quota-tight-h #quota-detail-panel {
+    border-top: none;
+    max-height: 6;
 }
 
 QuotaPage #quota-list-panel:focus-within,
@@ -396,8 +407,8 @@ QuotaPage #quota-table:focus > .datatable--cursor {
     text-style: bold;
 }
 
-QuotaPage.ansi-theme #quota-table > .datatable--cursor,
-QuotaPage.ansi-theme #quota-table:focus > .datatable--cursor {
+.-theme-terminal-ansi QuotaPage #quota-table > .datatable--cursor,
+.-theme-terminal-ansi QuotaPage #quota-table:focus > .datatable--cursor {
     background: ansi_black;
     color: $text;
     text-style: bold;
@@ -418,8 +429,18 @@ QuotaPage #quota-detail-title {
 }
 
 QuotaPage #quota-detail-scroll {
-    height: 1fr;
+    height: auto;
+    min-height: 3;
     scrollbar-size: 1 1;
+}
+
+QuotaPage.quota-narrow #quota-detail-scroll {
+    max-height: 3;
+}
+
+QuotaPage.quota-tight-h #quota-detail-scroll {
+    min-height: 2;
+    max-height: 3;
 }
 
 QuotaPage #quota-detail {
@@ -444,16 +465,13 @@ QuotaPage #quota-management #quota-toggle {
     width: 1fr;
 }
 
-QuotaPage.quota-mini #quota-management Button {
-    padding: 0;
-}
-
 QuotaPage.quota-wide #quota-workspace {
     layout: horizontal;
 }
 
 QuotaPage.quota-wide #quota-list-panel,
 QuotaPage.quota-wide #quota-detail-panel {
+    height: 1fr;
     border: round $border;
     padding: 0 1;
 }
@@ -464,17 +482,23 @@ QuotaPage.quota-wide #quota-detail-panel:focus-within {
 }
 
 QuotaPage.quota-wide #quota-list-panel {
-    width: 3fr;
+    width: 5fr;
 }
 
 QuotaPage.quota-wide #quota-detail-panel {
-    width: 2fr;
-    min-width: 36;
+    width: 3fr;
+    min-width: 34;
+    max-width: 48;
     margin-left: 1;
 }
 
 QuotaPage.quota-wide #quota-detail-title {
     display: block;
+}
+
+QuotaPage.quota-wide #quota-detail-scroll {
+    height: 1fr;
+    min-height: 3;
 }
 
 QuotaPage.quota-wide #quota-card-actions {
@@ -501,19 +525,27 @@ QuotaPage #quota-receipt.receipt-error {
     color: $error;
 }
 
-.quota-dialog #quota-auto-join:focus {
+.quota-dialog MarkedCheckbox {
+    height: 1;
+    padding: 0;
+    border: none;
+    background: transparent;
+}
+
+.quota-dialog MarkedCheckbox:focus {
     background: $primary 18%;
     color: $primary;
     text-style: bold;
 }
 
-.quota-dialog #quota-auto-join:focus > .toggle--label {
+.quota-dialog MarkedCheckbox:focus > .toggle--label {
     background: transparent;
     color: $primary;
     text-style: bold;
 }
 
-Screen.monochrome .quota-dialog #quota-auto-join:focus {
+Screen.monochrome.quota-dialog MarkedCheckbox:focus,
+Screen.monochrome.quota-dialog MarkedCheckbox:focus > .toggle--label {
     background: transparent;
     color: $text;
     text-style: reverse bold;
@@ -524,7 +556,7 @@ Screen.monochrome .quota-dialog #quota-auto-join:focus {
     background: $background 70%;
 }
 
-.quota-dialog .quota-dialog-body {
+.quota-dialog .quota-dialog-card {
     width: 88%;
     max-width: 84;
     height: auto;
@@ -532,21 +564,31 @@ Screen.monochrome .quota-dialog #quota-auto-join:focus {
     padding: 1 2;
     border: round $primary;
     background: $surface;
-    scrollbar-size: 1 1;
 }
 
-.quota-dialog.narrow .quota-dialog-body {
+.quota-dialog.narrow .quota-dialog-card {
     width: 96%;
     max-height: 96%;
     padding: 0 1;
 }
 
-.quota-dialog.tone-warning .quota-dialog-body {
+.quota-dialog.tone-warning .quota-dialog-card {
     border: round $warning;
 }
 
-.quota-dialog.tone-error .quota-dialog-body {
+.quota-dialog.tone-error .quota-dialog-card {
     border: round $error;
+}
+
+.quota-dialog .quota-dialog-body {
+    height: auto;
+    max-height: 1fr;
+    scrollbar-size: 1 1;
+}
+
+.quota-dialog .quota-dialog-footer {
+    dock: bottom;
+    height: auto;
 }
 
 .quota-dialog .quota-dialog-title {
@@ -578,6 +620,10 @@ Screen.monochrome .quota-dialog #quota-auto-join:focus {
     color: $text;
 }
 
+.quota-dialog.narrow .quota-dialog-detail {
+    padding-bottom: 0;
+}
+
 .quota-dialog .quota-dialog-actions {
     height: 1;
     margin-top: 1;
@@ -591,6 +637,16 @@ Screen.monochrome .quota-dialog #quota-auto-join:focus {
     padding: 0;
 }
 
+.quota-dialog.narrow .quota-dialog-actions.stack-narrow {
+    layout: vertical;
+    height: auto;
+}
+
+.quota-dialog.narrow .quota-dialog-actions.stack-narrow Button {
+    width: 100%;
+    margin-right: 0;
+}
+
 .quota-dialog Input {
     margin-bottom: 1;
     background: $panel;
@@ -601,7 +657,9 @@ Screen.monochrome .quota-dialog #quota-auto-join:focus {
     margin-bottom: 0;
 }
 
-.quota-dialog #quota-group-list {
+.quota-dialog #quota-group-list,
+.quota-dialog #quota-browse-list,
+.quota-dialog #quota-join-options {
     height: auto;
     min-height: 3;
     max-height: 10;
@@ -609,11 +667,15 @@ Screen.monochrome .quota-dialog #quota-auto-join:focus {
     background: $background;
 }
 
-.quota-dialog.narrow #quota-group-list {
+.quota-dialog.narrow #quota-group-list,
+.quota-dialog.narrow #quota-browse-list,
+.quota-dialog.narrow #quota-join-options {
     max-height: 6;
 }
 
-.quota-dialog #quota-group-list:focus {
+.quota-dialog #quota-group-list:focus,
+.quota-dialog #quota-browse-list:focus,
+.quota-dialog #quota-join-options:focus {
     border: round $primary;
 }
 
@@ -642,6 +704,26 @@ Screen.monochrome .quota-dialog #quota-auto-join:focus {
     border: round $primary;
 }
 
+.quota-dialog .quota-group-column SelectionList > .selection-list--button,
+.quota-dialog .quota-group-column SelectionList > .selection-list--button-highlighted {
+    color: $text-muted;
+    background: $surface;
+}
+
+.quota-dialog .quota-group-column SelectionList > .selection-list--button-selected,
+.quota-dialog .quota-group-column SelectionList > .selection-list--button-selected-highlighted {
+    color: auto;
+    background: $success;
+    text-style: bold;
+}
+
+Screen.monochrome.quota-dialog .quota-group-column SelectionList > .selection-list--button-selected,
+Screen.monochrome.quota-dialog .quota-group-column SelectionList > .selection-list--button-selected-highlighted {
+    color: $text;
+    background: transparent;
+    text-style: reverse bold;
+}
+
 .quota-dialog #quota-position {
     width: 10;
     height: 1;
@@ -651,15 +733,9 @@ Screen.monochrome .quota-dialog #quota-auto-join:focus {
     background: $panel;
 }
 
-.quota-dialog #quota-auto-join {
-    height: 1;
-    padding: 0;
-    border: none;
-    background: transparent;
-}
-
 .quota-dialog #quota-edit-status,
-.quota-dialog #quota-create-error {
+.quota-dialog #quota-create-error,
+.quota-dialog #quota-confirm-error {
     height: auto;
     color: $warning;
 }
@@ -683,6 +759,7 @@ QuotaPage #quota-refresh, QuotaPage #quota-wake,
 QuotaPage #quota-edit, QuotaPage #quota-activate {
     width: 1fr;
 }
+
 QuotaPage #quota-management Button {
     padding: 0;
 }
