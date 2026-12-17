@@ -271,6 +271,171 @@ class ConfigPanel(Vertical):
                             id="config-sync-preview",
                         )
 
+    def on_mount(self) -> None:
+        self.update_size_class(self.app.size.width, self.app.size.height)
+        for btn in self.query("Button"):
+            btn.styles.line_pad = 0
+        self._hide_dynamic_sections()
+        if self._auto_load:
+            self.ensure_loaded()
+
+    def _hide_dynamic_sections(self) -> None:
+        self.query_one("#config-reveal-row").display = False
+        self.query_one("#config-conflict-section").display = False
+        self.query_one("#config-edit-preview-box").display = False
+        self.query_one("#config-edit-select").display = False
+        self.query_one("#config-edit-input").display = False
+        self.query_one("#config-next-conflict").display = False
+
+    def update_size_class(self, width: int, _height: int = 30) -> None:
+        self._last_width = width
+        wide = width >= 100
+        self.set_class(wide, "config-wide")
+        self.set_class(not wide, "config-narrow")
+        self.set_class(width < 64, "config-very-narrow")
+        if self.is_mounted and self._snapshot is not None:
+            self._rebuild_table(preserve_selection=True)
+
+    def ensure_loaded(self) -> None:
+        if not self.is_mounted:
+            return
+        if not self._loaded:
+            self._loaded = True
+            self._load_initial_sync()
+        self._controls()
+
+    def _load_initial_sync(self) -> None:
+        self._available = True
+        try:
+            enabled, saved_groups = config_sync.preferences(self.directory)
+            self._enabled, self._saved_groups = enabled, saved_groups
+        except (OSError, ValueError):
+            self._available = False
+            self._enabled, self._saved_groups = False, tuple(DEFAULT_GROUPS)
+
+        for group in GROUPS:
+            cb = self.query_one(f"#config-group-{group}", Checkbox)
+            with cb.prevent(Checkbox.Changed):
+                cb.value = group in self._saved_groups
+        auto_cb = self.query_one("#config-auto", Checkbox)
+        with auto_cb.prevent(Checkbox.Changed):
+            auto_cb.value = self._enabled
+
+        if not self._available:
+            self._snapshot = None
+            self._set_status("failed")
+            self._rebuild_table(preserve_selection=False)
+            self._render_detail()
+            return
+
+        try:
+            self._snapshot = config_edit.inspect_homes(self.directory, GROUPS)
+        except (OSError, ValueError):
+            self._snapshot = None
+            self._set_status("failed")
+            self._rebuild_table(preserve_selection=False)
+            self._render_detail()
+            return
+
+        self._sync_target_options()
+        self._rebuild_table(preserve_selection=True)
+        self._render_detail()
+        self._set_status("ready" if self._groups() else "empty_groups")
+
+    def apply_language(self, lang: str) -> None:
+        self._lang = normalize_lang(lang)
+        if not self.is_mounted:
+            return
+        for group in GROUPS:
+            self.query_one(f"#config-group-{group}", Checkbox).label = view.group_label(
+                group, self._lang
+            )
+        self.query_one("#config-auto", Checkbox).label = self._text("auto")
+        self.query_one("#config-refresh", Button).label = self._text("refresh")
+        self.query_one("#config-preview", Button).label = self._text("preview")
+        self.query_one("#config-apply", Button).label = self._text("apply")
+        self.query_one("#config-save", Button).label = self._text("save")
+        self.query_one("#config-cli-hint", Static).update(self._text("cli_hint"))
+        self.query_one("#config-homes-title", Static).update(self._text("homes_title"))
+        self.query_one("#config-conflict-title", Static).update(self._text("conflict_title"))
+        self.query_one("#config-next-conflict", Button).label = self._text("next_conflict")
+        self.query_one("#config-edit-title", Static).update(self._text("edit_title"))
+        self.query_one("#config-edit-target-label", Static).update(self._text("edit_target_label"))
+        self.query_one("#config-edit-preview", Button).label = self._text("edit_preview_btn")
+        self.query_one("#config-edit-apply", Button).label = self._text("edit_apply_btn")
+        self.query_one("#config-edit-clear", Button).label = self._text("edit_clear_btn")
+        self.query_one("#config-sync-preview-title", Static).update(
+            self._text("sync_preview_title")
+        )
+        self.query_one("#config-conflict-select", Select).prompt = self._text("source")
+        self.query_one("#config-edit-select", Select).prompt = self._text("edit_select_prompt")
+
+        self._sync_target_options()
+        self._rebuild_table(preserve_selection=True)
+        self._render_detail()
+        self._render_sync_preview()
+        self._render_status()
+        self._controls()
+
+    def _groups(self) -> tuple[str, ...]:
+        return tuple(
+            group
+            for group in GROUPS
+            if self.query_one(f"#config-group-{group}", Checkbox).value
+        )
+
+    def _set_status(
+        self,
+        key: str | None = None,
+        *,
+        raw: str | None = None,
+        tone: str | None = None,
+    ) -> None:
+        if key is not None:
+            self._status_key = key
+            self._status_raw = None
+            self._status_tone = tone or _STATUS_CLASSES.get(key)
+        else:
+            self._status_raw = raw or ""
+            self._status_tone = tone
+        self._render_status()
+
+    def _render_status(self) -> None:
+        if not self.is_mounted:
+            return
+        widget = self.query_one("#config-status", Static)
+        text = self._status_raw if self._status_raw is not None else self._text(self._status_key)
+        widget.update(operator_text(text))
+        for cls in _ALL_STATUS_CLASSES:
+            widget.set_class(cls == self._status_tone, cls)
+
+    def _controls(self) -> None:
+        if not self.is_mounted:
+            return
+        locked = self._working or not self._available
+        groups = self._groups()
+        for widget in self.query("MarkedCheckbox, Select, Input"):
+            widget.disabled = locked
+        self.query_one("#config-refresh", Button).disabled = self._working
+        self.query_one("#config-preview", Button).disabled = locked or not groups
+        self.query_one("#config-save", Button).disabled = locked or not groups
+        plan = self._plan
+        self.query_one("#config-apply", Button).disabled = locked or not (
+            plan and (any(plan.changes.values()) or plan.baseline_changed)
+        )
+
+        row = self._current_row()
+        has_row = row is not None and self._snapshot is not None
+        editable = bool(row and row.editable)
+        self.query_one("#config-edit-preview", Button).disabled = locked or not (has_row and editable)
+        self.query_one("#config-edit-apply", Button).disabled = locked or not (
+            self._edit_plan is not None and not self._edit_plan.no_op
+        )
+        can_clear = has_row and row is not None and bool(row.present_homes)
+        self.query_one("#config-edit-clear", Button).disabled = locked or not can_clear
+        self.query_one("#config-reveal-preset", Button).disabled = self._working
+        self.query_one("#config-next-conflict", Button).disabled = self._working
+
 
 class ConfigSyncScreen(ModalScreen):
     CSS_PATH = "config_panel.tcss"
