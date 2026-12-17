@@ -216,8 +216,8 @@ def _build_field_specs() -> dict[str, FieldSpec]:
                 slot = key.rsplit(".", 1)[-1]
                 specs[key] = FieldSpec(
                     key, "presets", "preset", False, sensitive=True,
-                    zh=f"快捷预设槽 {slot}（默认遮罩）",
-                    en=f"Quick preset slot {slot} (masked by default)",
+                    zh=f"快捷预设槽 {slot}（默认隐藏正文）",
+                    en=f"Quick preset slot {slot} (body hidden by default)",
                 )
             elif group == "keymap":
                 suffix = key.removeprefix("tui.keymap.")
@@ -297,7 +297,7 @@ def format_value(
         return f"{label}: {prompt}" if label else prompt
     encoded = prompt.encode("utf-8")
     short_hash = hashlib.sha256(encoded).hexdigest()[:8]
-    tag = "masked" if lang == "en" else "已遮罩"
+    tag = "hidden" if lang == "en" else "正文已隐藏"
     masked = f"[{tag} · {len(encoded)} B · #{short_hash}]"
     return f"{label} · {masked}" if label else masked
 
@@ -658,11 +658,13 @@ def edit_plan_deltas(
     return tuple(rows)
 
 
-def _validate_edit_request(key: str, value: object) -> tuple[FieldSpec, object]:
+def _validate_edit_request(
+    key: str, value: object, *, allow_non_editable: bool = False
+) -> tuple[FieldSpec, object]:
     spec = field_spec(key)
     if value is None or value is UNSET:
         return spec, UNSET
-    if not spec.editable:
+    if not spec.editable and not allow_non_editable:
         raise ValueError("该配置字段不支持直接编辑，仅支持清除或同步")
     if not FIELDS[spec.group][key](value):
         raise ValueError("配置字段值无效或含敏感内容")
@@ -718,8 +720,11 @@ def _prepare_edit(
     targets: Iterable[str] | None,
     *,
     rechecking: bool = False,
+    allow_non_editable: bool = False,
 ) -> tuple[EditPlan, dict[Path, bytes | None], dict[Path, bytes]]:
-    spec, target_val = _validate_edit_request(key, value)
+    spec, target_val = _validate_edit_request(
+        key, value, allow_non_editable=allow_non_editable
+    )
     _, identities, values, paths, before, previous = _scan_homes(
         directory, (spec.group,), load_baseline=True
     )
@@ -794,6 +799,27 @@ def preview_edit(
     return _prepare_edit(directory, field, value, targets)[0]
 
 
+def preview_copy_from_home(
+    directory: Path,
+    field: str,
+    source_home: str,
+    targets: Iterable[str] | None = None,
+) -> EditPlan:
+    """Build a preview plan copying one Home's validated field value (including presets/keymap)."""
+    spec = field_spec(field)
+    _, _, values, _, _, _ = _scan_homes(directory, (spec.group,), load_baseline=False)
+    if type(source_home) is not str or source_home not in values:
+        raise ValueError("请选择有效的来源 Home")
+    source_value = values[source_home].get(field, UNSET)
+    return _prepare_edit(
+        directory,
+        field,
+        None if source_value is UNSET else source_value,
+        targets,
+        allow_non_editable=True,
+    )[0]
+
+
 def apply_edit(plan: EditPlan) -> None:
     """Atomically apply a previewed EditPlan after verifying no files drifted."""
     with _lock(plan.directory):
@@ -803,6 +829,7 @@ def apply_edit(plan: EditPlan) -> None:
             None if plan.value is UNSET else plan.value,
             plan.targets,
             rechecking=True,
+            allow_non_editable=True,
         )
         if fresh.fingerprint != plan.fingerprint or fresh != plan:
             raise ValueError("Home、配置或同步基线已变更，请重新预览")

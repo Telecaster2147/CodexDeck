@@ -206,6 +206,12 @@ class ConfigPanel(Vertical):
                             id="config-conflict-select",
                         )
                         with Horizontal(id="config-conflict-actions"):
+                            yield Button(
+                                self._text("sync_field_btn"),
+                                id="config-sync-from-source",
+                                variant="primary",
+                                disabled=True,
+                            )
                             yield Static("", id="config-conflict-note", markup=False)
                             yield Button(self._text("next_conflict"), id="config-next-conflict")
 
@@ -358,6 +364,7 @@ class ConfigPanel(Vertical):
         self.query_one("#config-cli-hint", Static).update(self._text("cli_hint"))
         self.query_one("#config-homes-title", Static).update(self._text("homes_title"))
         self.query_one("#config-conflict-title", Static).update(self._text("conflict_title"))
+        self.query_one("#config-sync-from-source", Button).label = self._text("sync_field_btn")
         self.query_one("#config-next-conflict", Button).label = self._text("next_conflict")
         self.query_one("#config-edit-title", Static).update(self._text("edit_title"))
         self.query_one("#config-edit-target-label", Static).update(self._text("edit_target_label"))
@@ -433,6 +440,13 @@ class ConfigPanel(Vertical):
         )
         can_clear = has_row and row is not None and bool(row.present_homes)
         self.query_one("#config-edit-clear", Button).disabled = locked or not can_clear
+        can_sync_source = (
+            has_row
+            and row is not None
+            and self._has_source_sync(row)
+            and isinstance(self._selected_source_for(row.key), str)
+        )
+        self.query_one("#config-sync-from-source", Button).disabled = locked or not can_sync_source
         self.query_one("#config-reveal-preset", Button).disabled = self._working
         self.query_one("#config-next-conflict", Button).disabled = self._working
 
@@ -510,6 +524,12 @@ class ConfigPanel(Vertical):
     def _is_field_conflicted(self, row: config_edit.FieldRow) -> bool:
         return row.status == "conflict" or row.key in self._conflict_options
 
+    def _has_source_sync(self, row: config_edit.FieldRow) -> bool:
+        return self._is_field_conflicted(row) or row.status == "partial"
+
+    def _selected_source_for(self, key: str) -> str | None:
+        return self._resolutions.get(key)
+
     def _all_conflict_fields(self) -> list[str]:
         fields: list[str] = list(self._conflict_options)
         if self._snapshot is not None:
@@ -561,9 +581,12 @@ class ConfigPanel(Vertical):
         if show_reveal:
             reveal_btn.label = self._text("hide_preset" if revealed else "reveal_preset")
 
-        # Section 2: Conflict resolution
-        if self._is_field_conflicted(row):
+        # Section 2: Conflict / source-sync resolution (shown for conflict OR partial)
+        if self._has_source_sync(row):
             conflict_sec.display = True
+            self.query_one("#config-conflict-title", Static).update(
+                self._text("conflict_title" if self._is_field_conflicted(row) else "sync_source_title")
+            )
             label_widget = self.query_one("#config-conflict-label", Static)
             label_widget.update(view.conflict_label_text(row.key, selected_source))
             label_widget.set_class(selected_source is not None, "resolved")
@@ -605,8 +628,11 @@ class ConfigPanel(Vertical):
         else:
             conflict_sec.display = False
 
-        # Section 3: Direct Editor
+        # Section 3: Direct Editor / Sync & Clear
         spec = config_edit.field_spec(row.key)
+        self.query_one("#config-edit-title", Static).update(
+            self._text("edit_title" if spec.editable else "edit_title_sync_only")
+        )
         edit_hint = self.query_one("#config-edit-hint", Static)
         edit_preview_btn = self.query_one("#config-edit-preview", Button)
 
@@ -937,6 +963,31 @@ class ConfigPanel(Vertical):
 
         self._run(work, done, lane="exclusive")
 
+    def _preview_sync_from_source(self) -> None:
+        row = self._current_row()
+        if row is None or self._snapshot is None:
+            return
+        source = self._selected_source_for(row.key)
+        if not isinstance(source, str):
+            return
+        targets = None if self._edit_target == _ALL_TARGETS else (self._edit_target,)
+        directory = self.directory
+        field_key = row.key
+        self._edit_plan = None
+
+        def work(_task: Any) -> config_edit.EditPlan:
+            return config_edit.preview_copy_from_home(directory, field_key, source, targets)
+
+        def done(plan: config_edit.EditPlan) -> None:
+            self._edit_plan = plan
+            self._working = False
+            self._render_detail(reset_inputs=False)
+            self._set_status("edit_noop" if plan.no_op else "edit_preview_ready")
+            self._controls()
+            self.call_after_refresh(self._scroll_widget_into_view, "#config-edit-preview-box")
+
+        self._run(work, done, lane="read")
+
     def _toggle_reveal_preset(self) -> None:
         row = self._current_row()
         if row is None or not row.sensitive:
@@ -1074,6 +1125,7 @@ class ConfigPanel(Vertical):
             "config-apply": self._apply_sync,
             "config-save": self._save_preferences,
             "config-reveal-preset": self._toggle_reveal_preset,
+            "config-sync-from-source": self._preview_sync_from_source,
             "config-next-conflict": self._jump_next_conflict,
             "config-edit-preview": lambda: self._preview_edit(clear=False),
             "config-edit-apply": self._apply_edit,

@@ -171,19 +171,32 @@ def test_live_values_preset_masking_and_explicit_reveal(config_homes):
             _select_field(panel, "tui.presets.0")
             await pilot.pause()
             homes_text = str(panel.query_one("#config-field-homes", Static).content)
-            assert "masked" in homes_text
+            assert "hidden" in homes_text
             assert "Daily" in homes_text
             assert secret_prompt not in homes_text
             reveal_btn = panel.query_one("#config-reveal-preset", Button)
             assert reveal_btn.is_on_screen
-            assert str(reveal_btn.label) == "Reveal preset"
+            assert str(reveal_btn.label) == "Show body"
 
             # Explicit reveal shows prompt in memory only
             await pilot.click("#config-reveal-preset")
             await pilot.pause()
             homes_text = str(panel.query_one("#config-field-homes", Static).content)
             assert secret_prompt in homes_text
-            assert str(reveal_btn.label) == "Hide preset"
+            assert str(reveal_btn.label) == "Hide body"
+
+            # Partial preset exposes source-sync controls and syncs to other Homes
+            assert panel.query_one("#config-conflict-section").display
+            panel.query_one("#config-conflict-select", Select).value = ".codex"
+            await pilot.pause()
+            sync_btn = panel.query_one("#config-sync-from-source", Button)
+            assert not sync_btn.disabled
+            await pilot.click("#config-sync-from-source")
+            await wait_status(panel, pilot, "Review edit diff")
+            assert not panel.query_one("#config-edit-apply", Button).disabled
+            await pilot.click("#config-edit-apply")
+            await wait_status(panel, pilot, "Config updated")
+            assert secret_prompt in child.read_text()
 
             # Moving to another field automatically re-masks preset
             _select_field(panel, "model_reasoning_effort")
@@ -192,7 +205,7 @@ def test_live_values_preset_masking_and_explicit_reveal(config_homes):
             await pilot.pause()
             homes_text = str(panel.query_one("#config-field-homes", Static).content)
             assert secret_prompt not in homes_text
-            assert "masked" in homes_text
+            assert "hidden" in homes_text
 
     asyncio.run(run())
 

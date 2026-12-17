@@ -84,12 +84,12 @@ def test_format_value_presets_masking_reveal_and_credential_rejection():
     masked_zh = edit.format_value("tui.presets.0", preset, lang="zh")
     masked_en = edit.format_value("tui.presets.0", preset, lang="en")
     assert "Daily Review" in masked_zh and f"{expected_bytes} B" in masked_zh
-    assert f"#{expected_hash}" in masked_zh and "已遮罩" in masked_zh
+    assert f"#{expected_hash}" in masked_zh and "正文已隐藏" in masked_zh
     assert "秘密提示内容" not in masked_zh and "line two" not in masked_zh
-    assert "masked" in masked_en and "秘密提示内容" not in masked_en
+    assert "hidden" in masked_en and "秘密提示内容" not in masked_en
 
     unlabeled = edit.format_value("tui.presets.1", {"input": prompt}, lang="en")
-    assert unlabeled == f"[masked · {expected_bytes} B · #{expected_hash}]"
+    assert unlabeled == f"[hidden · {expected_bytes} B · #{expected_hash}]"
 
     revealed = edit.format_value("tui.presets.0", preset, reveal_presets=True)
     assert revealed == f"Daily Review: {prompt}"
@@ -245,7 +245,7 @@ def test_inspect_homes_statuses_deltas_conflict_previews_and_privacy(multi_homes
     assert edit.conflict_value_preview(snap2, "model_reasoning_effort", "backup", lang="en") == "Delete"
 
     masked_preview = edit.conflict_value_preview(snap2, "tui.presets.0", ".codex", lang="zh")
-    assert "Audit" in masked_preview and "已遮罩" in masked_preview
+    assert "Audit" in masked_preview and "正文已隐藏" in masked_preview
     assert "TOP_SECRET_MAIN_PROMPT" not in masked_preview
     revealed_preview = edit.conflict_value_preview(
         snap2, "tui.presets.0", ".codex", reveal_presets=True, lang="zh"
@@ -261,7 +261,7 @@ def test_inspect_homes_statuses_deltas_conflict_previews_and_privacy(multi_homes
     preset_work_delta = next(d for d in deltas if d.home == "work" and d.field == "tui.presets.0")
     assert "TOP_SECRET_MAIN_PROMPT" not in preset_work_delta.after_text
     assert "TOP_SECRET_WORK_PROMPT" not in preset_work_delta.before_text
-    assert "masked" in preset_work_delta.after_text and preset_work_delta.source == ".codex"
+    assert "hidden" in preset_work_delta.after_text and preset_work_delta.source == ".codex"
 
     revealed_deltas = edit.plan_value_deltas(snap2, sync_plan, reveal_presets=True, lang="en")
     revealed_preset = next(
@@ -480,3 +480,22 @@ def test_rejects_invalid_targets_symlink_home_and_busy_lock(multi_homes, tmp_pat
         edit.inspect_homes(directory)
     with pytest.raises(ValueError, match="链接"):
         edit.preview_edit(directory, "model", "beta")
+
+
+def test_copy_preset_from_source_home_syncs_and_converges(multi_homes):
+    directory, main, work, backup = multi_homes
+    main.write_text('[tui.presets.0]\nlabel = "Daily"\ninput = "check status"\n')
+    work.write_text("")
+    backup.write_text("")
+
+    plan = edit.preview_copy_from_home(directory, "tui.presets.0", ".codex")
+    assert not plan.no_op and set(plan.changes) == {"work", "backup"}
+    assert "check status" not in repr(plan)
+    edit.apply_edit(plan)
+
+    for cfg in (main, work, backup):
+        parsed = tomllib.loads(cfg.read_text())
+        assert parsed["tui"]["presets"]["0"] == {"label": "Daily", "input": "check status"}
+    assert "check status" not in (directory / "config-sync-baseline.json").read_text()
+    follow_up = sync.preview(directory, ("presets",))
+    assert not follow_up.conflicts and not any(follow_up.changes.values())
