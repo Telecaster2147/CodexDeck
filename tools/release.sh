@@ -20,15 +20,23 @@ PY
 )
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 tag="v$version"
-notes="docs/releases/$tag.md"
-release_states=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-  --jq ".[] | select(.tag_name == \"$tag\") | if .draft then \"draft\" else \"published\" end")
-if grep -Fxq published <<< "$release_states"; then
+# Require a reviewed draft for this exact main commit. Never overwrite its body.
+draft_id() {
+  gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+    jq -esr --arg tag "$tag" --arg sha "$GITHUB_SHA" '
+      [ .[][] | select(.tag_name == $tag) ]
+      | if length != 1 then error("Expected one existing release")
+        elif .[0].draft == false then "published"
+        elif .[0].target_commitish != $sha or (.[0].body // "" | test("\\S") | not)
+          or (.[0].body | type) != "string" then error("Review the draft target and notes")
+        else .[0].id end'
+}
+draft=$(draft_id)
+if [[ "$draft" == published ]]; then
   echo "$tag already published; no release needed."
   exit 0
 fi
-test -s "$notes"
-grep -Fx "# CodexDeck $version" "$notes"
+[[ "$draft" =~ ^[0-9]+$ ]]
 # Existing tags are immutable: resume only when they identify this exact commit.
 remote_tag=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
 if [[ -n "$remote_tag" ]]; then
@@ -53,15 +61,13 @@ assets=("$wheel" "$wheel.sha256" "codexdeck-$version.tar.gz"
   for asset in "${assets[@]}"; do test -s "$asset"; done
   sha256sum --check --strict "$wheel.sha256" "$management_wheel.sha256"
 )
+test "$(draft_id)" = "$draft"
 if [[ -z "$remote_tag" ]]; then
   gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
     -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
 fi
-# Retrying repairs the same draft. Its contents can be reviewed before publication.
-if ! grep -Fxq draft <<< "$release_states"; then
-  gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-    --title "CodexDeck $version" --notes-file "$notes"
-fi
+# Recheck the draft after tag creation, including on manual retries.
+test "$(draft_id)" = "$draft"
 gh release upload "$tag" "${assets[@]/#/$dist/}" --repo "$GITHUB_REPOSITORY" --clobber
 draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets,isDraft)
 jq -e '.isDraft and all(.assets[]; .state == "uploaded")' <<< "$draft" >/dev/null

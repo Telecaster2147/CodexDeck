@@ -42,7 +42,7 @@ jobs:
                 . as $required | [$jobs[] | select(.name == $required)]
                 | length == 1 and .[0].conclusion == "success"
               )'
-      - name: Build, verify and upload to a draft release
+      - name: Verify the reviewed draft, build and upload both packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/release.sh

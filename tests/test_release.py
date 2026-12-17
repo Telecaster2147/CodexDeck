@@ -1,6 +1,7 @@
 """Release gates prepare a complete draft and reject unsafe retries."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ReleaseTests(unittest.TestCase):
     def run_fixture(self, *, published: bool = False, stale_tag: bool = False,
-                    auth_failure: bool = False, draft: bool = False,
+                    auth_failure: bool = False, draft: bool = False, wrong_sha: bool = False,
                     incomplete: bool = False) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -32,10 +33,8 @@ class ReleaseTests(unittest.TestCase):
             gh.write_text(
                 '#!/bin/sh\n[ "$AUTH_FAILURE" = 1 ] && exit 1\n'
                 'case "$1 $2" in\n'
-                '"api --paginate") [ "$PUBLISHED" = 1 ] && echo published; exit 0;;\n'
+                '"api --paginate") echo "$RELEASES";;\n'
                 '"api --method") echo tag;;\n'
-                '"release create") [ "$4 $5 $6" = "--repo owner/project --verify-tag" ] '
-                '&& [ "$7" = --draft ] && echo draft;;\n'
                 '"release upload")\n'
                 '  shift 3; echo upload\n'
                 '  while [ "$1" != --repo ]; do basename "$1"; shift; done > uploaded\n'
@@ -58,14 +57,16 @@ class ReleaseTests(unittest.TestCase):
             )
             for command in (git, gh, uv):
                 command.chmod(0o755)
-            if stale_tag or draft:
-                (root / "docs/releases").mkdir(parents=True)
-                (root / "docs/releases/v9.8.7.md").write_text("# CodexDeck 9.8.7\n")
+            releases = [{
+                "tag_name": "v9.8.7", "draft": not published, "id": 123,
+                "target_commitish": "other-sha" if wrong_sha else "fixture-sha",
+                "body": "Reviewed notes",
+            }] if published or stale_tag or draft else []
             result = subprocess.run(
                 ["bash", str(root / "tools/release.sh")],
                 env={**os.environ, "PATH": f"{binary}:{os.environ['PATH']}",
                      "GITHUB_REPOSITORY": "owner/project", "GITHUB_SHA": "fixture-sha",
-                     "PUBLISHED": str(int(published)), "STALE_TAG": str(int(stale_tag)),
+                     "RELEASES": json.dumps(releases), "STALE_TAG": str(int(stale_tag)),
                      "AUTH_FAILURE": str(int(auth_failure)), "INCOMPLETE": str(int(incomplete))},
                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
             )
@@ -80,6 +81,11 @@ class ReleaseTests(unittest.TestCase):
         code, _ = self.run_fixture()
         self.assertNotEqual(code, 0)
 
+    def test_draft_for_other_commit_stops_before_upload(self) -> None:
+        code, output = self.run_fixture(draft=True, wrong_sha=True)
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("upload", output)
+
     def test_existing_tag_on_other_commit_stops_release(self) -> None:
         code, _ = self.run_fixture(stale_tag=True)
         self.assertNotEqual(code, 0)
@@ -91,7 +97,7 @@ class ReleaseTests(unittest.TestCase):
     def test_complete_draft_stays_private(self) -> None:
         code, output = self.run_fixture(draft=True)
         self.assertEqual(code, 0, output)
-        self.assertEqual(output.splitlines()[-3:], ["draft", "upload", "draft-url"])
+        self.assertEqual(output.splitlines()[-2:], ["upload", "draft-url"])
 
     def test_missing_uploaded_asset_fails_draft(self) -> None:
         code, output = self.run_fixture(draft=True, incomplete=True)
