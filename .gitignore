@@ -27,37 +27,23 @@ CLAUDE.md
 *.pem
 *.key
 auth.json
-.codex-auto/
-**/codex-auto/settings.json
-**/codex-auto/groups.json
-**/codex-auto/config-sync.json
-**/codexdeck/preferences.json
 
-# Runtime state and accidental dumps (scoped so test fixtures stay trackable)
-**/codex-auto/home-rotation.json
-**/codex-auto/home-wake.json
-**/codex-auto/quota-query.json
-**/codex-auto/quota-recheck.json
-**/codex-auto/config-sync-baseline.json
-**/codex-auto/deck-tasks.json
+# Auto uses codex-auto under XDG and .codex-auto in legacy installations.
+.codex-auto/
+**/codex-auto/*.json
 **/codex-auto/*.lock
+**/codexdeck/preferences.json
+**/codexdeck/deck-*.json*
+**/codexdeck/deck-*.lock
+**/codex-sessions/*.json
+**/codex-sessions/*.lock
 .codex-auto-install-scan.json
 .codex-sessions-delete.json
 
-# Older dashboard state may still be present in local backups
-**/codexdeck/deck-tasks.json
-**/codexdeck/deck-tasks.jsonl
-**/codexdeck/deck-task.lock
-
-# Session maintenance state
-**/codex-sessions/linked-homes.json
-**/codex-sessions/goal-offsets-v1.json
-**/codex-sessions/last-maintenance.json
-**/codex-sessions/mutation.lock
-
-# Standalone state or Home files at the repository root
-/config-sync.json
-/config-sync-baseline.json
+# Standalone state at the repository root. Keep nested fixtures trackable.
+/settings.json
+/groups.json
+/config-sync*.json
 /config-sync.lock
 /settings.lock
 /codex-auto.log.lock
@@ -65,11 +51,13 @@ auth.json
 /home-rotation.lock
 /home-wake.json
 /home-wake.lock
-/quota-query.json
-/quota-recheck.json
-/deck-tasks.json
-/deck-tasks.jsonl
+/quota-*.json
+/deck-tasks.json*
 /deck-*.lock
+
+# Native Home data
+/config.toml
+/models_cache.json
 /sessions/
 /archived_sessions/
 /rollout-*.jsonl
