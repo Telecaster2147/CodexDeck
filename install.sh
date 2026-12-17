@@ -484,15 +484,78 @@ def choose(title, choices, default, *, chinese, accent):
         print(flush=True)
 
 
-PROFILE_CHOICES = (("Monitor", "基础监控版"), ("Full", "完整管理版"))
+PROFILE_CHOICES = (("Monitor", "基础监控版"), ("Full Edition", "完整版"))
+PROFILE_MENU_CHOICES = (
+    ("Monitor", "基础监控版"),
+    ("Full Edition (Recommended)", "完整版（推荐）"),
+)
 WRAPPER_CHOICES = (
     ("Keep native codex", "保留原生 codex"),
     ("Enable Bash takeover", "启用 Bash 接管"),
 )
 
 
+def has_full_python():
+    if sys.version_info >= (3, 11):
+        return True
+    return any(shutil.which(f"python3.{minor}") for minor in range(11, 16))
+
+
+def render_profile_comparison(wizard):
+    width, _ = shutil.get_terminal_size((80, 24))
+    title = wizard.blue(wizard.label("Edition comparison", "版本功能对比"))
+    rec = wizard.paint(wizard.label("(Recommended)", "（推荐）"), "1;92")
+    mon = wizard.blue(wizard.label("1. Monitor", "1. 基础监控版"))
+    full = wizard.blue(wizard.label("2. Full Edition", "2. 完整版"))
+    print(f"\n  {title}")
+    if width >= 20:
+        print(f"  {'─' * min(width - 4, 50)}")
+    if wizard.chinese:
+        lines = (
+            "  两个版本均包含",
+            "    · F1 只读实时监控（codexdeck）、doctor 诊断与 JSON/NDJSON/导出",
+            "    · 不修改原生 codex、~/.codex 或运行中的会话",
+            "",
+            f"  {mon}（Python 3.10+）",
+            "    · 仅安装独立只读监控（codexdeck），轻量无管理依赖",
+            "",
+            f"  {full} {rec}（Python 3.11+ · 启动/续接需原生 codex CLI）",
+            "    · 包含基础监控版全部功能，并新增 F2–F4 面板与轻量命令：",
+            "    · F2 Home 与轮换 — 多 Home 切换、5h/周额度与唤醒、自动轮换",
+            "    · F3 会话库      — 跨 Home 检索、子代理树与 24h 空会话隔离",
+            "    · F4 系统维护    — 预览先行清理、daemon 停止与全 Home 配置同步",
+            "    · 命令：codex-auto, codex-a, codex-s, codex-sessions, codex-clean, codex-r",
+            "    · 可选 Bash 接管（默认关闭，下一步单独选择）",
+        )
+    else:
+        lines = (
+            "  Shared by both editions",
+            "    · F1 read-only live monitor (codexdeck), doctor & JSON/NDJSON/export",
+            "    · Never modifies native codex, ~/.codex, or running sessions",
+            "",
+            f"  {mon}  (Python 3.10+)",
+            "    · Standalone read-only monitor only (codexdeck)",
+            "",
+            f"  {full} {rec}  (Python 3.11+ · codex CLI to launch/resume)",
+            "    · All Monitor features, plus F2–F4 management & lightweight CLI:",
+            "    · F2 Homes & Rotation — switching, 5h/weekly quotas, wake & auto-rotation",
+            "    · F3 Session Library  — search, subagent trees & 24h empty-session cleanup",
+            "    · F4 Maintenance      — preview-first cleanup, daemons & all-Home config sync",
+            "    · CLI: codex-auto, codex-a, codex-s, codex-sessions, codex-clean, codex-r",
+            "    · Optional Bash wrapper for interactive codex (off by default, next step)",
+        )
+    print("\n".join(lines), flush=True)
+
+
 def configure_install(root, args, previous, default_bin, wizard):
-    profile = args.profile or (previous.profile if previous else "monitor")
+    if args.profile is not None:
+        profile = args.profile
+    elif previous is not None:
+        profile = previous.profile
+    elif wizard.interactive and has_full_python():
+        profile = "full"
+    else:
+        profile = "monitor"
     wrap = args.wrap_codex or ("yes" if previous and previous.wrap_codex else "no")
     pages = []
     if wizard.interactive and args.profile is None:
@@ -505,17 +568,8 @@ def configure_install(root, args, previous, default_bin, wizard):
     while True:
         screen = pages[page]
         if screen == "profile":
-            print(wizard.label(
-                "  Monitor  · Live status, diagnostics and exports (Python 3.10+)",
-                "  基础监控版  · 实时状态、诊断和导出（Python 3.10+）",
-            ))
-            print(wizard.label(
-                "  Full     · Python 3.11+\n"
-                "             Monitor + Home switching, rotation, sessions and maintenance",
-                "  完整管理版  · Python 3.11+\n"
-                "               另含 Home 切换、轮换、会话与维护",
-            ))
-            choice = wizard.menu("Installation profile", "选择安装类型", PROFILE_CHOICES,
+            render_profile_comparison(wizard)
+            choice = wizard.menu("Installation profile", "选择安装类型", PROFILE_MENU_CHOICES,
                                  int(profile == "full"))
             if choice is not None:
                 profile = ("monitor", "full")[choice]

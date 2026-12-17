@@ -441,18 +441,27 @@ class IsolatedInstallTests(unittest.TestCase):
             wizard.wait_for("Language / 语言")
             wizard.wait_for("2. 中文")
             wizard.send(b"\r")
-            comparisons = wizard.wait_for("2. Full")
+            comparisons = wizard.wait_for("2. Full Edition (Recommended)")
             self.assertIn(b"System check", comparisons)
             self.assertIn(str(self.native_bin / "codex").encode(), comparisons)
-            self.assertIn(b"diagnostics and exports", comparisons)
-            self.assertIn(b"rotation, sessions and maintenance", comparisons)
-            wizard.send(b"x" + b"\x1b[B\x1b[A" * 10 + b"\x1b[B\r")
+            self.assertIn(b"Edition comparison", comparisons)
+            self.assertIn(b"Shared by both editions", comparisons)
+            self.assertIn(b"doctor & JSON/NDJSON/export", comparisons)
+            self.assertIn(b"Never modifies native codex", comparisons)
+            self.assertIn(b"F2 Homes & Rotation", comparisons)
+            self.assertIn(b"F3 Session Library", comparisons)
+            self.assertIn(b"F4 Maintenance", comparisons)
+            self.assertIn(b"all-Home config sync", comparisons)
+            self.assertIn(b"codex-auto, codex-a, codex-s, codex-sessions, codex-clean, codex-r", comparisons)
+            self.assertIn(b"Python 3.10+", comparisons)
+            self.assertIn(b"Python 3.11+", comparisons)
+            wizard.send(b"x" + b"\x1b[A\x1b[B" * 10 + b"\r")
             updates = wizard.wait_for("Bash integration")
-            self.assertEqual(updates.count(b"\x1b[1A"), 21)
-            self.assertEqual(updates.count(b"\x1b[1B"), 21)
+            self.assertEqual(updates.count(b"\x1b[1A"), 20)
+            self.assertEqual(updates.count(b"\x1b[1B"), 20)
             self.assertNotIn(b"Installation profile", updates)
             self.assertNotIn(b"1. Monitor", updates)
-            self.assertNotIn(b"2. Full", updates)
+            self.assertNotIn(b"2. Full Edition (Recommended)", updates)
             wizard.wait_for("2. Enable Bash takeover")
             wizard.send(b"\r")
             preview = wizard.wait_for("2. Cancel")
@@ -482,19 +491,32 @@ class IsolatedInstallTests(unittest.TestCase):
         self.assertFalse((self.home / ".bashrc").exists())
 
     def test_narrow_no_color_and_dumb_terminals_cancel_chinese_install(self) -> None:
+        has_311 = sys.version_info >= (3, 11) or any(
+            shutil.which(f"python3.{minor}", path=self.environment["PATH"]) for minor in range(11, 16)
+        )
+        initial_choice = "选择 > 2" if has_311 else "选择 > 1"
+        toggled_choice = "选择 > 1" if has_311 else "选择 > 2"
         for term, width, extra in (("xterm-256color", 12, {"NO_COLOR": ""}), ("dumb", 80, {})):
             with self.subTest(term=term), self.wizard(
                 self.installer_args(), term=term, width=width, extra_env=extra,
             ) as wizard:
                 wizard.wait_for("2. 中文")
                 wizard.send(b"2")
-                wizard.wait_for("选择安装类型")
-                wizard.wait_for("选择 > 1")
-                wizard.send(b"\x1b[B")
-                updates = wizard.wait_for("选择 > 2")
+                comparisons = wizard.wait_for("2. 完整版（推荐）")
+                self.assertIn("版本功能对比".encode(), comparisons)
+                self.assertIn("两个版本均包含".encode(), comparisons)
+                self.assertIn("不修改原生 codex".encode(), comparisons)
+                self.assertIn("F2 Home 与轮换".encode(), comparisons)
+                self.assertIn("F3 会话库".encode(), comparisons)
+                self.assertIn("F4 系统维护".encode(), comparisons)
+                self.assertIn("全 Home 配置同步".encode(), comparisons)
+                self.assertIn(b"codex-auto", comparisons)
+                wizard.wait_for(initial_choice)
+                wizard.send(b"\x1b[A" if has_311 else b"\x1b[B")
+                updates = wizard.wait_for(toggled_choice)
                 self.assertNotIn(b"\n", updates)
                 self.assertNotIn(b"\x1b[", updates)
-                wizard.send(b"\x1b[A\r")
+                wizard.send(b"\r" if has_311 else b"\x1b[A\r")
                 wizard.wait_for("2. 取消")
                 wizard.send(b"\r")
                 wizard.wait_for("已取消安装")
@@ -502,6 +524,27 @@ class IsolatedInstallTests(unittest.TestCase):
                 self.assertNotIn(b"\x1b[", wizard.output)
                 self.assertFalse(self.install_root.exists())
                 self.assertFalse(self.bin_dir.exists())
+
+    @unittest.skipIf(sys.version_info < (3, 11), "full profile requires Python 3.11+")
+    def test_interactive_upgrade_preserves_monitor_default_while_showing_recommended_full(self) -> None:
+        # Fresh non-interactive install must still default to monitor.
+        self.assert_success(self.install("--yes"))
+        self.assertEqual(self.profile()["profile"], "monitor")
+
+        # Interactive upgrade of an existing monitor install keeps monitor as default cursor
+        # while still presenting the comparison and Recommended badge on Full Edition.
+        with self.wizard(self.installer_args("--lang", "en"), width=50) as wizard:
+            comparisons = wizard.wait_for("2. Full Edition (Recommended)")
+            self.assertIn(b"Shared by both editions", comparisons)
+            self.assertIn(b"all-Home config sync", comparisons)
+            wizard.send(b"\r")
+            preview = wizard.wait_for("2. Cancel")
+            self.assertIn(b"Monitor", preview)
+            self.assertNotIn(b"Bash integration", preview)
+            wizard.send(b"\r")
+            wizard.wait_for("install cancelled")
+            self.assertEqual(wizard.finish(), 1)
+        self.assertEqual(self.profile()["profile"], "monitor")
 
     def test_yes_uses_localized_progress_and_verbose_output_in_a_terminal(self) -> None:
         with self.wizard(
