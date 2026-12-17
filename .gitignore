@@ -30,22 +30,37 @@ auth.json
 .codex-auto/
 **/codex-auto/settings.json
 **/codex-auto/groups.json
+**/codex-auto/config-sync.json
 **/codexdeck/preferences.json
 
 # Runtime state and accidental dumps (scoped so test fixtures stay trackable)
 **/codex-auto/home-rotation.json
-**/codex-auto/home-rotation.lock
 **/codex-auto/home-wake.json
-**/codex-auto/home-wake.lock
 **/codex-auto/quota-query.json
 **/codex-auto/quota-recheck.json
+**/codex-auto/config-sync-baseline.json
+**/codex-auto/deck-tasks.json
+**/codex-auto/*.lock
+.codex-auto-install-scan.json
+.codex-sessions-delete.json
+
+# Older dashboard state may still be present in local backups
 **/codexdeck/deck-tasks.json
 **/codexdeck/deck-tasks.jsonl
 **/codexdeck/deck-task.lock
+
+# Session maintenance state
 **/codex-sessions/linked-homes.json
 **/codex-sessions/goal-offsets-v1.json
 **/codex-sessions/last-maintenance.json
 **/codex-sessions/mutation.lock
+
+# Standalone state or Home files at the repository root
+/config-sync.json
+/config-sync-baseline.json
+/config-sync.lock
+/settings.lock
+/codex-auto.log.lock
 /home-rotation.json
 /home-rotation.lock
 /home-wake.json
@@ -54,8 +69,9 @@ auth.json
 /quota-recheck.json
 /deck-tasks.json
 /deck-tasks.jsonl
-/deck-task.lock
+/deck-*.lock
 /sessions/
+/archived_sessions/
 /rollout-*.jsonl
 /session_index.jsonl
 /history.jsonl
