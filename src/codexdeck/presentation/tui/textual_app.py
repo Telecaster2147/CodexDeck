@@ -163,6 +163,7 @@ class CodexDeckApp(App[MonitorSnapshot]):
         self._status_message = ""
         self._status_message_until = 0.0
         self._header_signature: tuple[object, ...] | None = None
+        self._inspector_initialized = False
         self._status_line_value = ""
         self._startup_frame = 0
         self._startup_started_at = 0.0
@@ -343,10 +344,15 @@ class CodexDeckApp(App[MonitorSnapshot]):
         if too_small:
             screen.set_focus(None)
         elif was_small:
-            if self.compact and self.compact_detail:
-                self._focus_detail()
-            else:
-                screen.set_focus(screen.query_one("#session-list", ListView), scroll_visible=False)
+            self._restore_focus_after_small()
+
+    def _restore_focus_after_small(self) -> None:
+        if self.compact and self.compact_detail:
+            self._focus_detail()
+        else:
+            self.default_screen.set_focus(
+                self.default_screen.query_one("#session-list", ListView), scroll_visible=False,
+            )
 
     def on_resize(self, event: events.Resize) -> None:
         if self._monitor_closing:
@@ -441,52 +447,39 @@ class CodexDeckApp(App[MonitorSnapshot]):
             self._terminal_reflow_attempts += 1
             self.set_timer(0.02, self._reflow_terminal_after_layout)
 
+    def _session_counts(self, *, include_hidden: bool = False) -> tuple[int, int, int, int]:
+        sessions = dashboard_sessions(self.snapshot)
+        visible = [s for s in sessions if include_hidden or session_is_visible(s)]
+        hidden = len(sessions) - len(visible)
+        pending = len(attention_queue(visible))
+        issues = sum(
+            bool(s.current_failure or s.attention_request or s.alert)
+            or s.network.state.value == "STALLED"
+            or s.silence.state in {SilenceState.STALL_SUSPECT, SilenceState.OBSERVER_BLIND}
+            for s in visible
+        )
+        return len(visible), hidden, pending, issues
+
     def _update_header(self, *, width: int | None = None) -> None:
         lang = self.language
-        sessions = dashboard_sessions(self.snapshot)
-        visible = [session for session in sessions if session_is_visible(session)]
-        hidden = len(sessions) - len(visible)
-        queue = attention_queue(visible)
-        issues = sum(
-            bool(item.current_failure)
-            or bool(item.attention_request)
-            or bool(item.alert)
-            or item.network.state.value == "STALLED"
-            or item.silence.state in {SilenceState.STALL_SUSPECT, SilenceState.OBSERVER_BLIND}
-            for item in visible
-        )
-        tight = (self.size.width if width is None else width) < 72
+        visible_count, hidden, pending, issues = self._session_counts()
+        resolved = self.size.width if width is None else width
+        tight, compact_hdr = resolved < 72, resolved < 58
         colors = self._theme_colors()
-        signature = (
-            len(visible),
-            hidden,
-            issues,
-            len(queue),
-            self.show_hidden,
-            tight,
-            colors["info"],
-            lang,
-        )
+        signature = (visible_count, hidden, issues, pending, self.show_hidden, tight, compact_hdr, colors["info"], lang)
         if signature == self._header_signature:
             return
+        sfx = "_compact" if compact_hdr else ""
         text = Text(t("app.brand", lang), style=f"bold {colors['info']}", overflow="ellipsis", no_wrap=True)
-        text.append(f"  {t('header.sessions', lang, count=len(visible))}  ")
-        text.append(
-            t("header.pending", lang, count=len(queue)),
-            style=colors["warning"] if queue else "",
-        )
-        text.append(
-            f"  {t('header.issues', lang, count=issues)}",
-            style=colors["error"] if issues else "",
-        )
+        text.append(f"  {t(f'header.sessions{sfx}', lang, count=visible_count)}  ")
+        text.append(t(f"header.pending{sfx}", lang, count=pending), style=colors["warning"] if pending else "")
+        text.append(f"  {t(f'header.issues{sfx}', lang, count=issues)}", style=colors["error"] if issues else "")
         if tight:
-            text.append(f"  {t('header.hidden_short', lang, count=hidden)}", style=colors["muted"])
+            hidden_key = "header.hidden_compact" if compact_hdr else "header.hidden_short"
+            text.append(f"  {t(hidden_key, lang, count=hidden)}", style=colors["muted"])
         else:
             text.append(f"  {t('header.hidden_long', lang, count=hidden)}  ", style=colors["muted"])
-            text.append(
-                t("header.mode_all" if self.show_hidden else "header.mode_active", lang),
-                style=colors["muted"],
-            )
+            text.append(t("header.mode_all" if self.show_hidden else "header.mode_active", lang), style=colors["muted"])
         self.query_one("#app-header", Static).update(text)
         self._header_signature = signature
 
@@ -664,9 +657,10 @@ class CodexDeckApp(App[MonitorSnapshot]):
                 if list_view.index != index:
                     list_view.index = index
                 self._select_item(items[index])
-            elif not stable_structure:
+            elif not stable_structure or not self._inspector_initialized:
                 self.selected_key = ""
                 self.selected_session = None
+                self._inspector_initialized = True
                 self.query_one(SessionInspector).show_session(None, None, follow=self.follow)
         except NoMatches:
             # Layout callbacks can overlap Textual unmounting the monitor.
@@ -697,12 +691,9 @@ class CodexDeckApp(App[MonitorSnapshot]):
         changed = session is not self.selected_session
         self.selected_session = session
         if changed:
+            self._inspector_initialized = True
             self.engine.pin_session(session)
-            self.query_one(SessionInspector).show_session(
-                session,
-                instance,
-                follow=self.follow,
-            )
+            self.query_one(SessionInspector).show_session(session, instance, follow=self.follow)
 
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
         if not self.rebuilding and isinstance(event.item, NavigationItem):

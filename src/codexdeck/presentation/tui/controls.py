@@ -63,7 +63,7 @@ SHORTCUTS = (
         "help",
         "?",
         "system",
-        "打开这份 CodexDeck 控制说明；面板中再次按 ?、Esc 或 Enter 关闭。",
+        "打开这份 CodexDeck 控制说明；面板中再次按 ?、Esc、Enter 或 q 关闭。",
         "Open this Control Reference; press ?, Esc, Enter, or q to close.",
         True,
     ),
@@ -418,7 +418,6 @@ def footer_hints(context: str, language: str = "zh") -> tuple[tuple[str, str, st
             ("Enter", t("footer.hint_confirm", lang), "enter"),
             back,
             ("Tab", t("footer.hint_focus", lang), "tab"),
-            ("?", t("footer.hint_help", lang), "question_mark"),
         ),
     }
     return mapping.get(context, mapping["navigation"])
@@ -462,8 +461,8 @@ class DeckCommandProvider(Provider):
                     yield Hit(help_score * 0.7, title, callback, help=help_text)
 
 
-def build_monitor_palette_commands(app: Any) -> list[tuple[str, str, Callable[[], object]]]:
-    """Build bilingual base-monitor palette commands for a CodexDeckApp instance."""
+def build_f1_palette_commands(app: Any) -> list[tuple[str, str, Callable[[], object]]]:
+    """Build bilingual F1-only monitor palette commands for a CodexDeckApp instance."""
 
     lang = normalize_language(getattr(app, "language", "zh"))
     return [
@@ -477,10 +476,27 @@ def build_monitor_palette_commands(app: Any) -> list[tuple[str, str, Callable[[]
         (t("palette.toggle_follow", lang), t("palette.toggle_follow_help", lang), app.action_toggle_follow),
         (t("palette.toggle_zoom", lang), t("palette.toggle_zoom_help", lang), app.action_toggle_zoom),
         (t("palette.sample_now", lang), t("palette.sample_now_help", lang), app.action_sample_now),
+    ]
+
+
+def build_global_palette_commands(app: Any) -> list[tuple[str, str, Callable[[], object]]]:
+    """Build bilingual truly global palette commands shared across all pages."""
+
+    lang = normalize_language(getattr(app, "language", "zh"))
+    return [
         (t("palette.settings", lang), t("palette.settings_help", lang), app.action_settings),
         (t("palette.help", lang), t("palette.help_help", lang), app.action_help),
         (t("palette.toggle_language", lang), t("palette.toggle_language_help", lang), app.action_toggle_language),
         (t("palette.quit", lang), t("palette.quit_help", lang), app.action_request_quit),
+    ]
+
+
+def build_monitor_palette_commands(app: Any) -> list[tuple[str, str, Callable[[], object]]]:
+    """Build bilingual base-monitor palette commands for a CodexDeckApp instance."""
+
+    return [
+        *build_f1_palette_commands(app),
+        *build_global_palette_commands(app),
     ]
 
 
@@ -496,11 +512,13 @@ class ShortcutKey(Static):
         trigger: str,
         *,
         classes: str = "",
+        direct_action: str | None = None,
     ) -> None:
         super().__init__(classes=f"shortcut-key {classes}".strip())
         self.key = key
         self.description = description
         self.trigger = trigger
+        self.direct_action = direct_action
         self.tooltip = f"{key} · {description}"
 
     def render(self) -> Text:
@@ -515,6 +533,11 @@ class ShortcutKey(Static):
         return label
 
     def on_mouse_down(self) -> None:
+        if self.direct_action:
+            handler = getattr(self.app, self.direct_action, None)
+            if callable(handler):
+                handler()
+                return
         self.app.simulate_key(self.trigger)
 
 
@@ -569,14 +592,29 @@ class ShortcutFooter(Horizontal):
             if required <= remaining:
                 yield ShortcutKey(key, description, trigger)
                 remaining -= required
-        self._status_budget = max(0, remaining + reserved_status - 2)
-        status_rendered = (
-            operator_text(self._status_text, max_cells=self._status_budget)
-            if self._status_text and self._status_budget >= 4
-            else ""
+        raw_budget = max(0, remaining + reserved_status - 2)
+        self._status_budget = raw_budget if raw_budget >= 4 else 0
+        status_rendered = self._fit_status(self._status_text)
+        status_classes = (
+            "shortcut-status" if self._status_budget >= 4 else "shortcut-status status-empty"
         )
-        yield Static(status_rendered, id="shortcut-status", classes="shortcut-status")
-        yield ShortcutKey("q", quit_label, "q", classes="shortcut-quit")
+        yield Static(status_rendered, id="shortcut-status", classes=status_classes)
+        yield ShortcutKey(
+            "q",
+            quit_label,
+            "q",
+            classes="shortcut-quit",
+            direct_action="action_request_quit",
+        )
+
+    def _fit_status(self, status_text: str) -> str:
+        if not status_text or self._status_budget < 4:
+            return ""
+        if cell_len(status_text) <= self._status_budget:
+            return status_text
+        if self._status_budget < 8:
+            return ""
+        return operator_text(status_text, max_cells=self._status_budget)
 
     def set_status(self, status_text: str) -> None:
         if status_text == self._status_text:
@@ -588,9 +626,7 @@ class ShortcutFooter(Horizontal):
             widget = self.query_one("#shortcut-status", Static)
         except NoMatches:
             return
-        budget = max(4, self._status_budget) if self._status_budget else max(0, self.width_budget // 4)
-        rendered = operator_text(status_text, max_cells=budget) if status_text and budget >= 4 else ""
-        widget.update(rendered)
+        widget.update(self._fit_status(status_text))
 
     def show_context(
         self,
@@ -741,6 +777,11 @@ class ControlsScreen(ModalScreen[None]):
 
     def _update_size_class(self, width: int) -> None:
         self.set_class(width < 72, "narrow")
+        default_screen = getattr(self.app, "default_screen", None)
+        self.set_class(
+            bool(default_screen is not None and default_screen.has_class("monochrome")),
+            "monochrome",
+        )
 
 
 class SettingsScreen(ModalScreen[CodexDeckPreferences]):
@@ -910,11 +951,20 @@ class SettingsScreen(ModalScreen[CodexDeckPreferences]):
         return t("settings.live_saved" if has_file else "settings.live_memory", language)
 
     def on_mount(self) -> None:
-        self.set_class(self.app.size.width < 64, "narrow")
+        self._sync_screen_classes(self.app.size.width, self.app.size.height)
         self.query_one("#language-select", Select).focus()
 
     def on_resize(self, event: events.Resize) -> None:
-        self.set_class(event.size.width < 64, "narrow")
+        self._sync_screen_classes(event.size.width, event.size.height)
+
+    def _sync_screen_classes(self, width: int, height: int) -> None:
+        self.set_class(width < 64, "narrow")
+        self.set_class(height < 24, "short")
+        default_screen = getattr(self.app, "default_screen", None)
+        self.set_class(
+            bool(default_screen is not None and default_screen.has_class("monochrome")),
+            "monochrome",
+        )
 
     def action_close(self) -> None:
         self.dismiss(self._selected_preferences())
