@@ -165,25 +165,39 @@ def field_header_text(
     return header
 
 
-
-def plan_summary(lang: str, plan: Plan) -> Text:
-    lines = [config_text(lang, "homes").format(count=len(plan.homes))]
-    for home, changes in plan.changes.items():
-        if not changes:
-            continue
-        lines.append(operator_text(home))
-        for field, value in changes.items():
-            action = config_text(lang, "delete" if value is None else "update")
-            source = plan.sources.get(field)
-            suffix = f" ← {operator_text(source)}" if source else ""
-            lines.append(f"  {action} · {operator_text(field)}{suffix}")
-    if plan.baseline_changed:
-        lines.append(config_text(lang, "baseline"))
-    if plan.conflicts:
-        lines.append(config_text(lang, "conflicts"))
-    elif len(lines) == 1:
-        lines.append(config_text(lang, "unchanged"))
-    return Text("\n".join(lines))
+def per_home_values_text(
+    snapshot: ConfigSnapshot,
+    row: FieldRow,
+    *,
+    reveal_preset: bool,
+    selected_source: str | None,
+    lang: str,
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    palette = colors or state_colors(True)
+    text = Text()
+    for idx, home in enumerate(snapshot.homes):
+        if idx:
+            text.append("\n")
+        value = snapshot.value_for(home, row.key)
+        is_source = selected_source == home
+        prefix = "★ " if is_source else "• "
+        text.append(prefix, style=f"bold {palette['success']}" if is_source else "dim")
+        text.append(operator_text(home), style="bold" if is_source else "")
+        text.append(": ")
+        if value is config_edit.UNSET:
+            unset_label = config_edit.format_value(row.key, value, lang=lang)
+            text.append(unset_label, style="dim")
+        else:
+            formatted = config_edit.format_value(
+                row.key,
+                value,
+                reveal_presets=reveal_preset and row.sensitive,
+                lang=lang,
+            )
+            style = palette["warning"] if (row.sensitive and not reveal_preset) else ""
+            text.append(_safe_multiline(formatted), style=style)
+    return text
 
 
 def conflict_label_text(field: str, selected: str | None) -> Text:
@@ -191,4 +205,134 @@ def conflict_label_text(field: str, selected: str | None) -> Text:
     if selected:
         label.append("✓ ", style="bold")
     label.append(operator_text(field))
+    if selected:
+        label.append(f" ← {operator_text(selected)}")
     return label
+
+
+def conflict_options(
+    snapshot: ConfigSnapshot | None,
+    field: str,
+    candidate_homes: Sequence[str],
+    *,
+    deletions: Sequence[str] = (),
+    reveal_preset: bool = False,
+    lang: str = "zh",
+) -> list[tuple[Text, str]]:
+    deleted_set = set(deletions)
+    options: list[tuple[Text, str]] = []
+    for home in candidate_homes:
+        if snapshot is not None:
+            preview = config_edit.conflict_value_preview(
+                snapshot,
+                field,
+                home,
+                reveal_presets=reveal_preset,
+                lang=lang,
+            )
+            label = f"{operator_text(home)} · {operator_text(preview, max_cells=64)}"
+        else:
+            suffix = f" · {config_text(lang, 'delete')}" if home in deleted_set else ""
+            label = f"{operator_text(home)}{suffix}"
+        options.append((Text(label), home))
+    return options
+
+
+def edit_preview_text(
+    plan: EditPlan,
+    *,
+    reveal_preset: bool = False,
+    lang: str = "zh",
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    palette = colors or state_colors(True)
+    if plan.no_op:
+        key = "edit_clear_noop" if plan.value is config_edit.UNSET else "edit_noop"
+        return Text(config_text(lang, key), style="dim")
+    deltas = config_edit.edit_plan_deltas(plan, reveal_presets=reveal_preset, lang=lang)
+    text = Text()
+    for idx, (home, before_text, after_text) in enumerate(deltas):
+        if idx:
+            text.append("\n")
+        text.append(f"• {operator_text(home)}: ", style="bold")
+        text.append(operator_text(before_text, max_cells=48), style="dim")
+        text.append(" → ", style=palette["warning"])
+        text.append(operator_text(after_text, max_cells=48), style=f"bold {palette['success']}")
+    if plan.baseline_changed:
+        if deltas:
+            text.append("\n")
+        text.append(f"• {config_text(lang, 'baseline')}", style=palette["info"])
+    return text
+
+
+def sync_preview_text(
+    snapshot: ConfigSnapshot | None,
+    plan: Plan,
+    *,
+    revealed_field: str | None = None,
+    lang: str = "zh",
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    palette = colors or state_colors(True)
+    text = Text()
+    text.append(config_text(lang, "homes").format(count=len(plan.homes)), style="bold")
+
+    has_changes = False
+    if snapshot is not None:
+        deltas = config_edit.plan_value_deltas(snapshot, plan, reveal_presets=False, lang=lang)
+        for delta in deltas:
+            has_changes = True
+            before_str = delta.before_text
+            after_str = delta.after_text
+            if revealed_field and delta.field == revealed_field:
+                old_val = snapshot.value_for(delta.home, delta.field)
+                new_raw = plan.changes.get(delta.home, {}).get(delta.field)
+                before_str = config_edit.format_value(
+                    delta.field, old_val, reveal_presets=True, lang=lang
+                )
+                after_str = config_edit.format_value(
+                    delta.field,
+                    config_edit.UNSET if new_raw is None else new_raw,
+                    reveal_presets=True,
+                    lang=lang,
+                )
+            text.append("\n  ")
+            text.append(f"{operator_text(delta.home)}: ", style="bold")
+            text.append(operator_text(delta.field), style=palette["info"])
+            text.append(" (")
+            text.append(operator_text(before_str, max_cells=40), style="dim")
+            text.append(" → ", style=palette["warning"])
+            text.append(operator_text(after_str, max_cells=40), style=palette["success"])
+            text.append(")")
+            if delta.source:
+                text.append(f" ← {operator_text(delta.source)}", style="dim")
+    else:
+        for home, changes in plan.changes.items():
+            if not changes:
+                continue
+            has_changes = True
+            text.append(f"\n{operator_text(home)}", style="bold")
+            for field, value in changes.items():
+                action = config_text(lang, "delete" if value is None else "update")
+                source = plan.sources.get(field)
+                suffix = f" ← {operator_text(source)}" if source else ""
+                text.append(f"\n  {action} · {operator_text(field)}{suffix}")
+
+    if plan.baseline_changed:
+        text.append(f"\n• {config_text(lang, 'baseline')}", style=palette["info"])
+
+    if plan.conflicts:
+        names = ", ".join(operator_text(name) for name in plan.conflicts)
+        text.append(
+            "\n" + config_text(lang, "conflicts_list").format(count=len(plan.conflicts), fields=names),
+            style=f"bold {palette['warning']}",
+        )
+        text.append("\n" + config_text(lang, "conflicts_hint"), style="dim")
+    elif not has_changes and not plan.baseline_changed:
+        text.append("\n" + config_text(lang, "unchanged"), style="dim")
+    return text
+
+
+def plan_summary(lang: str, plan: Plan) -> Text:
+    """Backward-compatible redacted summary helper."""
+    return sync_preview_text(None, plan, lang=lang)
