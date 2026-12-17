@@ -119,7 +119,10 @@ def test_cli_vacuum_preview_is_read_only(sandbox, capsys):
 
 
 class MaintenanceHarness(App):
-    CSS_PATH = Path(backend.__file__).with_name('maintenance.tcss')
+    CSS_PATH = [
+        Path(backend.__file__).with_name("config_panel.tcss"),
+        Path(backend.__file__).with_name("maintenance.tcss"),
+    ]
 
     def compose(self) -> ComposeResult:
         yield MaintenancePage()
@@ -574,9 +577,9 @@ def test_maintenance_narrow_layout_notifications_and_status_language_switch(monk
             await pilot.pause()
             page = app.query_one(MaintenancePage)
             assert page.has_class("narrow") and page.has_class("very-narrow")
-            actions = page.query_one("#maintenance-config-actions")
-            scope = page.query_one("#maintenance-config-scope")
-            assert scope.region.right <= actions.content_region.right
+            subtabs = page.query_one("#maintenance-subtabs")
+            tab_config = page.query_one("#maint-tab-config", Button)
+            assert tab_config.region.right <= subtabs.content_region.right
             single = page.query_one("#maintenance-single", Select)
             preview = page.query_one("#maintenance-preview", Button)
             assert single.region.width >= 36
@@ -603,7 +606,7 @@ def test_maintenance_narrow_layout_notifications_and_status_language_switch(monk
             await pilot.pause()
             assert "停止后台服务" in str(page.query_one("#maintenance-status", Static).content)
 
-            # Pressing c inside restore-history input does NOT open ConfigSyncScreen
+            # Pressing c inside restore-history input does NOT switch to Shared Config tab
             single.value = "restore-history"
             await pilot.pause()
             thread_input = page.query_one("#maintenance-history-thread", Input)
@@ -611,6 +614,7 @@ def test_maintenance_narrow_layout_notifications_and_status_language_switch(monk
             await pilot.press("c")
             await pilot.pause()
             assert thread_input.value == "c"
+            assert page.active_tab == "tools"
             assert app.screen is app.default_screen
 
     asyncio.run(check())

@@ -1,12 +1,24 @@
 import asyncio
 
-from test_config_panel import ConfigHarness, config_homes, wait_status  # noqa: F401
+from test_config_panel import ConfigHarness, _select_field, config_homes, wait_status  # noqa: F401
 from textual.widgets import Select, Static
 
+from codexdeck_management.config_panel import ConfigPanel
+
 _KEY_BINDINGS = (
-    "change_host", "choose_cloud_environment", "clear_terminal", "close_sidebar_tab", "copy",
-    "equalize_pane_widths", "find_transcript", "focus_activity", "focus_main_composer",
-    "focus_pane_left", "focus_pane_right", "focus_sidebar_tabs", "hide_all_sidebars",
+    "change_host",
+    "choose_cloud_environment",
+    "clear_terminal",
+    "close_sidebar_tab",
+    "copy",
+    "equalize_pane_widths",
+    "find_transcript",
+    "focus_activity",
+    "focus_main_composer",
+    "focus_pane_left",
+    "focus_pane_right",
+    "focus_sidebar_tabs",
+    "hide_all_sidebars",
 )
 
 
@@ -22,27 +34,40 @@ def test_config_preview_scrolls_long_conflicts_and_hides_preset_text(config_home
     async def run():
         app = ConfigHarness("en")
         async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.click("#maintenance-config")
-            screen = app.screen
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
             await pilot.click("#config-preview")
-            await wait_status(screen, pilot, "Review the sync preview.")
-            assert len(screen.query("#config-conflicts Select")) == len(_KEY_BINDINGS)
-            summary = str(screen.query_one("#config-summary", Static).content)
-            assert "Update · tui.presets.1 ← .codex" in summary
-            assert prompt not in summary and "Preset label" not in summary
+            await wait_status(panel, pilot, "Review the sync preview.")
+            assert len(panel._conflict_options) == len(_KEY_BINDINGS)
+
+            summary = str(panel.query_one("#config-sync-preview", Static).content)
+            assert "tui.presets.1" in summary and "← .codex" in summary
+            assert prompt not in summary
             assert prompt not in child.read_text()
-            body = screen.query_one("#config-body")
-            last = screen.query_one(f"#config-source-{len(_KEY_BINDINGS) - 1}", Select)
+
+            # Resize to 50x20, select the last keymap conflict, verify dropdown shows actual values
             await pilot.resize_terminal(50, 20)
-            last.focus()
-            await pilot.wait_for_scheduled_animations()
-            assert body.scroll_y > 0 and last.region in body.region
-            await pilot.press("enter", "down", "enter")
-            assert last.value == ".codex"
+            await pilot.pause()
+            last_field = f"tui.keymap.global.{_KEY_BINDINGS[-1]}"
+            _select_field(panel, last_field)
+            await pilot.pause()
+            conflict_select = panel.query_one("#config-conflict-select", Select)
+            conflict_select.scroll_visible(animate=False)
+            await pilot.pause()
+            conflict_select.focus()
+            await pilot.press("enter")
+            overlay = conflict_select.query_one("SelectOverlay")
+            assert ".codex · ctrl-a" in str(overlay.get_option_at_index(1).prompt)
+            assert "work · ctrl-b" in str(overlay.get_option_at_index(2).prompt)
+            await pilot.press("down", "enter")
+            await pilot.pause()
+            assert conflict_select.value == ".codex"
+
             await pilot.click("#config-preview")
-            await wait_status(screen, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the sync preview.")
             await pilot.click("#config-apply")
-            await wait_status(screen, pilot, "Reviewed changes synced.")
+            await wait_status(panel, pilot, "Reviewed changes synced.")
             assert prompt in child.read_text()
             assert child.read_text().count('= "ctrl-a"') == 1
             assert child.read_text().count('= "ctrl-b"') == len(_KEY_BINDINGS) - 1

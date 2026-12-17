@@ -568,4 +568,32 @@ def test_dashboard_too_small_focus_recovery_settings_on_f4_and_guide_dialog(tmp_
             await pilot.pause()
             assert app.screen is app.default_screen
 
+            # F4 embedded Shared Config sub-tab: 'c' switches inline, Esc -> Tab 1 -> Esc -> F1
+            page = app.query_one("#deck-maintenance", MaintenancePage)
+            await pilot.press("c")
+            await pilot.pause()
+            assert app.page == 4 and app.screen is app.default_screen
+            assert page.active_tab == "config"
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.page == 4 and page.active_tab == "tools"
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.page == 1
+
+            # Palette 'Maintenance · Config sync' switches directly to F4 Tab 2
+            app.language = "en"
+            app._on_language_changed()
+            await pilot.pause()
+            cfg_cb = next(
+                cb for title, _, cb in app.deck_palette_commands()
+                if title == "Maintenance · Config sync"
+            )
+            res = cfg_cb()
+            if asyncio.iscoroutine(res):
+                await res
+            await pilot.pause()
+            assert app.page == 4 and app.screen is app.default_screen
+            assert page.active_tab == "config"
+
     asyncio.run(exercise())
