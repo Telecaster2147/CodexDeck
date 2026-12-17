@@ -101,3 +101,145 @@ class FieldSpec:
             if lang == "en"
             else "只读展示；支持清除或跨 Home 同步"
         )
+
+
+def _build_field_specs() -> dict[str, FieldSpec]:
+    editable_defs: tuple[FieldSpec, ...] = (
+        # ui (10)
+        FieldSpec(
+            "tui.status_line", "ui", "identifiers", True,
+            zh="状态栏显示项", en="Status bar items",
+        ),
+        FieldSpec(
+            "tui.status_line_use_colors", "ui", "bool", True,
+            zh="状态栏彩色高亮", en="Colorized status bar",
+        ),
+        FieldSpec(
+            "tui.theme", "ui", "identifier", True,
+            zh="界面主题名称", en="TUI theme name",
+        ),
+        FieldSpec(
+            "tui.session_picker_view", "ui", "identifier", True,
+            zh="会话选择器视图", en="Session picker view",
+        ),
+        FieldSpec(
+            "tui.sidebar_width_percent", "ui", "int", True,
+            minimum=1, maximum=100,
+            zh="侧边栏宽度占比 (1-100)", en="Sidebar width percent (1-100)",
+        ),
+        FieldSpec(
+            "tui.screen_reader_detection_done", "ui", "bool", True,
+            zh="已完成读屏器检测", en="Screen reader detection done",
+        ),
+        FieldSpec(
+            "tui.raw_output_mode", "ui", "bool", True,
+            zh="原始输出模式", en="Raw output mode",
+        ),
+        FieldSpec(
+            "tui.vim_mode_default", "ui", "bool", True,
+            zh="默认启用 Vim 模式", en="Enable Vim mode by default",
+        ),
+        FieldSpec(
+            "tui.resume_cwd", "ui", "enum", True,
+            choices=_RESUME_CWD_CHOICES,
+            zh="恢复会话工作目录", en="Working directory on resume",
+        ),
+        FieldSpec(
+            "tui.terminal_title", "ui", "identifiers", True,
+            zh="终端标题显示项", en="Terminal title items",
+        ),
+        # model (7)
+        FieldSpec(
+            "model", "model", "identifier", True,
+            zh="默认主模型", en="Default primary model",
+        ),
+        FieldSpec(
+            "model_context_window", "model", "int", True,
+            minimum=1, maximum=_INT64_MAX,
+            zh="模型上下文窗口大小", en="Model context window size",
+        ),
+        FieldSpec(
+            "model_auto_compact_token_limit", "model", "int", True,
+            minimum=1, maximum=_INT64_MAX,
+            zh="自动压缩 Token 上限", en="Auto-compact token limit",
+        ),
+        FieldSpec(
+            "model_reasoning_effort", "model", "enum", True,
+            choices=_EFFORT_CHOICES,
+            zh="推理强度等级", en="Reasoning effort level",
+        ),
+        FieldSpec(
+            "review_model", "model", "identifier", True,
+            zh="代码审查模型", en="Code review model",
+        ),
+        FieldSpec(
+            "service_tier", "model", "identifier", True,
+            zh="服务等级", en="Service tier",
+        ),
+        FieldSpec(
+            "features.fast_mode", "model", "bool", True,
+            zh="快速模式", en="Fast mode",
+        ),
+        # agents (5)
+        FieldSpec(
+            "agents.default_subagent_model", "agents", "identifier", True,
+            zh="默认子代理模型", en="Default subagent model",
+        ),
+        FieldSpec(
+            "agents.default_subagent_reasoning_effort", "agents", "enum", True,
+            choices=_EFFORT_CHOICES,
+            zh="默认子代理推理强度", en="Default subagent reasoning effort",
+        ),
+        FieldSpec(
+            "agents.max_threads", "agents", "int", True,
+            minimum=1, maximum=_INT64_MAX,
+            zh="最大线程数", en="Max agent threads",
+        ),
+        FieldSpec(
+            "agents.max_concurrent_threads_per_session", "agents", "int", True,
+            minimum=1, maximum=_INT64_MAX,
+            zh="单会话最大并发线程数", en="Max concurrent threads per session",
+        ),
+        FieldSpec(
+            "agents.max_depth", "agents", "int", True,
+            minimum=0, maximum=_INT32_MAX,
+            zh="最大代理嵌套深度", en="Max agent nesting depth",
+        ),
+    )
+    by_key: dict[str, FieldSpec] = {spec.key: spec for spec in editable_defs}
+    specs: dict[str, FieldSpec] = {}
+    for group in GROUPS:
+        for key in FIELDS[group]:
+            if key in by_key:
+                specs[key] = by_key[key]
+            elif group == "presets":
+                slot = key.rsplit(".", 1)[-1]
+                specs[key] = FieldSpec(
+                    key, "presets", "preset", False, sensitive=True,
+                    zh=f"快捷预设槽 {slot}（默认遮罩）",
+                    en=f"Quick preset slot {slot} (masked by default)",
+                )
+            elif group == "keymap":
+                suffix = key.removeprefix("tui.keymap.")
+                specs[key] = FieldSpec(
+                    key, "keymap", "keymap", False, sensitive=False,
+                    zh=f"键位绑定 ({suffix})",
+                    en=f"Key binding ({suffix})",
+                )
+            else:
+                raise AssertionError(f"Missing FieldSpec metadata for {key}")
+    return specs
+
+
+FIELD_SPECS: dict[str, FieldSpec] = _build_field_specs()
+EDITABLE_FIELDS: tuple[str, ...] = tuple(
+    key for group in EDITABLE_GROUPS for key in FIELDS[group]
+)
+PRESET_SLOTS: tuple[str, ...] = tuple(FIELDS["presets"])
+
+
+def field_spec(key: str) -> FieldSpec:
+    """Return structured metadata for a whitelisted configuration field."""
+    if type(key) is not str or key not in FIELD_SPECS:
+        raise ValueError("不支持的配置字段")
+    return FIELD_SPECS[key]
