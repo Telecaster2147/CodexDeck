@@ -1,27 +1,25 @@
-"""Bilingual labels and redacted configuration sync summaries."""
+"""Bilingual labels, live inspection renderers, and preview helpers for F4 Shared Config."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from codexdeck.presentation.tui.theme import state_colors
 from codexdeck.utils import operator_text
 from rich.text import Text
-from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import Button, Select, Static
 
-from codex_auto.config_fields import GROUPS
-
-from .panel_common import MarkedCheckbox
+from codex_auto import config_edit
 
 if TYPE_CHECKING:
+    from codex_auto.config_edit import ConfigSnapshot, EditPlan, FieldRow
     from codex_auto.config_sync import Plan
 
 
-CONFIG_TITLE = {"zh": "配置同步", "en": "Config Sync"}
+CONFIG_TITLE = {"zh": "共享配置", "en": "Shared Config"}
 CONFIG_SCOPE = {"zh": "所有受管 Home", "en": "All managed Homes"}
 
-_GROUP_LABELS = {
+GROUP_LABELS: dict[str, tuple[str, str]] = {
     "ui": ("界面偏好", "UI preferences"),
     "presets": ("预设与提示", "Presets & prompts"),
     "keymap": ("键位", "Key bindings"),
@@ -29,32 +27,57 @@ _GROUP_LABELS = {
     "agents": ("代理配置", "Agent configuration"),
 }
 
-_TEXT = {
-    "auto_section": ("启动自动同步 · 仅保存偏好", "On launch · preference only"),
+GROUP_TAGS: dict[str, tuple[str, str]] = {
+    "ui": ("界面", "UI"),
+    "presets": ("预设", "Preset"),
+    "keymap": ("键位", "Keymap"),
+    "model": ("模型", "Model"),
+    "agents": ("代理", "Agent"),
+}
+
+_STATUS_LABELS: dict[str, tuple[str, str]] = {
+    "same": ("一致", "Same"),
+    "conflict": ("冲突", "Conflict"),
+    "conflict_resolved": ("冲突✓", "Conflict✓"),
+    "partial": ("部分", "Partial"),
+    "unset": ("未设", "Unset"),
+}
+
+_TEXT: dict[str, tuple[str, str]] = {
     "auto": ("启动时自动同步", "Auto-sync on launch"),
-    "preview": ("预览", "Preview"),
-    "apply": ("确认同步", "Confirm sync"),
-    "save": ("保存偏好", "Save preferences"),
+    "refresh": ("刷新", "Refresh"),
+    "preview": ("预览同步", "Preview Sync"),
+    "apply": ("确认同步", "Confirm Sync"),
+    "save": ("保存偏好", "Save Prefs"),
     "close": ("关闭 (Esc)", "Close (Esc)"),
-    "ready": ("选择类别后预览。", "Select categories, then preview."),
+    "ready": ("选择配置项查看各 Home 值、直接编辑或预览同步。", "Select a field to inspect, edit, or preview sync."),
     "empty_groups": ("请至少选择一个同步类别。", "Select at least one category."),
     "review": ("请核对同步预览。", "Review the sync preview."),
-    "refresh": ("请重新预览。", "Preview again to continue."),
+    "refresh_needed": ("已选定冲突来源，请重新预览同步。", "Source selected. Click Preview Sync to review."),
+    "group_changed": ("类别已变更，请重新预览同步。", "Categories changed. Preview sync again."),
     "working": ("正在处理…", "Working…"),
     "busy": ("已有管理任务，请稍后重试。", "Another management task is running. Retry shortly."),
     "failed": ("操作未完成。请重试，或用下方命令诊断。", "Operation incomplete. Retry or use the CLI below."),
     "saved": ("已保存偏好。", "Preferences saved."),
     "applied": ("已同步本次预览中的可执行项。", "Reviewed changes synced."),
+    "edit_preview_ready": ("请核对修改预览后点击「确认写入」。", "Review edit diff, then click Apply Edit."),
+    "edit_noop": ("目标 Home 均已为该值，无需写入。", "Target Homes already match; nothing to write."),
+    "edit_applied": ("配置修改已写入并更新同步基线。", "Config updated and sync baseline refreshed."),
+    "edit_stale": ("输入或目标已变更，请重新预览修改。", "Target or input changed. Preview edit again."),
     "unchanged": ("没有设置需要同步。", "No settings to sync."),
     "homes": ("预览覆盖 {count} 个 Home", "Preview covers {count} Homes"),
-    "baseline": ("记录同步基线", "Record sync baseline"),
+    "baseline": ("将更新同步基线", "Will update sync baseline"),
     "update": ("更新", "Update"),
     "delete": ("删除", "Delete"),
-    "conflicts": (
+    "conflicts_hint": (
         "选定来源后重新预览。未选来源的冲突会跳过。",
         "After choosing a source, preview again. Unresolved fields are skipped.",
     ),
-    "source": ("选择来源", "Choose source"),
+    "conflicts_list": ("未解决冲突 ({count}): {fields}", "Unresolved conflicts ({count}): {fields}"),
+    "more_conflicts": ("另有 {count} 项冲突待选来源", "{count} more conflict(s) pending"),
+    "next_conflict": ("下一冲突", "Next Conflict"),
+    "source": ("选择来源 (Home · 值)", "Choose source (Home · value)"),
+    "conflict_title": ("冲突来源选择", "Conflict Resolution"),
     "enable": ("启用自动同步", "Enable auto-sync"),
     "expand": ("确认自动同步范围", "Confirm auto-sync scope"),
     "warning": (
@@ -63,6 +86,27 @@ _TEXT = {
         "On launch, the selected categories will sync across all managed Homes. "
         "Selecting Presets can also sync private prompts. Save these preferences?",
     ),
+    "list_title": ("配置项 ({count})", "Fields ({count})"),
+    "col_field": ("配置项", "Field"),
+    "col_status": ("状态", "Status"),
+    "col_value": ("当前值", "Value"),
+    "homes_title": ("各 Home 当前值", "Per-Home Values"),
+    "reveal_preset": ("查看预设内容", "Reveal preset"),
+    "hide_preset": ("隐藏预设内容", "Hide preset"),
+    "edit_title": ("直接编辑", "Direct Edit"),
+    "edit_target_label": ("目标", "Target"),
+    "all_managed_homes": ("全部受管 Home", "All managed Homes"),
+    "edit_preview_btn": ("预览修改", "Preview Edit"),
+    "edit_apply_btn": ("确认写入", "Apply Edit"),
+    "edit_clear_btn": ("清除该项", "Clear"),
+    "edit_select_prompt": ("选择值", "Choose value"),
+    "sync_preview_title": ("同步变更预览", "Sync Preview"),
+    "sync_preview_empty": ("点击「预览同步」查看跨 Home 变更与冲突。", "Click Preview Sync to inspect cross-Home changes."),
+    "no_field_selected": ("未选中配置项。", "No field selected."),
+    "no_homes": ("未检测到受管 Home。", "No managed Homes detected."),
+    "cli_hint": ("CLI: codex-a config-sync", "CLI: codex-a config-sync"),
+    "edit_invalid": ("输入值无效，请按提示格式填写。", "Invalid value; check the expected format."),
+    "edit_clear_noop": ("目标 Home 均未设置该项。", "Field is already unset in target Homes."),
 }
 
 
@@ -70,25 +114,56 @@ def config_text(lang: str, key: str) -> str:
     return _TEXT[key][lang == "en"]
 
 
-def compose_dialog(lang: str, enabled: bool, groups: tuple[str, ...], available: bool) -> ComposeResult:
-    with Vertical(id="config-dialog"):
-        yield Static(CONFIG_TITLE[lang], id="config-title")
-        with VerticalScroll(id="config-body"):
-            yield Static(CONFIG_SCOPE[lang], classes="config-hint")
-            for group in GROUPS:
-                yield MarkedCheckbox(_GROUP_LABELS[group][lang == "en"], group in groups,
-                                     compact=True, id=f"config-group-{group}")
-            yield Static(config_text(lang, "auto_section"), id="config-auto-hint", classes="config-hint")
-            yield MarkedCheckbox(config_text(lang, "auto"), enabled, compact=True, id="config-auto")
-            yield Static("", id="config-summary")
-            yield Vertical(id="config-conflicts")
-        yield Static(config_text(lang, "ready" if available else "failed"), id="config-status")
-        with Horizontal(id="config-actions"):
-            yield Button(config_text(lang, "preview"), id="config-preview", variant="primary")
-            yield Button(config_text(lang, "apply"), id="config-apply", variant="warning", disabled=True)
-            yield Button(config_text(lang, "save"), id="config-save")
-            yield Button(config_text(lang, "close"), id="config-close")
-        yield Static("codex-a config-sync", classes="config-hint")
+def group_label(group: str, lang: str) -> str:
+    return GROUP_LABELS[group][lang == "en"]
+
+
+def group_tag(group: str, lang: str) -> str:
+    return GROUP_TAGS[group][lang == "en"]
+
+
+def _safe_multiline(raw: str) -> str:
+    return "\n".join(operator_text(line, max_cells=240) for line in raw.replace("\r\n", "\n").splitlines())
+
+
+def status_badge(
+    status: str,
+    *,
+    resolved: bool = False,
+    lang: str = "zh",
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    palette = colors or state_colors(True)
+    key = "conflict_resolved" if status == "conflict" and resolved else status
+    label = _STATUS_LABELS.get(key, (status, status))[lang == "en"]
+    if key == "conflict":
+        style = f"bold {palette['error']}"
+    elif key == "conflict_resolved":
+        style = f"bold {palette['success']}"
+    elif key == "partial":
+        style = palette["warning"]
+    elif key == "same":
+        style = palette["success"]
+    else:
+        style = "dim"
+    return Text(label, style=style)
+
+
+def field_header_text(
+    row: FieldRow,
+    lang: str,
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    palette = colors or state_colors(True)
+    spec = config_edit.field_spec(row.key)
+    header = Text()
+    header.append(operator_text(row.key), style="bold")
+    header.append(f"  [{group_tag(row.group, lang)}]", style=palette["info"])
+    desc = spec.description(lang)
+    if desc:
+        header.append(f"\n{operator_text(desc)}", style="dim")
+    return header
+
 
 
 def plan_summary(lang: str, plan: Plan) -> Text:
@@ -117,19 +192,3 @@ def conflict_label_text(field: str, selected: str | None) -> Text:
         label.append("✓ ", style="bold")
     label.append(operator_text(field))
     return label
-
-
-def conflict_controls(lang: str, index: int, field: str, choices: dict[str, bool], selected: str | None):
-    options = [
-        (
-            Text(operator_text(home) + (f" · {config_text(lang, 'delete')}" if deletion else "")),
-            home,
-        )
-        for home, deletion in choices.items()
-    ]
-    label_classes = "config-conflict-label resolved" if selected else "config-conflict-label"
-    return (
-        Static(conflict_label_text(field, selected), id=f"config-conflict-label-{index}", classes=label_classes),
-        Select(options, prompt=config_text(lang, "source"), value=selected or Select.NULL,
-               compact=True, id=f"config-source-{index}"),
-    )
