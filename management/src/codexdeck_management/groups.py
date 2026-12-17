@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,10 +14,12 @@ from textual.widgets.option_list import Option
 
 from codex_auto.group_sort import SORT_MODES, sort_members
 from codex_auto.homes import HOME_NAME, list_homes
+from codex_auto.quota_view import QuotaView
 from codex_auto.rotation import RotationState
 
 from .homes import HomeRef, home_ref, verify_home
 from .panel_common import MarkedCheckbox, QuotaDialog
+from .panel_data import percent
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,14 @@ class GroupChoice:
     expected: str | None
     name: str | None
     group: GroupValue | None
+
+
+@dataclass(frozen=True)
+class GroupNameChange:
+    source: str
+    name: str
+    expected: GroupValue
+    copy: bool
 
 
 class GroupConflict(ValueError):
@@ -103,41 +114,74 @@ def choose_group(directory: Path, choice: GroupChoice) -> str:
     with state.edit():
         if (
             state.selected != choice.expected
-            or (choice.name is not None and group_value(state, choice.name) != choice.group)
+            or (choice.name is not None and (
+                choice.group is None or group_value(state, choice.name) != choice.group
+            ))
         ):
             raise ValueError("轮换组已在其他窗口更改，请重新查看后选择")
         state.selected = choice.name
     return f"已选择组 · {choice.name}" if choice.name else "已取消选组"
 
 
+def group_choice(state: RotationState, name: str | None) -> GroupChoice:
+    value = group_value(state, name) if name is not None else None
+    if name is not None and value is None:
+        raise ValueError("找不到该轮换组")
+    return GroupChoice(state.selected, name, value)
+
+
+def apply_group_name_change(directory: Path, change: GroupNameChange) -> str:
+    if not HOME_NAME.fullmatch(change.name):
+        raise ValueError("组名须为 1–48 位英文字母、数字、下划线或短横线")
+    state = RotationState(directory)
+    with state.edit():
+        if group_value(state, change.source) != change.expected:
+            raise ValueError("原组已在其他窗口更改，请重新打开后操作")
+        if change.name in state.groups:
+            raise ValueError("该组名已存在")
+        state.groups[change.name] = list(change.expected.members)
+        if change.expected.auto_join:
+            state.auto_join.add(change.name)
+        if not change.copy:
+            del state.groups[change.source]
+            state.auto_join.discard(change.source)
+            if state.selected == change.source:
+                state.selected = change.name
+    return f"{'已复制组' if change.copy else '已重命名组'} · {change.source} → {change.name}"
+
+
 class GroupPicker(QuotaDialog):
-    def __init__(self, state: RotationState, override: str | None) -> None:
+    def __init__(
+        self, state: RotationState, override: str | None,
+        *, summaries: Mapping[str, QuotaView] | None = None,
+    ) -> None:
         super().__init__(autofocus="#quota-group-list")
         self.state = state
         self.names = (None, *sorted(state.groups))
         self.override = override
+        self.effective = state.selected if override is None else override or None
+        self.summaries = summaries if summaries is not None else {}
+
+    def _option(self, name: str | None, en: bool) -> Option:
+        title = name or ("No group · All Homes" if en else "未选组 · 全部 Home")
+        if name == self.effective:
+            title = f"{'Current' if en else '当前'} · {title}"
+        summary = self.summaries.get(name or "")
+        if name is not None:
+            count = len(self.state.groups[name])
+            title += f" · {count} Homes" if en else f" · {count} 个 Home"
+        if summary is not None:
+            title += (
+                f" · {summary.available_count} {'ready' if en else '可用'}"
+                f" · 5h {percent(summary.short.remaining)}"
+                f" · {'Week' if en else '周'} {percent(summary.week.remaining)}"
+            )
+        elif name is not None:
+            title += " · Ready — · 5h — · Week —" if en else " · 可用 — · 5h — · 周 —"
+        return Option(Text(title), id=f"group-{name}" if name is not None else "all")
 
     def compose(self) -> ComposeResult:
         en = self._lang() == "en"
-        options = [Option("No group · All Homes" if en else "未选组 · 统计全部 Home", id="all")]
-        options.extend(
-            Option(
-                Text(
-                    (
-                        f"{name} · {len(self.state.groups[name])} Homes"
-                        + (" · auto-join" if name in self.state.auto_join else "")
-                    )
-                    if en
-                    else (
-                        f"{name} · {len(self.state.groups[name])} 个 Home"
-                        + (" · 自动加入" if name in self.state.auto_join else "")
-                    )
-                ),
-                id=f"group-{name}",
-            )
-            for name in self.names
-            if name is not None
-        )
         with VerticalScroll(classes="quota-dialog-body"):
             yield Static("Rotation Groups" if en else "轮换组", classes="quota-dialog-title")
             if self.override is not None:
@@ -153,37 +197,120 @@ class GroupPicker(QuotaDialog):
                     else f"已保存的组不存在 · {self.state.selected}"
                 )
                 yield Static(Text(msg))
-            yield OptionList(*options, id="quota-group-list")
+            yield OptionList(*(self._option(name, en) for name in self.names), id="quota-group-list")
             with Horizontal(classes="quota-dialog-actions"):
-                yield Button("Select" if en else "选择", id="quota-group-choose", variant="primary")
+                label = "Enable" if en else "启用"
+                if self.override is not None:
+                    label = "Save choice" if en else "保存选择"
+                yield Button(label, id="quota-group-choose", variant="primary")
                 yield Button("Edit" if en else "编辑", id="quota-group-edit")
                 yield Button("New" if en else "新建", id="quota-group-new")
                 yield Button("Back" if en else "返回", id="quota-cancel")
+            with Horizontal(classes="quota-dialog-actions"):
+                yield Button("Rename" if en else "重命名", id="quota-group-rename")
+                yield Button("Duplicate" if en else "复制", id="quota-group-copy")
+                yield Button("Delete" if en else "删除", id="quota-group-delete", variant="error")
+            yield Static(id="quota-group-preview", classes="quota-dialog-detail")
 
     def on_mount(self) -> None:
         super().on_mount()
-        self.query_one(OptionList).highlighted = (
-            self.names.index(self.state.selected) if self.state.selected in self.names else 0
-        )
+        index = self.names.index(self.effective) if self.effective in self.names else 0
+        self.query_one(OptionList).highlighted = index
+        self._preview(index)
 
-    def _choose(self, index: int) -> None:
+    def _preview(self, index: int) -> None:
         name = self.names[index]
-        value = group_value(self.state, name) if name is not None else None
-        self.dismiss(GroupChoice(self.state.selected, name, value))
+        self.query_one("#quota-group-preview", Static).update(
+            Text(describe_group(group_value(self.state, name), lang=self._lang())) if name else ""
+        )
+        if self.override is None:
+            en = self._lang() == "en"
+            self.query_one("#quota-group-choose", Button).label = (
+                ("Enable" if en else "启用") if name else ("Clear group" if en else "取消选组")
+            )
+        for action in ("edit", "rename", "copy", "delete"):
+            self.query_one(f"#quota-group-{action}", Button).disabled = name is None
 
-    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        self._choose(event.option_index)
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        self._preview(event.option_index)
+
+    def _open_name_dialog(self, name: str, value: GroupValue, *, copy: bool) -> None:
+        def done(change: GroupNameChange | None) -> None:
+            if change is not None:
+                self.dismiss(change)
+
+        self.app.push_screen(GroupNameDialog(name, value, self.state.groups, copy=copy), done)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button = event.button.id
         index = self.query_one(OptionList).highlighted
+        name = self.names[index] if index is not None else None
         if button == "quota-group-choose" and index is not None:
-            self._choose(index)
-        elif button == "quota-group-edit" and index:
-            self.dismiss((self.names[index], self.state))
+            self.dismiss(group_choice(self.state, name))
         elif button == "quota-group-new":
             self.dismiss((None, self.state))
         elif button == "quota-cancel":
+            self.dismiss(None)
+        elif name is not None:
+            value = group_value(self.state, name)
+            if button == "quota-group-edit":
+                self.dismiss((name, self.state))
+            elif button == "quota-group-delete":
+                self.dismiss(GroupEdit(name, value, None))
+            elif value is not None and button in {"quota-group-rename", "quota-group-copy"}:
+                self._open_name_dialog(name, value, copy=button == "quota-group-copy")
+
+
+class GroupNameDialog(QuotaDialog):
+    def __init__(
+        self, source: str, expected: GroupValue, groups: Mapping[str, list[str]], *, copy: bool,
+    ) -> None:
+        super().__init__(autofocus="#quota-group-new-name")
+        self.source = source
+        self.expected = expected
+        self.names = frozenset(groups)
+        self.copy = copy
+
+    def compose(self) -> ComposeResult:
+        en = self._lang() == "en"
+        if self.copy:
+            title = "Duplicate group" if en else "复制组"
+        else:
+            title = "Rename group" if en else "重命名组"
+        with VerticalScroll(classes="quota-dialog-body"):
+            yield Static(Text(f"{title} · {self.source}"), classes="quota-dialog-title")
+            yield Input(
+                placeholder="New group name" if en else "新组名",
+                max_length=48, compact=True, id="quota-group-new-name",
+            )
+            yield Static(id="quota-edit-status")
+            with Horizontal(classes="quota-dialog-actions"):
+                yield Button("Save" if en else "保存", id="quota-group-name-save", variant="primary")
+                yield Button("Back" if en else "返回", id="quota-cancel")
+
+    def _submit(self, name: str) -> None:
+        name = name.strip()
+        en = self._lang() == "en"
+        error = ""
+        if not HOME_NAME.fullmatch(name):
+            error = (
+                "Use 1–48 ASCII letters, digits, underscores or hyphens. Start with a letter or digit."
+                if en else "请输入 1–48 位英文字母、数字、下划线或短横线，以字母或数字开头"
+            )
+        elif name in self.names:
+            error = "Group name already exists" if en else "该组名已存在"
+        if error:
+            self.query_one("#quota-edit-status", Static).update(Text(error))
+        else:
+            self.dismiss(GroupNameChange(self.source, name, self.expected, self.copy))
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self._submit(event.value)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "quota-group-name-save":
+            self._submit(self.query_one(Input).value)
+        elif event.button.id == "quota-cancel":
             self.dismiss(None)
 
 
