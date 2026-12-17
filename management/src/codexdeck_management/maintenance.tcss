@@ -175,6 +175,15 @@ MaintenancePage SelectCurrent > Static#label {
     padding-left: 0;
 }
 
+#maintenance-config-actions {
+    height: 1;
+    margin: 0 0 1 1;
+}
+
+#maintenance-config-scope {
+    color: $text-muted;
+}
+
 .maintenance-card-actions {
     height: 1;
     margin-top: 1;

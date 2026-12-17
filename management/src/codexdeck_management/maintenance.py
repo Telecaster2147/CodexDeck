@@ -17,6 +17,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Select, Static
 
 from . import maintenance_backend as backend
+from .config_panel_view import CONFIG_SCOPE, CONFIG_TITLE
 from .i18n import (
     MAINT,
     OP_LABELS,
@@ -759,6 +760,7 @@ class MaintenancePage(Vertical):
         self._status_raw: str | None = None
 
     def compose(self) -> ComposeResult:
+        self._lang = _app_lang(self)
         strings = MAINT[self._lang]
         with VerticalScroll(id="maintenance-layout"):
             with Horizontal(id="maintenance-columns"):
@@ -776,6 +778,9 @@ class MaintenancePage(Vertical):
                             )
                             yield Button(strings["rescan"], id="maintenance-rescan")
                             yield Button("Guide" if self._lang == "en" else "用法", id="maintenance-guide")
+                    with Horizontal(id="maintenance-config-actions"):
+                        yield Button(CONFIG_TITLE[self._lang], id="maintenance-config")
+                        yield Static(CONFIG_SCOPE[self._lang], id="maintenance-config-scope")
                     with Vertical(id="maintenance-single-card", classes="maintenance-card"):
                         yield Static(strings["single_title"], id="maintenance-single-title", classes="card-title")
                         with Horizontal(classes="maintenance-controls"):
@@ -858,6 +863,8 @@ class MaintenancePage(Vertical):
         self.query_one("#maintenance-scope-title", Static).update(strings["scope_title"])
         self.query_one("#maintenance-scope-hint", Static).update(strings["scope_hint"])
         self.query_one("#maintenance-guide", Button).label = "Guide" if self._lang == "en" else "用法"
+        self.query_one("#maintenance-config", Button).label = CONFIG_TITLE[self._lang]
+        self.query_one("#maintenance-config-scope", Static).update(CONFIG_SCOPE[self._lang])
         self.query_one("#maintenance-rescan", Button).label = strings["rescan"]
         self.query_one("#maintenance-combo-title", Static).update(strings["combo_title"])
         self.query_one("#maintenance-combo-hint", Static).update(strings["combo_hint"])
@@ -1022,6 +1029,13 @@ class MaintenancePage(Vertical):
         name = event.button.id
         if name == "maintenance-guide":
             show_page_help(self, SINGLE_TOOLS)
+            return
+        if name == "maintenance-config":
+            from codex_auto.constants import auto_directory
+
+            from .config_panel import ConfigSyncScreen
+
+            self.app.push_screen(ConfigSyncScreen(auto_directory(), self._lang))
             return
         if name == "maintenance-rescan":
             self.action_rescan()

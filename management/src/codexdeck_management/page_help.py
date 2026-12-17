@@ -103,11 +103,13 @@ def show_page_help(page, operations, categories=None):
         title = "F4 · Maintain Homes and storage" if en else "F4 · 整理服务、会话目录与磁盘空间"
         lines = [
             "1. Select a Home or all Homes. Rescan with r.",
+            "Config Sync covers all managed Homes. Preview changes and select conflict sources before applying.",
             "2. Press o for the selected tool only. Default prune covers four categories. Use F3 to delete specific rows.",
             "3. Press p for checked steps only, in order. A failure stops later steps. Earlier changes remain.",
             "Full history affects Sync and Align in both modes. Review shared Homes and blockers before applying.",
         ] if en else [
             "1. 先选目标 Home 或全部 Home。按 r 重扫。",
+            "配置同步独立覆盖所有受管 Home，先预览，冲突项需选择来源后重新预览。",
             "2. 按 o 只预览下拉框中的单项工具。默认清理覆盖四类，按行删除请去 F3。",
             "3. 按 p 只预览勾选的组合步骤。按顺序执行，失败即停止，已完成的步骤会保留。",
             "全量补历史只影响同步和补索引，单项和组合都生效。执行前检查共享范围和阻塞项。",
