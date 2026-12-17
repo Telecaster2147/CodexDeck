@@ -10,7 +10,7 @@ from pathlib import Path
 
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, Checkbox, Input, Static
 
 from codex_auto import cli
@@ -72,7 +72,7 @@ class DefaultPlan:
     members: tuple[str, ...] = ()
 
 
-def set_default(directory: Path, plan: DefaultPlan) -> str | DefaultConflict:
+def set_default(directory: Path, plan: DefaultPlan, *, en: bool = False) -> str | DefaultConflict:
     with edit_settings(directory) as settings:
         if (current := saved_default(settings)) != plan.expected:
             return DefaultConflict(current)
@@ -86,13 +86,19 @@ def set_default(directory: Path, plan: DefaultPlan) -> str | DefaultConflict:
                     effective_group(state) != plan.group
                     or tuple(state.groups.get(plan.group, ())) != plan.members
                 ):
-                    raise ValueError("当前轮换组已变更，请重新查看后再设置")
+                    raise ValueError(
+                        "Current rotation group changed. Review and try again."
+                        if en else "当前轮换组已变更，请重新查看后再设置"
+                    )
                 if plan.home.name not in state.groups[plan.group]:
                     state.groups[plan.group].append(plan.home.name)
         settings[HOME_SETTING] = plan.home.name
     from codex_auto.config_sync import automatic
 
     automatic(directory)
+    if en:
+        suffix = f" · joined {plan.group}" if plan.group else ""
+        return f"Default set · {plan.home.name}{suffix}"
     suffix = f"并已加入轮换组 {plan.group}" if plan.group else ""
     return f"已设为默认 · {plan.home.name}{suffix}"
 
@@ -160,10 +166,10 @@ def describe_deletion(directory: Path, home: HomeRef) -> DeletePlan:
     )
 
 
-def remove_managed_home(directory: Path, plan: DeletePlan, *, retire: bool) -> str:
+def remove_managed_home(directory: Path, plan: DeletePlan, *, retire: bool, en: bool = False) -> str:
     name = plan.home.name
     if name == DEFAULT_HOME:
-        raise ValueError("主 Home 不能删除")
+        raise ValueError("Primary Home cannot be deleted" if en else "主 Home 不能删除")
     state = RotationState(directory)
 
     archived = None
@@ -171,24 +177,34 @@ def remove_managed_home(directory: Path, plan: DeletePlan, *, retire: bool) -> s
     def remove() -> None:
         nonlocal archived
         if describe_deletion(directory, plan.home) != plan:
-            raise ValueError("Home 文件或设置已变化，请重新查看后再删除")
+            raise ValueError(
+                "Home files or settings changed. Review again before deleting."
+                if en else "Home 文件或设置已变化，请重新查看后再删除"
+            )
         archived = delete_home(name, expected=plan.inventory, retire=retire, purge=not retire)
 
     with edit_settings(directory) as settings:
         state.forget_home(name, remove=remove)
         if saved_default(settings) == name:
             settings[HOME_SETTING] = DEFAULT_HOME
+    if en:
+        return f"Archived Home · {name} · {archived}" if archived else f"Deleted Home · {name}"
     return f"已归档 Home · {name} · {archived}" if archived else f"已删除 Home · {name}"
 
 
-def clear_marker(directory: Path, target: HomeRef, expected: tuple[int, bool, int | None]) -> str:
+def clear_marker(
+    directory: Path, target: HomeRef, expected: tuple[int, bool, int | None], *, en: bool = False,
+) -> str:
     state = RotationState(directory)
     with state.edit():
         verify_home(target)
         if not expected[1] or state.quota_version(target.name) != expected:
-            raise ValueError("额度标记已变化，请重新查看后再清除")
+            raise ValueError(
+                "Quota marker changed. Review again before clearing."
+                if en else "额度标记已变化，请重新查看后再清除"
+            )
         state.set_quota_marker(target.name, blocked=False, until=None)
-    return f"已清除额度标记 · {target.name}"
+    return f"Cleared quota marker · {target.name}" if en else f"已清除额度标记 · {target.name}"
 
 
 class CreateHomeDialog(QuotaDialog):
@@ -200,29 +216,31 @@ class CreateHomeDialog(QuotaDialog):
         en = self._lang() == "en"
         auto_label = "Auto-join · " if en else "自动加入 · "
         none_label = "None" if en else "无"
-        with VerticalScroll(classes="quota-dialog-body"):
+        with Vertical(classes="quota-dialog-card"):
             yield Static("Create Home" if en else "创建 Home", classes="quota-dialog-title")
-            yield Input(
-                placeholder="Home name" if en else "Home 名称",
-                max_length=48,
-                compact=True,
-                id="quota-home-name",
-            )
-            yield MarkedCheckbox(
-                "Set as default" if en else "设为默认",
-                value=False,
-                id="quota-create-default",
-            )
-            yield Static(
-                Text(auto_label + (", ".join(self.automatic) if en else "、".join(self.automatic) if self.automatic else none_label))
-                if self.automatic
-                else Text(auto_label + none_label),
-                classes="quota-dialog-detail",
-            )
-            yield Static("", id="quota-create-error")
-            with Horizontal(classes="quota-dialog-actions"):
-                yield Button("Create" if en else "创建", id="quota-create-save", variant="primary")
-                yield Button("Back" if en else "返回", id="quota-cancel")
+            with VerticalScroll(classes="quota-dialog-body"):
+                yield Input(
+                    placeholder="Home name" if en else "Home 名称",
+                    max_length=48,
+                    compact=True,
+                    id="quota-home-name",
+                )
+                yield MarkedCheckbox(
+                    "Set as default" if en else "设为默认",
+                    value=False,
+                    id="quota-create-default",
+                )
+                yield Static(
+                    Text(auto_label + (", ".join(self.automatic) if en else "、".join(self.automatic) if self.automatic else none_label))
+                    if self.automatic
+                    else Text(auto_label + none_label),
+                    classes="quota-dialog-detail",
+                )
+                yield Static("", id="quota-create-error")
+            with Vertical(classes="quota-dialog-footer"):
+                with Horizontal(classes="quota-dialog-actions"):
+                    yield Button("Create" if en else "创建", id="quota-create-save", variant="primary")
+                    yield Button("Back Esc" if en else "返回 Esc", id="quota-cancel")
 
     def _save(self) -> None:
         en = self._lang() == "en"

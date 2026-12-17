@@ -9,10 +9,12 @@ from codexdeck.utils import operator_text, redact_sensitive
 from rich.text import Text
 from textual import events
 from textual.app import ComposeResult
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Static
+
+from codex_auto.config_ui import cell_width
 
 CSS_PATH = Path(__file__).with_name("panel.tcss")
 
@@ -45,11 +47,15 @@ class QuotaDialog(ModalScreen):
         return "en" if getattr(self.app, "language", "zh") == "en" else "zh"
 
     def _sync_size_class(self) -> None:
-        self.set_class(self.size.width < 65 or self.size.height < 22, "narrow")
+        self.set_class(self.size.width < 65 or self.size.height < 26, "narrow")
         try:
-            self.set_class(bool(self.app.current_theme.ansi), "ansi-theme")
+            mono = self.app.default_screen.has_class("monochrome") or bool(
+                getattr(self.app, "no_color", False)
+                or getattr(self.app, "_strip_color", None) is not None
+            )
         except Exception:
-            self.set_class(False, "ansi-theme")
+            mono = False
+        self.set_class(mono, "monochrome")
 
     def on_mount(self) -> None:
         self._sync_size_class()
@@ -74,7 +80,7 @@ class ChoiceDialog(QuotaDialog):
         copy_text: str | None = None,
         tone: str = "default",
     ) -> None:
-        super().__init__(autofocus="#quota-confirm-input" if confirm_name else "#quota-cancel")
+        super().__init__(autofocus="#quota-confirm-input" if confirm_name else ".quota-dialog-body")
         self.title_text = title
         self.explanation = explanation
         self.choices = choices
@@ -85,36 +91,59 @@ class ChoiceDialog(QuotaDialog):
 
     def compose(self) -> ComposeResult:
         en = self._lang() == "en"
-        with VerticalScroll(classes="quota-dialog-body"):
-            title = operator_text(redact_sensitive(self.title_text))
-            detail = "\n".join(
-                operator_text(redact_sensitive(line), max_cells=512)
-                for line in self.explanation.split("\n")
-            )
+        back_label = "Back Esc" if en else "返回 Esc"
+        copy_label = "Copy" if en else "复制"
+        button_labels = [choice.label for choice in self.choices]
+        if self.copy_text:
+            button_labels.append(copy_label)
+        button_labels.append(back_label)
+        stack_narrow = sum(cell_width(lbl) + 2 for lbl in button_labels) > 42
+        action_classes = "quota-dialog-actions stack-narrow" if stack_narrow else "quota-dialog-actions"
+        title = operator_text(redact_sensitive(self.title_text))
+        detail = "\n".join(
+            operator_text(redact_sensitive(line), max_cells=512)
+            for line in self.explanation.split("\n")
+        )
+        with Vertical(classes="quota-dialog-card"):
             yield Static(Text(title), classes="quota-dialog-title")
-            yield Static(Text(detail), classes="quota-dialog-detail")
-            if self.confirm_name:
-                prompt = f"Type {self.confirm_name}" if en else f"输入 {self.confirm_name}"
-                yield Input(placeholder=prompt, compact=True, id="quota-confirm-input")
-            with Horizontal(classes="quota-dialog-actions"):
-                for choice in self.choices:
-                    yield Button(
-                        choice.label,
-                        id=choice.key,
-                        variant=choice.variant,
-                        disabled=self.confirm_name is not None,
-                    )
-                if self.copy_text:
-                    yield Button("Copy" if en else "复制", id="quota-copy")
-                yield Button("Back" if en else "返回", id="quota-cancel")
+            with VerticalScroll(classes="quota-dialog-body"):
+                yield Static(Text(detail), classes="quota-dialog-detail")
+            with Vertical(classes="quota-dialog-footer"):
+                if self.confirm_name:
+                    prompt = f"Type {self.confirm_name}" if en else f"输入 {self.confirm_name}"
+                    yield Input(placeholder=prompt, compact=True, id="quota-confirm-input")
+                    yield Static("", id="quota-confirm-error")
+                with Horizontal(classes=action_classes):
+                    for choice in self.choices:
+                        yield Button(
+                            choice.label,
+                            id=choice.key,
+                            variant=choice.variant,
+                            disabled=self.confirm_name is not None,
+                        )
+                    if self.copy_text:
+                        yield Button(copy_label, id="quota-copy")
+                    yield Button(back_label, id="quota-cancel")
+
+    def on_mount(self) -> None:
+        super().on_mount()
+        if not self.confirm_name:
+            body = self.query_one(".quota-dialog-body", VerticalScroll)
+            self.call_after_refresh(body.scroll_home, animate=False)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         for choice in self.choices:
             self.query_one(f"#{choice.key}", Button).disabled = event.value != self.confirm_name
+        if self.confirm_name:
+            self.query_one("#quota-confirm-error", Static).update("")
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if len(self.choices) == 1 and event.value == self.confirm_name:
             self.dismiss(self.choices[0].key)
+        elif self.confirm_name and event.value != self.confirm_name:
+            en = self._lang() == "en"
+            msg = f"Type {self.confirm_name} to confirm" if en else f"请输入 {self.confirm_name} 确认"
+            self.query_one("#quota-confirm-error", Static).update(Text(msg))
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button = event.button.id
