@@ -858,7 +858,7 @@ class LibraryPage(Container):
 
     def _schedule_auto_preview(self, item: Entry | None) -> None:
         self._cancel_auto_preview()
-        if item is None or (self.size.width or 0) < 100:
+        if item is None or not self._is_wide():
             return
         self._preview_seq += 1
         seq = self._preview_seq
@@ -871,7 +871,7 @@ class LibraryPage(Container):
         self._preview_timer = None
         if not self.is_mounted or seq != self._preview_seq:
             return
-        if (self.size.width or 0) < 100 or self._current != item or item.key not in self._visible:
+        if not self._is_wide() or self._current != item or item.key not in self._visible:
             return
         if self._details_match(item):
             return
@@ -888,31 +888,63 @@ class LibraryPage(Container):
     def _row_mark(checked: bool, info_color: str) -> Text:
         return Text("[x]", style=f"bold {info_color}") if checked else Text("[ ]", style="dim")
 
+    def _empty_state_message(self, all_in_home: list[Entry], cat_has_any: bool, category: str, workspace: str) -> str:
+        en = self._lang == "en"
+        if not all_in_home:
+            return (
+                "No sessions in selected Home scope."
+                if en
+                else "当前 Home 范围内没有会话记录。"
+            )
+        if workspace and cat_has_any:
+            return (
+                "No matching sessions. Press / to edit or clear workspace filter."
+                if en
+                else "没有匹配的会话。按 / 修改或清空工作区筛选。"
+            )
+        if category == "empty":
+            return (
+                "No empty sessions in current Home scope."
+                if en
+                else "当前 Home 范围内没有空会话。"
+            )
+        labels = CATEGORIES_EN if en else CATEGORIES_ZH
+        cat_label = labels.get(category, category)
+        return (
+            f"No sessions in '{cat_label}'."
+            if en
+            else f"「{cat_label}」分类下暂无会话。"
+        )
+
     def _draw(self) -> None:
         if self._library is None:
             return
         table = self.query_one(DataTable)
         target_key = self._current.key if self._current else None
         category = self.query_one("#library-category", Select).value
+        cat_key = category if isinstance(category, str) and category else "main"
         workspace = self.query_one("#library-workspace", Input).value.strip().casefold()
         home = self._selected_home()
-        entries = [
+        all_in_home = [
             item
             for item in self._library.entries
             if home is None or home in item.file_homes or home in item.copies
         ]
-        empty = category == "empty"
+        empty = cat_key == "empty"
         self.set_class(empty, "empty-only")
-        entries = [item for item in entries if (item.category == "empty") == empty]
+        entries = [item for item in all_in_home if (item.category == "empty") == empty]
 
         visible_items: dict[str, Entry] = {}
-        display_rows: list[tuple[Entry, int, int, bool, bool]] = []
-        # tuple: (entry, depth, subagent_count, expanded, is_last_child)
+        display_rows: list[tuple[Entry, int, int, bool, str]] = []
+        # tuple: (entry, depth, subagent_count, expanded, tree_prefix)
         self._branch_roots = set()
         self._parent_by_key = {}
+        cat_has_any = False
 
-        if category == "main":
-            for root, descendants in _tree_branches(entries):
+        if cat_key == "main":
+            branches = _tree_branches(entries)
+            cat_has_any = bool(branches)
+            for root, descendants in branches:
                 root_match = not workspace or workspace in root.workspace.casefold()
                 matched_desc = (
                     [(d, depth) for d, depth in descendants if workspace in d.workspace.casefold()]
@@ -932,54 +964,92 @@ class LibraryPage(Container):
                 if shown_desc:
                     self._branch_roots.add(root.key)
 
-                display_rows.append((root, 0, len(shown_desc), is_expanded, False))
+                display_rows.append((root, 0, len(shown_desc), is_expanded, ""))
                 if is_expanded:
-                    last_idx = len(shown_desc) - 1
-                    for idx, (child, depth) in enumerate(shown_desc):
-                        display_rows.append((child, depth, 0, False, idx == last_idx))
+                    prefixes = _tree_prefixes(shown_desc)
+                    for (child, depth), tree_prefix in zip(shown_desc, prefixes):
+                        display_rows.append((child, depth, 0, False, tree_prefix))
         else:
-            flat = [
+            in_category = [
                 entry
                 for entry in entries
-                if (category == "all" or entry.category == category)
-                and (not workspace or workspace in entry.workspace.casefold())
+                if cat_key == "all" or entry.category == cat_key
+            ]
+            cat_has_any = bool(in_category)
+            flat = [
+                entry
+                for entry in in_category
+                if not workspace or workspace in entry.workspace.casefold()
             ]
             for entry in flat:
                 visible_items[entry.key] = entry
-                display_rows.append((entry, 0, 0, False, False))
+                display_rows.append((entry, 0, 0, False, ""))
 
         self._visible = visible_items
         self._displayed_keys = [item.key for item, *_ in display_rows]
         self._checked.intersection_update(self._visible)
 
-        if self._details and self._details.key not in self._visible:
+        empty_reason = (
+            self._empty_state_message(all_in_home, cat_has_any, cat_key, workspace)
+            if not display_rows
+            else None
+        )
+        empty_node = self.query_one("#library-empty-state", Static)
+        if empty_reason is not None:
+            empty_node.update(Text(empty_reason))
+            empty_node.display = True
+        else:
+            empty_node.update("")
+            empty_node.display = False
+
+        if not display_rows or (self._details and self._details.key not in self._visible):
             self._details = None
             self._details_lang = ""
             self._command = ""
-            self._reset_detail()
+            self._reset_detail(empty_reason)
             self.query_one("#library-area").remove_class("show-details")
+        elif self._details is None:
+            self._reset_detail()
+
+        if empty_reason is not None and not self._status_is_error:
+            self._status("")
 
         en = self._lang == "en"
+        tight = self._is_tight()
         if empty:
             size = sum(item.size for item in self._visible.values())
-            self._base_summary = (
-                f"Empty {len(self._visible)} · {fmt_size(size)} · 24h protected"
-                if en
-                else f"空会话 {len(self._visible)} · {fmt_size(size)} · 保留最近 24 小时"
-            )
+            if tight:
+                self._base_summary = (
+                    f"Empty {len(self._visible)} · {fmt_size(size)}"
+                    if en
+                    else f"空会话 {len(self._visible)} · {fmt_size(size)}"
+                )
+            else:
+                self._base_summary = (
+                    f"Empty {len(self._visible)} · {fmt_size(size)} · 24h protected"
+                    if en
+                    else f"空会话 {len(self._visible)} · {fmt_size(size)} · 保留最近 24 小时"
+                )
         else:
             counts = {
                 key: sum(entry.category == key for entry in entries)
                 for key in ("main", "archived", "subagent")
             }
             total_bytes = sum(i.size for i in entries)
-            self._base_summary = (
-                f"Main {counts['main']} · Arch {counts['archived']} · "
-                f"Sub {counts['subagent']} · {fmt_size(total_bytes)}"
-                if en
-                else f"主会话 {counts['main']} · 归档 {counts['archived']} · "
-                f"子代理 {counts['subagent']} · {fmt_size(total_bytes)}"
-            )
+            if tight:
+                self._base_summary = (
+                    f"M {counts['main']} · A {counts['archived']} · S {counts['subagent']} · {fmt_size(total_bytes)}"
+                    if en
+                    else f"主 {counts['main']} · 归 {counts['archived']} · 子 {counts['subagent']} · {fmt_size(total_bytes)}"
+                )
+            else:
+                self._base_summary = (
+                    f"Main {counts['main']} · Arch {counts['archived']} · "
+                    f"Sub {counts['subagent']} · {fmt_size(total_bytes)}"
+                    if en
+                    else f"主会话 {counts['main']} · 归档 {counts['archived']} · "
+                    f"子代理 {counts['subagent']} · {fmt_size(total_bytes)}"
+                )
 
         self._update_expand_button()
         self._update_summary_text()
@@ -990,24 +1060,23 @@ class LibraryPage(Container):
             if parent_key and parent_key in self._displayed_keys:
                 target_key = parent_key
 
-        compact_badge = self._is_tight()
         colors = self._table_colors()
         self._ensure_table_columns()
         col_widths = {key: width for key, _, width in self._col_spec}
         sess_w = col_widths["session"]
         ws_w = col_widths.get("ws")
         has_active = "active" in col_widths
+        compact_badge = tight or sess_w < 32
         cursor_row = 0
         with table.prevent(DataTable.RowHighlighted):
             table.clear()
-            for row_idx, (item, depth, sub_count, expanded, is_last) in enumerate(display_rows):
+            for row_idx, (item, depth, sub_count, expanded, tree_prefix) in enumerate(display_rows):
                 name = entry_display_name(item, self._lang)
                 prefix = ""
                 prefix_style = ""
                 badge = ""
                 if depth > 0:
-                    branch = "└─ " if is_last else "├─ "
-                    prefix = "  " * max(0, depth - 1) + branch
+                    prefix = tree_prefix
                     prefix_style = "dim"
                 elif sub_count > 0:
                     prefix = "▼ " if expanded else "▶ "
@@ -1016,7 +1085,14 @@ class LibraryPage(Container):
                         sub_count, expanded, self._lang, compact=compact_badge
                     )
                 warn = " !" if (item.missing or item.conflict) else ""
-                name_budget = max(4, sess_w - cell_len(prefix) - cell_len(badge) - cell_len(warn))
+                overhead = cell_len(prefix) + cell_len(badge) + cell_len(warn)
+                if overhead >= sess_w and badge:
+                    badge = ""
+                    overhead = cell_len(prefix) + cell_len(warn)
+                if overhead >= sess_w and prefix:
+                    prefix = _truncate_cells(prefix, max(0, sess_w - cell_len(warn) - 1))
+                    overhead = cell_len(prefix) + cell_len(warn)
+                name_budget = max(1, sess_w - overhead)
                 cell = Text()
                 if prefix:
                     cell.append(prefix, style=prefix_style)
@@ -1043,21 +1119,33 @@ class LibraryPage(Container):
                 self._current = None
 
         self._marks()
-        if (self.size.width or 0) >= 100 and self._current is not None and not self._details_match(self._current):
+        if self._is_wide() and self._current is not None and not self._details_match(self._current):
             self._schedule_auto_preview(self._current)
+
+    def _update_empty_preview_label(self) -> None:
+        if not self.children:
+            return
+        en = self._lang == "en"
+        tight = self._is_tight()
+        if self._checked:
+            if en:
+                label = f"{len(self._checked)} sel" if tight else f"{len(self._checked)} selected"
+            else:
+                label = f"已选 {len(self._checked)} 条"
+        elif tight:
+            label = "All" if en else "全部"
+        else:
+            label = "All matching" if en else "全部匹配"
+        if tight:
+            prefix = "Prune Empty p" if en else "预览清理 p"
+        else:
+            prefix = "Preview Prune p" if en else "预览清理空会话 p"
+        self._set_button_label("#empty-preview", f"{prefix} · {label}")
 
     def _marks(self) -> None:
         self._update_summary_text()
         if self.has_class("empty-only"):
-            en = self._lang == "en"
-            if self._checked:
-                label = (
-                    f"{len(self._checked)} selected" if en else f"已选 {len(self._checked)} 条"
-                )
-            else:
-                label = "All matching" if en else "全部匹配"
-            prefix = "Preview Prune Empty" if en else "预览清理空会话"
-            self._set_button_label("#empty-preview", f"{prefix} · {label}")
+            self._update_empty_preview_label()
         table = self.query_one(DataTable)
         column = next(iter(table.columns), None)
         if column is not None:
@@ -1083,6 +1171,7 @@ class LibraryPage(Container):
             self.query_one(f"#{key}", Checkbox).display = enabled
         self.query_one("#library-options-btn", Button).disabled = not any(options.values())
         en = self._lang == "en"
+        tight = self._is_tight()
         selected = self._selected_home() is not None
         scope = ("Home + shared copies" if selected else "All Homes") if en else (
             "所选 Home 及共享副本" if selected else "全部 Home"
@@ -1099,8 +1188,16 @@ class LibraryPage(Container):
             if op == "prune":
                 scope = prune_hint(self._lang, selected)
             scope += " · Ignores row filters and checks" if en else " · 不按筛选或勾选"
+        desc = op_description(op, self._lang)
         hint = self.query_one("#library-action-hint", Static)
-        hint.update(f"{scope}\n{op_description(op, self._lang)}")
+        hint.set_class(op in _SAFE_OPERATIONS, "hint-safe")
+        hint.set_class(op in _DANGER_OPERATIONS, "hint-danger")
+        hint.tooltip = f"{scope}\n{desc}"
+        if tight:
+            compact_scope = scope.replace(" · Ignores row filters and checks", " · Ignores filters")
+            hint.update(f"{compact_scope} · {desc}" if op == "delete" else compact_scope)
+        else:
+            hint.update(f"{scope}\n{desc}")
 
     @on(Input.Changed, "#library-workspace")
     @on(Select.Changed, "#library-home")
