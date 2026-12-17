@@ -36,6 +36,18 @@ _STATUS_EN = {
     "不可用 · 工作区受限 · 恢复时间未知": "Workspace limit · reset unknown",
     "目录缺失": "Missing dir",
     "查询失败": "Probe failed",
+    "查询已中断": "Query stopped",
+    "查询超时": "Query timed out",
+    "查询未完成": "Query incomplete",
+    "已有额度查询或 Home 操作正在进行，请稍后重试": "Another quota query or Home operation is in progress. Try again shortly.",
+    "Home 已变化，请重新选择": "Home changed. Select it again.",
+    "确认后账号身份已变化": "Account changed after confirmation",
+    "已发送，未确认短窗口启动": "Sent · 5h window start unconfirmed",
+    "发送后账号身份已变化": "Account changed after sending",
+    "标记已被其他操作更新": "Quota marker changed in another operation",
+    "额度状态未确认，沿用原标记": "Quota status unconfirmed · previous marker kept",
+    "原生 Codex 未返回额度，请检查登录状态或连接": "Codex returned no quota · check sign-in or connection",
+    "标记已保存，额度快照写入失败": "Marker saved · quota snapshot could not be written",
     "唤醒候选": "Wake candidate",
     "跳过唤醒": "Wake skipped",
     "周额度已耗尽": "Weekly quota exhausted",
@@ -98,6 +110,9 @@ def translate_status(status: str, lang: str = "zh") -> str:
         return status
     if status in _STATUS_EN:
         return _STATUS_EN[status]
+    if status.endswith("，沿用当前标记"):
+        reason = translate_status(status.removesuffix("，沿用当前标记"), lang)
+        return f"{reason} · current marker kept"
     if status.startswith("不可用 · 工作区受限 · 刷新 "):
         return "Workspace limit · reset " + status.removeprefix("不可用 · 工作区受限 · 刷新 ")
     if status.startswith("不可用 · 刷新 "):
@@ -281,7 +296,7 @@ def quota_summary(view: QuotaView, *, counts: bool = True, lang: str = "zh") -> 
     group = view.group or ("All Homes" if en else "全部 Home")
     avail = (
         f"{view.available_count}/{view.short.total} ready"
-        if en else f"{view.available_count}/{view.short.total} 可轮换"
+        if en else f"{view.available_count}/{view.short.total} 可用"
     )
     week_label = "Week" if en else "周"
     return " · ".join((
