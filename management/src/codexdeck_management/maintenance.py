@@ -663,6 +663,7 @@ def present_plans(
     *,
     phrase: str = "",
     refreshed: Callable[[], None] | None = None,
+    on_rows: Callable[[list[dict]], None] | None = None,
     combo: bool = False,
 ) -> None:
     lang = _app_lang(widget)
@@ -697,14 +698,25 @@ def present_plans(
 
     def chosen(answer: str | None) -> None:
         if answer == "retry":
-            present_plans(widget, steps, status, phrase=phrase, refreshed=refreshed, combo=combo)
+            present_plans(
+                widget,
+                steps,
+                status,
+                phrase=phrase,
+                refreshed=refreshed,
+                on_rows=on_rows,
+                combo=combo,
+            )
         if answer != "apply":
             return
 
         def finished(rows: list[dict]) -> None:
             language = _app_lang(widget)
             report = status_text(rows, lang=language)
-            status(report)
+            if on_rows is not None:
+                on_rows(rows)
+            else:
+                status(report)
             title, tone = result_heading(rows, plans_holder, language)
             if can_show_dialog():
                 widget.app.push_screen(GuideDialog(title, report, tone=tone))
@@ -752,13 +764,45 @@ def present_plans(
         status(strings["task_busy"])
 
 
+_STATUS_KEYS = (
+    "select_step",
+    "sync_main",
+    "history_restore_scope",
+    "task_busy",
+    "previewing",
+    "preview_cancelled",
+    "preview_blocked",
+    "preview_ready",
+    "preview_readonly",
+    "preview_noop",
+    "preview_return",
+)
+_WARN_STATUS_KEYS = frozenset({
+    "select_step",
+    "sync_main",
+    "history_restore_scope",
+    "task_busy",
+    "preview_blocked",
+    "preview_cancelled",
+    "preview_return",
+})
+
+
 class MaintenancePage(Vertical):
     CSS_PATH = "maintenance.tcss"
     BINDINGS = [
         Binding("r", "rescan", "Rescan", show=False),
         Binding("p", "preview_combo", "Preview Combo", show=False),
         Binding("o", "preview_single", "Preview Single", show=False),
+        Binding("c", "open_config_sync", "Config Sync", show=False),
     ]
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action in {"rescan", "preview_combo", "preview_single", "open_config_sync"} and isinstance(
+            self.app.focused, Input
+        ):
+            return False
+        return True
 
     def __init__(self) -> None:
         super().__init__(id="deck-maintenance")
@@ -789,9 +833,10 @@ class MaintenancePage(Vertical):
                             )
                             yield Button(strings["rescan"], id="maintenance-rescan")
                             yield Button("Guide" if self._lang == "en" else "用法", id="maintenance-guide")
-                    with Horizontal(id="maintenance-config-actions"):
-                        yield Button(CONFIG_TITLE[self._lang], id="maintenance-config")
-                        yield Static(CONFIG_SCOPE[self._lang], id="maintenance-config-scope")
+                    with Vertical(id="maintenance-config-card", classes="maintenance-card"):
+                        with Horizontal(id="maintenance-config-actions"):
+                            yield Button(CONFIG_TITLE[self._lang], id="maintenance-config")
+                            yield Static(CONFIG_SCOPE[self._lang], id="maintenance-config-scope")
                     with Vertical(id="maintenance-single-card", classes="maintenance-card"):
                         yield Static(strings["single_title"], id="maintenance-single-title", classes="card-title")
                         with Horizontal(classes="maintenance-controls"):
@@ -807,6 +852,11 @@ class MaintenancePage(Vertical):
                             op_description("clean", self._lang),
                             id="maintenance-single-desc",
                             classes="step-desc",
+                        )
+                        yield Static(
+                            strings["history_thread"],
+                            id="maintenance-history-label",
+                            classes="card-hint",
                         )
                         yield Input(
                             placeholder=strings["history_thread"],
@@ -858,6 +908,7 @@ class MaintenancePage(Vertical):
 
     def _update_size_class(self, width: int) -> None:
         self.set_class(width < 100, "narrow")
+        self.set_class(width < 64, "very-narrow")
 
     def refresh_page(self) -> None:
         lang = _app_lang(self)
@@ -882,6 +933,7 @@ class MaintenancePage(Vertical):
         self.query_one("#maintenance-combine", Button).label = strings["preview_combo"]
         self.query_one("#maintenance-single-title", Static).update(strings["single_title"])
         self.query_one("#maintenance-preview", Button).label = strings["preview_single"]
+        self.query_one("#maintenance-history-label", Static).update(strings["history_thread"])
         self.query_one("#maintenance-history-thread", Input).placeholder = strings["history_thread"]
         self.query_one("#maintenance-summary-title", Static).update(strings["summary_title"])
         self.query_one("#maintenance-env-title", Static).update(strings["env_title"])
@@ -915,26 +967,89 @@ class MaintenancePage(Vertical):
         self._render_status()
 
     def footer_hints(self, lang: str) -> tuple[tuple[str, str, str], ...]:
-        return MAINT[normalize_lang(lang)]["footer_hints"]
+        norm = normalize_lang(lang)
+        hints = list(MAINT[norm]["footer_hints"])
+        if not any(key == "c" for key, _, _ in hints):
+            entry = ("c", CONFIG_TITLE[norm], "c")
+            idx = next((i for i, (key, _, _) in enumerate(hints) if key == "Tab"), len(hints))
+            hints.insert(idx, entry)
+        return tuple(hints)
 
     def palette_commands(self, lang: str) -> list[tuple[str, str, Callable[[], object]]]:
-        strings = MAINT[normalize_lang(lang)]
-        return [
+        norm = normalize_lang(lang)
+        strings = MAINT[norm]
+        commands: list[tuple[str, str, Callable[[], object]]] = [
             (*strings["palette_rescan"], self.action_rescan),
             (*strings["palette_combo"], self.action_preview_combo),
             (*strings["palette_single"], self.action_preview_single),
         ]
+        if "palette_config_sync" in strings:
+            commands.append((*strings["palette_config_sync"], self.action_open_config_sync))
+        else:
+            title = "Maintenance · Config sync" if norm == "en" else "维护 · 配置同步"
+            desc = (
+                "Open cross-Home Config Sync dialog (c)"
+                if norm == "en"
+                else "打开跨 Home 配置同步面板 (c)"
+            )
+            commands.append((title, desc, self.action_open_config_sync))
+        return commands
+
+    def _match_status_key(self, message: str) -> str | None:
+        for lang in (self._lang, "zh", "en"):
+            strings = MAINT[lang]
+            for key in _STATUS_KEYS:
+                if strings[key] == message:
+                    return key
+        return None
+
+    def _summary_in_viewport(self) -> bool:
+        try:
+            layout = self.query_one("#maintenance-layout", VerticalScroll)
+            card = self.query_one("#maintenance-summary-card")
+        except NoMatches:
+            return True
+        if not layout.region.height or not card.region.height:
+            return True
+        viewport = layout.content_region
+        return viewport.y <= card.region.y < viewport.bottom
 
     def _status(self, message: str) -> None:
-        self._status_key = None
-        self._status_raw = message
+        key = self._match_status_key(message)
+        if key is not None:
+            self._status_key = key
+            self._status_raw = None
+            rendered = MAINT[self._lang][key]
+        else:
+            self._status_key = None
+            self._status_raw = message
+            rendered = message
         try:
-            self.query_one("#maintenance-status", Static).update(Text(message))
+            self.query_one("#maintenance-status", Static).update(Text(rendered))
+        except NoMatches:
+            pass
+        if (
+            self.is_mounted
+            and not self._summary_in_viewport()
+            and self.screen is self.app.screen
+            and (key in _WARN_STATUS_KEYS or (key is None and bool(rendered)))
+        ):
+            self.notify(rendered, severity="warning")
+
+    def _record_rows(self, rows: list[dict]) -> None:
+        self._last_rows = rows
+        self._status_key = None
+        self._status_raw = None
+        try:
+            self._render_status()
         except NoMatches:
             pass
 
     def _render_status(self) -> None:
         strings = MAINT[self._lang]
+        if self._status_key is not None:
+            self.query_one("#maintenance-status", Static).update(Text(strings[self._status_key]))
+            return
         if self._status_raw is not None:
             self.query_one("#maintenance-status", Static).update(Text(self._status_raw))
             return
@@ -987,7 +1102,13 @@ class MaintenancePage(Vertical):
             _refresh_select_options(selector, home_options, target)
             self._refresh_tools()
             self._render_integrations()
-            if previous and previous.get("steps") and self._status_raw is None:
+            if (
+                previous
+                and previous.get("steps")
+                and self._status_key is None
+                and self._status_raw is None
+                and self._last_rows is None
+            ):
                 self._render_status()
 
         def scan(_task):
@@ -1006,6 +1127,13 @@ class MaintenancePage(Vertical):
     def action_preview_single(self) -> None:
         self._run_preview(combo=False)
 
+    def action_open_config_sync(self) -> None:
+        from codex_auto.constants import auto_directory
+
+        from .config_panel import ConfigSyncScreen
+
+        self.app.push_screen(ConfigSyncScreen(auto_directory(), self._lang))
+
     def _selected_home(self) -> str | None:
         home = self.query_one("#maintenance-home", Select).value
         return home if isinstance(home, str) and home else None
@@ -1015,25 +1143,38 @@ class MaintenancePage(Vertical):
 
     def _refresh_tools(self) -> None:
         selected = str(self.query_one("#maintenance-single", Select).value)
-        blocked = self._sync_to_main(self._selected_home())
+        selected_home = self._selected_home()
+        blocked = self._sync_to_main(selected_home)
+        restore_needs_home = selected == "restore-history" and not selected_home
         strings = MAINT[self._lang]
         note = strings["sync_main"]
         self.query_one("#maintenance-step-sync", Checkbox).disabled = blocked
         self.query_one("#maintenance-desc-sync", Static).update(
             note if blocked else op_description("sync", self._lang)
         )
-        self.query_one("#maintenance-history-thread", Input).display = selected == "restore-history"
-        self.query_one("#maintenance-preview", Button).disabled = selected == "sync" and blocked
+        show_history_input = selected == "restore-history"
+        self.query_one("#maintenance-history-label", Static).display = show_history_input
+        self.query_one("#maintenance-history-thread", Input).display = show_history_input
+        self.query_one("#maintenance-preview", Button).disabled = (
+            (selected == "sync" and blocked) or restore_needs_home
+        )
         description = note if selected == "sync" and blocked else op_description(selected, self._lang)
         if selected == "prune":
-            scope = prune_hint(self._lang, bool(self._selected_home()))
+            scope = prune_hint(self._lang, bool(selected_home))
             description = f"{scope}\n{description}"
+        elif restore_needs_home:
+            description = f"{strings['history_restore_scope']}\n{description}"
         self.query_one("#maintenance-single-desc", Static).update(description)
 
     @on(Select.Changed)
     def tools_changed(self, event: Select.Changed) -> None:
         if event.value is not Select.NULL:
             self._refresh_tools()
+
+    @on(Input.Submitted, "#maintenance-history-thread")
+    def _history_thread_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self._run_preview(combo=False)
 
     @on(Button.Pressed)
     def choose(self, event: Button.Pressed) -> None:
@@ -1042,11 +1183,7 @@ class MaintenancePage(Vertical):
             show_page_help(self, SINGLE_TOOLS)
             return
         if name == "maintenance-config":
-            from codex_auto.constants import auto_directory
-
-            from .config_panel import ConfigSyncScreen
-
-            self.app.push_screen(ConfigSyncScreen(auto_directory(), self._lang))
+            self.action_open_config_sync()
             return
         if name == "maintenance-rescan":
             self.action_rescan()
@@ -1098,4 +1235,11 @@ class MaintenancePage(Vertical):
         def refreshed() -> None:
             self._last_previous = backend.last_run()
 
-        present_plans(self, steps, self._status, refreshed=refreshed, combo=combo)
+        present_plans(
+            self,
+            steps,
+            self._status,
+            refreshed=refreshed,
+            on_rows=self._record_rows,
+            combo=combo,
+        )
