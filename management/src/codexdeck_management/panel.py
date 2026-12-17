@@ -802,7 +802,7 @@ class QuotaPage(Vertical):
         def failed(message: str) -> None:
             self.refresh_page()
             prefix = "Operation failed" if self._en() else "操作未完成"
-            self._notice(f"{prefix} · {message}", severity="error")
+            self._notice(f"{prefix} · {translate_status(message, self._lang())}", severity="error")
 
         if submit(self, title, work, applied, failed=failed, lane=lane):
             self._notice(title + "…")
@@ -855,13 +855,13 @@ class QuotaPage(Vertical):
                     self._batch_confirmed = self._batch_confirmed.union({name})
             self.refresh_page()
             if error:
-                self._notice(f"{name} · {error}", severity="warn")
+                self._notice(f"{name} · {translate_status(error, self._lang())}", severity="warn")
             else:
                 label = "Quota refreshed" if self._en() else "额度已刷新"
                 self._notice(f"{name} · {label}", severity="ok")
 
         if submit(
-            self, "单个 Home 额度查询", query, lambda _: finish(),
+            self, "Check Home quota" if self._en() else "单个 Home 额度查询", query, lambda _: finish(),
             cancellable=True, failed=finish, lane="quota",
         ):
             self._query_running = True
@@ -965,7 +965,8 @@ class QuotaPage(Vertical):
                 sev = "warn"
             label += " · " + (group or ("All" if en_now else "全部"))
             if en_now:
-                suffix = f" · wake incomplete · {result.wake_error}" if result.wake_error else ""
+                err = translate_status(result.wake_error, "en") if result.wake_error else ""
+                suffix = f" · wake incomplete · {err}" if err else ""
                 self._notice(f"{label} · confirmed {len(result.confirmed)}/{result.total}{suffix}", severity=sev)
             else:
                 suffix = f" · 唤醒未完成 · {result.wake_error}" if result.wake_error else ""
@@ -976,11 +977,16 @@ class QuotaPage(Vertical):
             self._query_target = ""
             self.refresh_page()
             prefix = "Query failed" if self._en() else "查询未完成"
-            self._notice(f"{prefix} · {message}", severity="error")
+            self._notice(f"{prefix} · {translate_status(message, self._lang())}", severity="error")
 
+        task_title = (
+            ("Quota query & wake" if wake else "Quota query")
+            if en
+            else ("额度查询并唤醒" if wake else "额度查询")
+        )
         started = submit(
-            self, "额度查询并唤醒" if wake else "额度查询",
-            lambda task: self._query(task, wake, group, targets),
+            self, task_title,
+            lambda task: self._query(task, wake, group, targets, en=en),
             finished, cancellable=True, failed=failed, lane="quota",
         )
         self._query_running = started
@@ -994,7 +1000,7 @@ class QuotaPage(Vertical):
         self._update_controls()
 
     def _query(
-        self, task: Task, wake: bool, group: str | None, targets: tuple[str, ...],
+        self, task: Task, wake: bool, group: str | None, targets: tuple[str, ...], *, en: bool = False,
     ) -> BatchResult:
         if not targets:
             return BatchResult(frozenset(), 0, False)
@@ -1039,7 +1045,11 @@ class QuotaPage(Vertical):
                     change = (
                         f"{result.before} → {result.after}" if result.before != result.after else ""
                     )
-                    receipt = f"额度查询 {complete}/{len(targets)} · 已确认 {len(confirmed)}"
+                    receipt = (
+                        f"Quota check {complete}/{len(targets)} · confirmed {len(confirmed)}"
+                        if en
+                        else f"额度查询 {complete}/{len(targets)} · 已确认 {len(confirmed)}"
+                    )
                     task.progress(receipt)
                     task.post(
                         self._display_progress, name,
@@ -1070,7 +1080,7 @@ class QuotaPage(Vertical):
                     "skipped": "跳过唤醒", "failed": "唤醒失败",
                 }
                 label = labels.get(status, status)
-                task.progress(f"{name} · {label}")
+                task.progress(f"{name} · {translate_status(label, 'en' if en else 'zh')}")
                 task.post(self._display_progress, name, RowProgress(label, reason or ""))
 
             ordered = [name for name in targets if name in candidates]
@@ -1129,7 +1139,13 @@ class QuotaPage(Vertical):
             else:
                 self._notice(result, severity="ok")
 
-        self._run("设置默认 Home", lambda _: set_default(self.directory, plan), done, lane="config")
+        en = self._en()
+        self._run(
+            "Set default Home" if en else "设置默认 Home",
+            lambda _: set_default(self.directory, plan, en=en),
+            done,
+            lane="config",
+        )
 
     def _confirm_default(self, current_name: str, target: str, retry: Callable[[], None]) -> None:
         en = self._en()
@@ -1189,7 +1205,7 @@ class QuotaPage(Vertical):
             self.app.push_screen(ChoiceDialog(receipt, detail, copy_text=result.login_command))
 
         self._run(
-            "创建 Home",
+            "Create Home" if self._en() else "创建 Home",
             lambda _: create_managed_home(self.directory, name, expected, expected_groups=automatic),
             done,
         )
@@ -1198,7 +1214,11 @@ class QuotaPage(Vertical):
         if not (name := self._selected_name()):
             return
         home = home_ref(name)
-        self._run("检查 Home 内容", lambda _: describe_deletion(self.directory, home), self._confirm_deletion)
+        self._run(
+            "Inspect Home" if self._en() else "检查 Home 内容",
+            lambda _: describe_deletion(self.directory, home),
+            self._confirm_deletion,
+        )
 
     def _confirm_deletion(self, plan: DeletePlan) -> None:
         en = self._en()
@@ -1206,10 +1226,12 @@ class QuotaPage(Vertical):
         self.app.push_screen(
             ChoiceDialog(
                 f"Remove Home · {name}" if en else f"移除 Home · {name}",
-                "Delete local files permanently or keep a private archive. Shared sessions stay."
-                if en else "彻底删除将移除本地数据。归档保留整个目录，不释放空间。共享会话正文保留。",
-                (Choice("quota-purge", "Delete" if en else "彻底删除", "error"),
-                 Choice("quota-archive", "Archive" if en else "归档保留", "warning")),
+                "Keep a private archive or permanently delete local files. Shared sessions stay."
+                if en else "归档保留整个目录（不释放空间），或彻底删除本地数据。共享会话正文保留。",
+                (
+                    Choice("quota-archive", "Archive" if en else "归档保留", "warning"),
+                    Choice("quota-purge", "Delete" if en else "彻底删除", "error"),
+                ),
             ),
             lambda choice: self._confirm_method(plan, retire=choice == "quota-archive")
             if choice in {"quota-purge", "quota-archive"} else None,
@@ -1253,7 +1275,9 @@ class QuotaPage(Vertical):
                 confirm_name=name,
                 tone="warning" if retire else "error",
             ),
-            lambda choice: self._run(title, lambda _: remove_managed_home(self.directory, plan, retire=retire)) if choice else None,
+            lambda choice: self._run(
+                title, lambda _: remove_managed_home(self.directory, plan, retire=retire, en=en),
+            ) if choice else None,
         )
 
     def _activate(self) -> None:
@@ -1261,7 +1285,10 @@ class QuotaPage(Vertical):
             state = RotationState(self.directory)
             choice = group_choice(state, self._view.group)
             if state.selected != self._config.selected or choice.group.members != self._groups[self._view.group]:
-                raise ValueError("组成员已变更，请刷新后重试")
+                raise ValueError(
+                    "Group members changed. Refresh and try again."
+                    if self._en() else "组成员已变更，请刷新后重试"
+                )
             self._handle_group(choice)
 
     def _editor(self, name: str | None) -> None:
@@ -1276,19 +1303,30 @@ class QuotaPage(Vertical):
         )
 
     def _handle_group(self, result: GroupChoice | GroupEdit | GroupNameChange | tuple | None) -> None:
+        en = self._en()
         if isinstance(result, GroupChoice):
             def selected(message):
                 self._following = True
                 self.refresh_page()
                 self._notice(message, severity="ok")
-            self._run("选择轮换组", lambda _: choose_group(self.directory, result), selected, lane="config")
+            self._run(
+                "Select rotation group" if en else "选择轮换组",
+                lambda _: choose_group(self.directory, result, en=en),
+                selected,
+                lane="config",
+            )
         elif isinstance(result, GroupEdit):
             self._prepare_group(result)
         elif isinstance(result, GroupNameChange):
             def renamed(message):
                 self.browse_group(result.name)
                 self._notice(message, severity="ok")
-            self._run("保存轮换组", lambda _: apply_group_name_change(self.directory, result), renamed, lane="config")
+            self._run(
+                "Save rotation group" if en else "保存轮换组",
+                lambda _: apply_group_name_change(self.directory, result, en=en),
+                renamed,
+                lane="config",
+            )
         elif result is not None:
             self.app.push_screen(GroupEditor(*result), self._prepare_group)
 
@@ -1334,7 +1372,13 @@ class QuotaPage(Vertical):
                     self.browse_group(edit.name)
                 self._notice(result, severity="ok")
 
-        self._run("保存轮换组", lambda _: apply_group(self.directory, edit), done, lane="config")
+        en = self._en()
+        self._run(
+            "Save rotation group" if en else "保存轮换组",
+            lambda _: apply_group(self.directory, edit, en=en),
+            done,
+            lane="config",
+        )
 
     def _toggle_rotation(self) -> None:
         def toggle(_: Task) -> str:
@@ -1351,7 +1395,7 @@ class QuotaPage(Vertical):
                     result += " · 环境覆盖仍生效"
             return result
 
-        self._run("设置自动轮换", toggle, lane="config")
+        self._run("Toggle auto-rotation" if self._en() else "设置自动轮换", toggle, lane="config")
 
     def _clear_marker(self) -> None:
         if not (name := self._selected_name()):
@@ -1373,9 +1417,10 @@ class QuotaPage(Vertical):
                 (Choice("quota-confirm-clear", "Clear" if en else "清除", "warning"),),
                 tone="warning",
             ),
-            lambda choice: self._run("清除额度标记", lambda _: clear_marker(
-                self.directory, target, expected,
-            )) if choice else None,
+            lambda choice: self._run(
+                "Clear quota marker" if en else "清除额度标记",
+                lambda _: clear_marker(self.directory, target, expected, en=en),
+            ) if choice else None,
         )
 
     def _history(self) -> None:
@@ -1418,7 +1463,7 @@ class QuotaPage(Vertical):
                 f"Rotation order · {order}\n"
                 f"Saved auto-rotate · {'On' if config.saved_switch else 'Off'}\n"
                 f"Effective auto-rotate · {'On' if config.switch_enabled else 'Off'}\n"
-                f"Status · {config.blocker or 'Ready (local interactive session)'}\n"
+                f"Status · {translate_blocker(config.blocker, lang) if config.blocker else 'Ready (local interactive session)'}\n"
                 f"Env overrides · {', '.join(config.overrides) or 'None'}\n"
                 f"Last probe · {batch}\n"
                 f"Config dir · {config_directory(self.directory)}\n"
@@ -1457,7 +1502,7 @@ class QuotaPage(Vertical):
                     return "New Home alignment disabled" if enabled else "New Home alignment enabled"
                 return "已关闭新建时自动对齐" if enabled else "已开启新建时自动对齐"
 
-            self._run("新建 Home 自动对齐", save, lane="config")
+            self._run("Align new Homes" if en else "新建 Home 自动对齐", save, lane="config")
 
         self.app.push_screen(ChoiceDialog(
             title, f"{line}\n{body}", (Choice("quota-toggle-align", label, "primary"),),
