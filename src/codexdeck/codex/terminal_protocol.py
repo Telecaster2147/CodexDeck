@@ -867,7 +867,9 @@ def _extract_direct_terminal_updates(
     if not is_terminal:
         return ()
     status = str(payload.get("status") or item.get("status") or "running").lower()
-    exit_code = payload.get("exit_code") or item.get("exit_code")
+    raw_exit: object = payload.get("exit_code")
+    if raw_exit is None:
+        raw_exit = item.get("exit_code")
     return (
         TerminalUpdate(
             source_id=source_id,
@@ -878,7 +880,7 @@ def _extract_direct_terminal_updates(
             command=command,
             cwd=cwd,
             status=status,
-            exit_code=int(exit_code) if isinstance(exit_code, (int, float)) else None,
+            exit_code=int(raw_exit) if isinstance(raw_exit, (int, float)) else None,
             capability=(
                 TerminalCapability.POLL_TRANSCRIPT
                 if process_id or tool_name in {"write_stdin", "wait"}

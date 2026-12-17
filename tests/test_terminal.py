@@ -26,6 +26,16 @@ from codexdeck.models import (
 
 
 class TerminalTranscriptTests(unittest.TestCase):
+    def test_metadata_exit_code_preserves_zero_and_falls_back_only_if_missing(self):
+        for raw, expected in ((0, 0), (None, 9), ("invalid", None)):
+            with self.subTest(raw=raw):
+                record = {"type": "event_msg", "payload": {
+                    "type": "command_execution", "command": "true",
+                    "exit_code": raw, "item": {"exit_code": 9},
+                }}
+                update, = extract_terminal_updates(record, "metadata", 1.0)
+                self.assertEqual(update.exit_code, expected)
+
     def test_shared_daemon_does_not_assign_an_ambiguous_child_to_parallel_sessions(self):
         store = TerminalStore()
         instance = InstanceIdentity(Path("/home-a"), Path("/home-a"))
