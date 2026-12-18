@@ -149,6 +149,7 @@ def _adapter_result(
 class StateStore:
     def __init__(self, paths: CodexPaths) -> None:
         self.paths = paths
+        self.log_watermark: int | None = None
         self.state_db, self.state_connection, state_result = self._select_db(
             "state",
             paths.state_db,
@@ -352,6 +353,7 @@ class StateStore:
         return dict(self.threads_result(session_ids).value or {})
 
     def logs_since_result(self, pids: Iterable[int], cursor: int, cutoff: int) -> AdapterResult:
+        self.log_watermark = None
         pids = sorted(set(pids))
         if not pids:
             return _adapter_result(AdapterStatus.ABSENT, "sqlite.logs.since", [])
@@ -367,9 +369,6 @@ class StateStore:
                     error_code="sqlite_schema_drift",
                 )
             clauses = " OR ".join("process_uuid LIKE ?" for _ in pids)
-            cursor_clause = "id > ?" if cursor else "ts >= ?"
-            params: list[object] = [cursor if cursor else cutoff]
-            params.extend(f"pid:{pid}:%" for pid in pids)
             timestamp = "ts + ts_nanos / 1000000000.0" if "ts_nanos" in available else "ts"
             level = "level" if "level" in available else "''"
             thread_id = "coalesce(thread_id, '')" if "thread_id" in available else "''"
@@ -384,12 +383,27 @@ class StateStore:
                 "'codex_api::sse::responses','codex_core::tasks',"
                 "'codex_core::session::turn'"
             )
-            query = (
-                f"SELECT id, {timestamp}, {level}, target, {thread_id}, "
-                f"{process_uuid}, {body} FROM logs WHERE {cursor_clause} "
-                f"AND target IN ({targets}) AND ({clauses}) ORDER BY id LIMIT 5000"
-            )
-            rows = self.log_connection.execute(query, params).fetchall()
+            # Keep the maximum ID and filtered page in one read snapshot.
+            # Advancing to a maximum read after the page could skip a concurrent insert.
+            self.log_connection.execute("BEGIN")
+            try:
+                row = self.log_connection.execute(
+                    "SELECT coalesce(max(id), 0) FROM logs"
+                ).fetchone()
+                watermark = int(row[0])
+                if cursor > watermark:
+                    cursor = 0
+                cursor_clause = "id > ?" if cursor else "ts >= ?"
+                params: list[object] = [cursor if cursor else cutoff]
+                params.extend(f"pid:{pid}:%" for pid in pids)
+                query = (
+                    f"SELECT id, {timestamp}, {level}, target, {thread_id}, "
+                    f"{process_uuid}, {body} FROM logs WHERE {cursor_clause} "
+                    f"AND target IN ({targets}) AND ({clauses}) ORDER BY id LIMIT 5000"
+                )
+                rows = self.log_connection.execute(query, params).fetchall()
+            finally:
+                self.log_connection.rollback()
         except sqlite3.Error as error:
             return _adapter_result(
                 AdapterStatus.FAILED,
@@ -409,6 +423,7 @@ class StateStore:
             )
             for row in rows
         ]
+        self.log_watermark = records[-1].log_id if len(records) == 5000 else watermark
         status = AdapterStatus.INCOMPLETE if len(records) == 5000 else (
             AdapterStatus.PRESENT if records else AdapterStatus.ABSENT
         )

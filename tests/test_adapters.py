@@ -675,7 +675,38 @@ class StateStoreTests(unittest.TestCase):
         self.assertEqual(result.error_code, "partial_page")
         self.assertEqual(result.partial_count, 5000)
         self.assertFalse(result.complete)
+        self.assertEqual(store.log_watermark, 5000)
         store.close()
+
+    def test_empty_log_page_advances_only_to_its_read_snapshot(self) -> None:
+        db = self.root / "logs_2.sqlite"
+        with sqlite3.connect(db) as writer:
+            writer.execute("PRAGMA journal_mode=WAL")
+            writer.execute(
+                "INSERT INTO logs VALUES (2,101,0,'INFO','other','thread-1','pid:40:u','')"
+            )
+            writer.commit()
+            store = StateStore(paths(self.root))
+            assert store.log_connection is not None
+            inserted = False
+
+            def insert_during_page(statement: str) -> None:
+                nonlocal inserted
+                if not inserted and "ORDER BY id LIMIT 5000" in statement:
+                    inserted = True
+                    writer.execute(
+                        "INSERT INTO logs VALUES (3,101,0,'INFO','codex_core::responses_retry',"
+                        "'thread-1','pid:43:u','retry')"
+                    )
+                    writer.commit()
+
+            store.log_connection.set_trace_callback(insert_during_page)
+            result = store.logs_since_result([43], 0, 0)
+            self.assertTrue(inserted)
+            self.assertEqual(result.status, AdapterStatus.ABSENT)
+            self.assertEqual(store.log_watermark, 2)
+            self.assertEqual([item.log_id for item in store.logs_since([43], 2, 0)], [3])
+            store.close()
 
 
 class RolloutTests(unittest.TestCase):

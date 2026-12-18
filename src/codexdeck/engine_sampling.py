@@ -503,8 +503,13 @@ class InstanceSamplingMixin:
                 else "sqlite_unsupported"
             ),
         )
-        if logs:
-            self.log_cursors[instance_identity] = max(record.log_id for record in logs)
+        if logs_result.status in {
+            AdapterStatus.PRESENT, AdapterStatus.ABSENT, AdapterStatus.INCOMPLETE,
+        }:
+            if store.log_watermark is not None:
+                self.log_cursors[instance_identity] = store.log_watermark
+            elif logs:
+                self.log_cursors[instance_identity] = max(record.log_id for record in logs)
         for record in logs:
             session_id = record.thread_id
             if not session_id:

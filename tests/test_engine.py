@@ -1043,7 +1043,7 @@ class EngineTests(unittest.TestCase):
             engine.baseline()
             engine.sample()
             identity = instance.identity
-            self.assertEqual(engine.log_cursors[identity], 0)
+            self.assertEqual(engine.log_cursors[identity], 1)
             with sqlite3.connect(instance.paths.log_db) as connection:
                 connection.execute(
                     "INSERT INTO logs VALUES (2,?,?,?,?,?,?,?)",
@@ -1070,7 +1070,7 @@ class EngineTests(unittest.TestCase):
             )
             failed_snapshot = engine.sample()
 
-            self.assertEqual(engine.log_cursors[identity], 0)
+            self.assertEqual(engine.log_cursors[identity], 1)
             self.assertTrue(
                 any(
                     result.error_code == "sqlite_busy"
