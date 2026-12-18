@@ -6,7 +6,7 @@ import json
 from collections import defaultdict
 from contextlib import closing
 
-from .session.guards import digest, identity
+from .guards import digest, identity
 
 STATE = {
     "threads": ("id",),
@@ -22,7 +22,7 @@ GOALS = dict.fromkeys(("thread_goal_continuation_deferrals", "thread_goals"), ("
 
 
 def _snapshot_db(path, tables, ids, result):
-    from . import sessions
+    from .. import sessions
 
     version = list(identity(path, version=False))
     with closing(sessions.open_sqlite_ro(path)) as conn:
@@ -40,7 +40,7 @@ def _snapshot_db(path, tables, ids, result):
 
 def snapshot(home, ids):
     """Record only signatures of exact-ID rows, including metadata with no threads row."""
-    from . import sessions
+    from .. import sessions
 
     result = {tid: {} for tid in ids}
     if state := sessions.local_state_db(home):

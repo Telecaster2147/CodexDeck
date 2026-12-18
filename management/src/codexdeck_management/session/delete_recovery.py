@@ -7,12 +7,12 @@ import stat
 from collections import defaultdict
 from contextlib import ExitStack
 
-from . import sessions_delete_journal as journal_io
-from .session.guards import digest
+from . import delete_journal as journal_io
+from .guards import digest
 
 
 def scope(args):
-    from . import sessions
+    from .. import sessions
 
     base = [args.codex_home]
     if args.recover_all:
@@ -21,7 +21,7 @@ def scope(args):
 
 
 def command(args):
-    from . import sessions
+    from .. import sessions
 
     homes = scope(args)
     targets, plans, skipped_all = [], [], defaultdict(dict)

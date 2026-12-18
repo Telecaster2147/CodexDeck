@@ -6,8 +6,8 @@ import argparse
 import re
 from collections import Counter
 
-from ..sessions_delete_guard import verified_paths
 from .catalog import library_key, read_libraries, session_catalogs
+from .delete_guard import verified_paths
 from .scope import related_homes
 from .store import ThreadRecord, _truncate, fmt_ts
 

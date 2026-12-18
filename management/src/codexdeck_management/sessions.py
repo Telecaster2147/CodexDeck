@@ -25,7 +25,8 @@ from pathlib import Path
 
 from codexdeck.xdg import private_directory
 
-from . import sessions_delete_journal, sessions_delete_recovery
+from .session import delete_journal as sessions_delete_journal
+from .session import delete_recovery as sessions_delete_recovery
 from .session.catalog import _rollout_metadata as _rollout_metadata
 from .session.catalog import classified_libraries as classified_libraries
 from .session.catalog import home_map as home_map
@@ -34,7 +35,17 @@ from .session.catalog import load_sessions as load_sessions
 from .session.catalog import read_libraries as read_libraries
 from .session.catalog import session_catalogs as session_catalogs
 from .session.catalog import session_files as session_files
+from .session.deletion import cleanup_sqlite_fallback as cleanup_sqlite_fallback
+from .session.deletion import execute_shared_deletions as execute_shared_deletions
 from .session.guards import MaintenanceBusy
+from .session.prune import (
+    cmd_delete,
+    cmd_prune_atomic,
+    cmd_prune_default,
+    cmd_prune_subagents,
+    run_prune_all,
+)
+from .session.prune import plan_prune as plan_prune
 from .session.rpc import AppServerClient as AppServerClient
 from .session.scope import SHARED_SESSION_DIRS as SHARED_SESSION_DIRS
 from .session.scope import atomic_json as atomic_json
@@ -63,8 +74,6 @@ from .session.store import open_sqlite_ro as open_sqlite_ro
 from .session.store import resolve_codex_bin as resolve_codex_bin
 from .session.targets import filter_shared_targets as filter_shared_targets
 from .session.targets import recheck_deletion as recheck_deletion
-from .sessions_deletion import cleanup_sqlite_fallback as cleanup_sqlite_fallback
-from .sessions_deletion import execute_shared_deletions as execute_shared_deletions
 from .sessions_goals import (
     cmd_sync_goal,
 )
@@ -88,14 +97,6 @@ from .sessions_index import read_thread_names as read_thread_names
 from .sessions_index import rebuild_session_index as rebuild_session_index
 from .sessions_index import scoped_thread_names as scoped_thread_names
 from .sessions_list import cmd_list
-from .sessions_prune import (
-    cmd_delete,
-    cmd_prune_atomic,
-    cmd_prune_default,
-    cmd_prune_subagents,
-    run_prune_all,
-)
-from .sessions_prune import plan_prune as plan_prune
 from .sessions_spawn import SPAWN_THREAD_FIELDS as SPAWN_THREAD_FIELDS
 from .sessions_spawn import plan_spawn_index as plan_spawn_index
 from .sessions_spawn import spawn_index_rows as spawn_index_rows

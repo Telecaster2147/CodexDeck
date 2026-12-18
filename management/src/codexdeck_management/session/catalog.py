@@ -393,7 +393,7 @@ def collect_descendant_subagents(
 
 
 def classified_libraries(homes, catalogs):
-    from ..sessions_empty import classify
+    from .empty import classify
 
     libraries = read_libraries(homes, catalogs)
     empty_paths = classify(homes, catalogs, libraries)

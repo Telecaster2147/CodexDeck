@@ -18,7 +18,7 @@ def _rows(conn, table, column, ids):
 
 
 def _evidence(home, ids):
-    from . import sessions
+    from .. import sessions
 
     for kind in ("state", "thread_history", "goals"):
         for db in home.glob(f"{kind}_*.sqlite"):
@@ -109,7 +109,7 @@ def _classify_root(peers, catalogs, libraries, now):
     paths = {}
     latest = {}
     blocked = set()
-    from .sessions import library_key
+    from ..sessions import library_key
 
     # Homes with both roots shared have the same catalog. Avoid resolving each
     # file through every Home symlink when only the database evidence varies.
@@ -166,7 +166,7 @@ def classify(homes, catalogs, libraries):
 
 
 def plan(args):
-    from . import sessions
+    from .. import sessions
 
     homes = sessions.related_homes(args.codex_home)
     args.affected_homes = [str(h) for h in homes]
@@ -191,7 +191,7 @@ def plan(args):
             else:
                 targets.setdefault(row.id, row)
 
-    from .sessions_delete_guard import verified_paths
+    from .delete_guard import verified_paths
 
     _, conflicts, _ = verified_paths(homes, catalogs, targets.values())
     args.skipped_shared.update(conflicts)
@@ -209,7 +209,7 @@ def plan(args):
 
 
 def execute(args, targets):
-    from . import sessions
+    from .. import sessions
 
     homes = args.affected_homes.copy()
 

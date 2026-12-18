@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 from uuid import UUID
 
-from .session.guards import digest, identity
-from .sessions_delete_evidence import compatible, snapshot
+from .delete_evidence import compatible, snapshot
+from .guards import digest, identity
 
 JOURNAL = ".codex-sessions-delete.json"
 
@@ -32,7 +32,7 @@ def sync_directory(path):
 
 
 def _scope(homes):
-    from . import sessions
+    from .. import sessions
 
     return {
         str(home): [list(identity(home / name, version=False)) for name in sessions.SHARED_SESSION_DIRS]
@@ -41,7 +41,7 @@ def _scope(homes):
 
 
 def prepare(home, homes, paths, affected):
-    from . import sessions
+    from .. import sessions
 
     journal = home / JOURNAL
     require_no_pending(homes)
@@ -56,7 +56,7 @@ def prepare(home, homes, paths, affected):
 
 
 def plan(journal, homes, data):
-    from . import sessions
+    from .. import sessions
 
     disposition, tasks = {}, {}
     if isinstance(data, list) or isinstance(data, dict) and data.get("version") == 1:
@@ -96,7 +96,7 @@ def plan(journal, homes, data):
 
 
 def finish(journal, data, skipped, tasks):
-    from . import sessions
+    from .. import sessions
 
     for home, ids in tasks.items():
         if ids:

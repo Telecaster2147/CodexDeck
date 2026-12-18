@@ -6,7 +6,7 @@ from test_sessions import OLD, library
 from test_sessions import sessions as sessions
 
 from codexdeck_management import sessions as backend
-from codexdeck_management import sessions_delete_journal as recovery
+from codexdeck_management.session import delete_journal as recovery
 
 pytestmark = pytest.mark.usefixtures("sessions")
 

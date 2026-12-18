@@ -12,11 +12,12 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 from typing import Any
 
-from . import sessions_delete_journal
-from .session.catalog import session_catalogs
-from .session.guards import identity
-from .session.rpc import AppServerClient
-from .session.scope import (
+from . import delete_journal as sessions_delete_journal
+from .catalog import session_catalogs
+from .delete_guard import raw_pointers, verified_paths
+from .guards import identity
+from .rpc import AppServerClient
+from .scope import (
     check_local_databases,
     lock_thread_writer,
     related_homes,
@@ -24,8 +25,7 @@ from .session.scope import (
     scan_codex_processes,
     session_roots,
 )
-from .session.store import ThreadRecord, find_history_dbs, local_state_db, open_sqlite_ro
-from .sessions_delete_guard import raw_pointers, verified_paths
+from .store import ThreadRecord, find_history_dbs, local_state_db, open_sqlite_ro
 
 
 class ProgressReporter:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def raw_pointers(home, ids):
-    from . import sessions
+    from .. import sessions
 
     state = sessions.local_state_db(home)
     if state is None:
@@ -32,7 +32,7 @@ def physical_path(raw):
 
 def verified_paths(homes, catalogs, targets):
     """A display path can be inferred, but a destructive write requires agreement."""
-    from . import sessions
+    from .. import sessions
 
     ids = {row.id for row in targets}
     raw = {}
