@@ -7,6 +7,7 @@ import pytest
 from test_library import LibraryHarness
 from test_maintenance import MaintenanceHarness
 from test_maintenance import sandbox as sandbox
+from test_panel import wait_for
 from textual.widgets import Button, Checkbox
 
 from codexdeck_management import maintenance_backend as backend
@@ -61,8 +62,7 @@ def test_maintenance_scan_and_single_preview_during_quota_cannot_apply(sandbox, 
             try:
                 page = app.query_one(MaintenancePage)
                 page.action_rescan()
-                await pilot.pause(.15)
-                assert page._known == list(sandbox)
+                await wait_for(pilot, lambda: page._known == list(sandbox) and tasks.current(page) is None)
                 assert tasks.current(owner) is not None
 
                 page.query_one("#maintenance-step-clean", Checkbox).value = True
@@ -72,8 +72,8 @@ def test_maintenance_scan_and_single_preview_during_quota_cannot_apply(sandbox, 
                 assert not calls
 
                 page.action_preview_single("clean")
-                await pilot.pause(.15)
-                assert isinstance(app.screen, PlanScreen)
+                await wait_for(pilot, lambda: isinstance(app.screen, PlanScreen) and app.screen.is_mounted)
+                first = app.screen
                 button = app.screen.query_one("#plan-apply", Button)
                 assert button.disabled
                 assert "重新预览" in app.screen.plans[0]["issues"][-1]
@@ -81,9 +81,10 @@ def test_maintenance_scan_and_single_preview_during_quota_cannot_apply(sandbox, 
                 await pilot.pause()
                 assert calls == [("preview", "clean", True)]
                 release_quota.set()
-                await pilot.pause(.15)
+                await wait_for(pilot, lambda: tasks.current(owner) is None)
                 await pilot.click("#plan-retry")
-                await pilot.pause(.15)
+                await wait_for(pilot, lambda: app.screen is not first
+                               and isinstance(app.screen, PlanScreen) and app.screen.is_mounted)
                 assert not app.screen.query_one("#plan-apply", Button).disabled
                 assert calls == [("preview", "clean", True)] * 2
             finally:
