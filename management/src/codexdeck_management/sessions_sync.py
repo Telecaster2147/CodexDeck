@@ -16,6 +16,18 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from .session.catalog import home_map, library_key, session_catalogs, session_files
+from .session.goals import sync_goal_catalog, sync_goals
+from .session.history import repair_spawn_history
+from .session.index import (
+    align_thread_names,
+    collect_thread_names,
+    import_missing_indexes,
+    missing_session_ids,
+    portable_index_rows,
+    rebuild_session_index,
+    repair_rollout_locations,
+    scoped_thread_names,
+)
 from .session.scope import (
     SHARED_SESSION_DIRS,
     atomic_json,
@@ -27,18 +39,6 @@ from .session.scope import (
     require_idle_homes,
 )
 from .session.store import local_state_db, resolve_codex_bin
-from .sessions_goals import sync_goal_catalog, sync_goals
-from .sessions_history import repair_spawn_history
-from .sessions_index import (
-    align_thread_names,
-    collect_thread_names,
-    import_missing_indexes,
-    missing_session_ids,
-    portable_index_rows,
-    rebuild_session_index,
-    repair_rollout_locations,
-    scoped_thread_names,
-)
 from .sessions_visibility import cmd_align
 
 

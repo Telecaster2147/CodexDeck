@@ -17,16 +17,16 @@ from pathlib import Path
 
 from codexdeck.xdg import cache_home, private_directory
 
-from .session.catalog import home_map, session_files
-from .session.rpc import AppServerClient
-from .session.scope import (
+from .catalog import home_map, session_files
+from .rpc import AppServerClient
+from .scope import (
     atomic_json,
     check_local_databases,
     lock_thread_writer,
     related_homes,
     require_idle_homes,
 )
-from .session.store import open_sqlite_ro, resolve_codex_bin
+from .store import open_sqlite_ro, resolve_codex_bin
 
 GOAL_FIELDS = (
     "thread_id", "goal_id", "objective", "status", "token_budget", "tokens_used",

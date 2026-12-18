@@ -37,7 +37,29 @@ from .session.catalog import session_catalogs as session_catalogs
 from .session.catalog import session_files as session_files
 from .session.deletion import cleanup_sqlite_fallback as cleanup_sqlite_fallback
 from .session.deletion import execute_shared_deletions as execute_shared_deletions
+from .session.goals import (
+    cmd_sync_goal,
+)
+from .session.goals import collect_goals as collect_goals
+from .session.goals import read_goals as read_goals
+from .session.goals import sync_goal_catalog as sync_goal_catalog
+from .session.goals import sync_goals as sync_goals
 from .session.guards import MaintenanceBusy
+from .session.history import HISTORY_TABLES as HISTORY_TABLES
+from .session.history import (
+    cmd_preserve_home,
+)
+from .session.history import cmd_repair_spawn_index as cmd_repair_spawn_index
+from .session.history import extends_history as extends_history
+from .session.history import history_layout as history_layout
+from .session.history import projection_position as projection_position
+from .session.index import align_thread_names as align_thread_names
+from .session.index import collect_thread_names as collect_thread_names
+from .session.index import import_missing_indexes as import_missing_indexes
+from .session.index import missing_session_ids as missing_session_ids
+from .session.index import read_thread_names as read_thread_names
+from .session.index import rebuild_session_index as rebuild_session_index
+from .session.index import scoped_thread_names as scoped_thread_names
 from .session.prune import (
     cmd_delete,
     cmd_prune_atomic,
@@ -60,6 +82,9 @@ from .session.scope import require_idle_homes as require_idle_homes
 from .session.scope import scan_codex_homes as scan_codex_homes
 from .session.scope import selected_codex_home as selected_codex_home
 from .session.scope import session_roots as session_roots
+from .session.spawn import SPAWN_THREAD_FIELDS as SPAWN_THREAD_FIELDS
+from .session.spawn import plan_spawn_index as plan_spawn_index
+from .session.spawn import spawn_index_rows as spawn_index_rows
 from .session.store import ATOMIC_COMMANDS as ATOMIC_COMMANDS
 from .session.store import (
     CATEGORY_ORDER,
@@ -74,32 +99,7 @@ from .session.store import open_sqlite_ro as open_sqlite_ro
 from .session.store import resolve_codex_bin as resolve_codex_bin
 from .session.targets import filter_shared_targets as filter_shared_targets
 from .session.targets import recheck_deletion as recheck_deletion
-from .sessions_goals import (
-    cmd_sync_goal,
-)
-from .sessions_goals import collect_goals as collect_goals
-from .sessions_goals import read_goals as read_goals
-from .sessions_goals import sync_goal_catalog as sync_goal_catalog
-from .sessions_goals import sync_goals as sync_goals
-from .sessions_history import HISTORY_TABLES as HISTORY_TABLES
-from .sessions_history import (
-    cmd_preserve_home,
-)
-from .sessions_history import cmd_repair_spawn_index as cmd_repair_spawn_index
-from .sessions_history import extends_history as extends_history
-from .sessions_history import history_layout as history_layout
-from .sessions_history import projection_position as projection_position
-from .sessions_index import align_thread_names as align_thread_names
-from .sessions_index import collect_thread_names as collect_thread_names
-from .sessions_index import import_missing_indexes as import_missing_indexes
-from .sessions_index import missing_session_ids as missing_session_ids
-from .sessions_index import read_thread_names as read_thread_names
-from .sessions_index import rebuild_session_index as rebuild_session_index
-from .sessions_index import scoped_thread_names as scoped_thread_names
 from .sessions_list import cmd_list
-from .sessions_spawn import SPAWN_THREAD_FIELDS as SPAWN_THREAD_FIELDS
-from .sessions_spawn import plan_spawn_index as plan_spawn_index
-from .sessions_spawn import spawn_index_rows as spawn_index_rows
 from .sessions_sync import _session_tree as _session_tree
 from .sessions_sync import cmd_align_homes as cmd_align_homes
 from .sessions_sync import cmd_sync_homes as cmd_sync_homes

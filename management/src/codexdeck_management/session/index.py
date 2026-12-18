@@ -13,10 +13,10 @@ from pathlib import Path
 
 from codexdeck_management import thread_names
 
-from .session.catalog import home_map, session_files
-from .session.rpc import AppServerClient
-from .session.store import local_state_db, open_sqlite_ro
-from .sessions_spawn import SPAWN_THREAD_FIELDS
+from .catalog import home_map, session_files
+from .rpc import AppServerClient
+from .spawn import SPAWN_THREAD_FIELDS
+from .store import local_state_db, open_sqlite_ro
 
 
 def missing_session_ids(home: Path, catalog=None) -> set[str]:

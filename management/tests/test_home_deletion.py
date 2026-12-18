@@ -135,7 +135,8 @@ def test_purge_preserves_newer_history_before_removing_local_images(tmp_path, mo
     from test_history_space import TID, image_fixture
     from test_history_space import homes as fixture
 
-    from codexdeck_management import sessions, sessions_history
+    from codexdeck_management import sessions
+    from codexdeck_management.session import history as sessions_history
 
     library = fixture.__wrapped__(tmp_path, monkeypatch)
     primary, _, child = library

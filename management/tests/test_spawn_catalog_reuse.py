@@ -7,8 +7,8 @@ import pytest
 from test_sessions import CHILD, MAIN, library, sessions  # noqa: F401
 
 from codexdeck_management import sessions as backend
-from codexdeck_management import sessions_spawn
 from codexdeck_management.session import catalog as sessions_catalog
+from codexdeck_management.session import spawn as sessions_spawn
 
 pytestmark = pytest.mark.usefixtures("sessions")
 

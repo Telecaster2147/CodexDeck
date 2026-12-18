@@ -2,7 +2,8 @@
 
 import json
 
-from codexdeck_management import clean, maintenance_backend, sessions, sessions_goals
+from codexdeck_management import clean, maintenance_backend, sessions
+from codexdeck_management.session import goals as sessions_goals
 
 
 def test_registry_and_maintenance_follow_state_and_preview_is_read_only(tmp_path, monkeypatch):
