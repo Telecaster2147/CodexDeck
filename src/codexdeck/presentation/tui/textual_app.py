@@ -49,6 +49,7 @@ from codexdeck.presentation.tui.controls import keyboard_reference as keyboard_r
 from codexdeck.presentation.tui.i18n import normalize_language, t
 from codexdeck.presentation.tui.inspector import SessionInspector
 from codexdeck.presentation.tui.inspector import user_notice as user_notice
+from codexdeck.presentation.tui.monitor_navigation import MonitorNavigation
 from codexdeck.presentation.tui.navigation import (
     NavigationItem,
     active_group_keys,
@@ -92,7 +93,7 @@ class SampleCompleted(Message):
         super().__init__()
 
 
-class CodexDeckApp(App[MonitorSnapshot]):
+class CodexDeckApp(MonitorNavigation):
     """Persistent multi-panel Textual monitor."""
 
     CSS_PATH = Path(__file__).with_name("codexdeck.tcss")
@@ -590,23 +591,6 @@ class CodexDeckApp(App[MonitorSnapshot]):
     def action_toggle_language(self) -> None:
         next_lang = "en" if self.language == "zh" else "zh"
         self._apply_live_preferences(replace(self.preferences, language=next_lang))
-
-    def navigation_row_context(self, session: SessionHealth) -> str:
-        """Optional right-aligned context supplied by the integrated monitor."""
-        return ""
-
-    def _navigation_label_width(self) -> int:
-        full_width = max(1, self.size.width - 8)
-        if self.compact or self.zoom_mode == "navigation":
-            return full_width
-        if self.size.width > 140:
-            return min(42, full_width)
-        if self.size.width <= 120:
-            return min(32, full_width)
-        return min(36, full_width)
-
-    def on_descendant_focus(self, event: events.DescendantFocus) -> None:
-        self._update_shortcut_footer()
 
     async def _rebuild_navigation(self) -> None:
         if self._monitor_closing:
