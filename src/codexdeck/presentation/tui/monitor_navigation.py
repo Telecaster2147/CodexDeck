@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING
 
 from textual import events
 from textual.app import App
+from textual.containers import VerticalScroll
 from textual.css.query import NoMatches
 from textual.timer import Timer
-from textual.widgets import ContentSwitcher, Input, ListView, RichLog, Tabs
+from textual.widgets import ContentSwitcher, DataTable, Input, ListView, RichLog, Tabs
 
 from codexdeck.config import VERSION
 from codexdeck.engine import MonitorEngine
@@ -407,3 +408,77 @@ class MonitorNavigation(App[MonitorSnapshot]):
         search = self.query_one("#search", Input)
         search.remove_class("settled")
         self.screen.set_focus(search)
+
+    def action_cursor_down(self) -> None:
+        focused = self.focused
+        if isinstance(focused, (RichLog, VerticalScroll)):
+            focused.scroll_relative(y=1, animate=False, immediate=True)
+        elif isinstance(focused, DataTable):
+            focused.action_cursor_down()
+        else:
+            self.query_one("#session-list", ListView).action_cursor_down()
+
+    def action_cursor_up(self) -> None:
+        focused = self.focused
+        if isinstance(focused, (RichLog, VerticalScroll)):
+            focused.scroll_relative(y=-1, animate=False, immediate=True)
+        elif isinstance(focused, DataTable):
+            focused.action_cursor_up()
+        else:
+            self.query_one("#session-list", ListView).action_cursor_up()
+
+    def action_next_match(self) -> None:
+        if (
+            self.query_one("#detail-tabs", Tabs).active == "terminal-tab"
+            and not self.query_one(TerminalPanel).next_match(1)
+        ):
+            self._set_status_message(t("status.no_terminal_matches", self.language))
+
+    def action_previous_match(self) -> None:
+        if (
+            self.query_one("#detail-tabs", Tabs).active == "terminal-tab"
+            and not self.query_one(TerminalPanel).next_match(-1)
+        ):
+            self._set_status_message(t("status.no_terminal_matches", self.language))
+
+    async def action_toggle_grouped(self) -> None:
+        self.grouped = not self.grouped
+        self._set_status_message(
+            t("status.view_grouped" if self.grouped else "status.view_flat", self.language)
+        )
+        await self._rebuild_navigation()
+
+    async def action_toggle_hidden(self) -> None:
+        self.show_hidden = not self.show_hidden
+        self._update_header()
+        self._set_status_message(
+            t("status.showing_all" if self.show_hidden else "status.showing_active", self.language)
+        )
+        await self._rebuild_navigation()
+
+    def action_show_tab(self, name: str) -> None:
+        if name == "diagnosis":
+            name = "activity"
+        if name not in {"activity", "terminal"} or self.screen.has_class("too-small"):
+            return
+        if self.zoom_mode == "navigation":
+            self._set_zoom("")
+        opening = self.compact and not self.compact_detail
+        self._open_compact_detail()
+        tabs = self.query_one("#detail-tabs", Tabs)
+        same_tab = tabs.active == f"{name}-tab"
+        tabs.active = f"{name}-tab"
+        self._activate_detail(name == "terminal")
+        if self.compact or name == "terminal":
+            self._focus_detail()
+        if opening and same_tab:
+            self._schedule_detail_reflow()
+        self._update_shortcut_footer()
+
+    def _zoom_area(self) -> str:
+        focused = self.focused
+        if focused is not None and any(
+            node.id == "navigation" for node in focused.ancestors_with_self
+        ):
+            return "navigation"
+        return "inspector"

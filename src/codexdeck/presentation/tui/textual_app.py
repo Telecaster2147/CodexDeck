@@ -14,13 +14,13 @@ from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.command import CommandPalette
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.filter import LineFilter, NoColor
 from textual.geometry import Size
 from textual.message import Message
 from textual.timer import Timer
-from textual.widgets import DataTable, Input, ListView, RichLog, Static, Tabs
+from textual.widgets import Input, ListView, RichLog, Static, Tabs
 
 from codexdeck.config import TUI_CLOCK_INTERVAL, TUI_EVENT_POLL_INTERVAL
 from codexdeck.engine import MonitorEngine
@@ -586,80 +586,6 @@ class CodexDeckApp(MonitorNavigation):
     def action_toggle_language(self) -> None:
         next_lang = "en" if self.language == "zh" else "zh"
         self._apply_live_preferences(replace(self.preferences, language=next_lang))
-
-    def action_cursor_down(self) -> None:
-        focused = self.focused
-        if isinstance(focused, (RichLog, VerticalScroll)):
-            focused.scroll_relative(y=1, animate=False, immediate=True)
-        elif isinstance(focused, DataTable):
-            focused.action_cursor_down()
-        else:
-            self.query_one("#session-list", ListView).action_cursor_down()
-
-    def action_cursor_up(self) -> None:
-        focused = self.focused
-        if isinstance(focused, (RichLog, VerticalScroll)):
-            focused.scroll_relative(y=-1, animate=False, immediate=True)
-        elif isinstance(focused, DataTable):
-            focused.action_cursor_up()
-        else:
-            self.query_one("#session-list", ListView).action_cursor_up()
-
-    def action_next_match(self) -> None:
-        if (
-            self.query_one("#detail-tabs", Tabs).active == "terminal-tab"
-            and not self.query_one(TerminalPanel).next_match(1)
-        ):
-            self._set_status_message(t("status.no_terminal_matches", self.language))
-
-    def action_previous_match(self) -> None:
-        if (
-            self.query_one("#detail-tabs", Tabs).active == "terminal-tab"
-            and not self.query_one(TerminalPanel).next_match(-1)
-        ):
-            self._set_status_message(t("status.no_terminal_matches", self.language))
-
-    async def action_toggle_grouped(self) -> None:
-        self.grouped = not self.grouped
-        self._set_status_message(
-            t("status.view_grouped" if self.grouped else "status.view_flat", self.language)
-        )
-        await self._rebuild_navigation()
-
-    async def action_toggle_hidden(self) -> None:
-        self.show_hidden = not self.show_hidden
-        self._update_header()
-        self._set_status_message(
-            t("status.showing_all" if self.show_hidden else "status.showing_active", self.language)
-        )
-        await self._rebuild_navigation()
-
-    def action_show_tab(self, name: str) -> None:
-        if name == "diagnosis":
-            name = "activity"
-        if name not in {"activity", "terminal"} or self.screen.has_class("too-small"):
-            return
-        if self.zoom_mode == "navigation":
-            self._set_zoom("")
-        opening = self.compact and not self.compact_detail
-        self._open_compact_detail()
-        tabs = self.query_one("#detail-tabs", Tabs)
-        same_tab = tabs.active == f"{name}-tab"
-        tabs.active = f"{name}-tab"
-        self._activate_detail(name == "terminal")
-        if self.compact or name == "terminal":
-            self._focus_detail()
-        if opening and same_tab:
-            self._schedule_detail_reflow()
-        self._update_shortcut_footer()
-
-    def _zoom_area(self) -> str:
-        focused = self.focused
-        if focused is not None and any(
-            node.id == "navigation" for node in focused.ancestors_with_self
-        ):
-            return "navigation"
-        return "inspector"
 
     def _set_zoom(self, mode: str) -> None:
         log = self.query_one("#activity-panel", RichLog)
