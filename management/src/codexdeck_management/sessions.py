@@ -60,6 +60,7 @@ from .session.index import missing_session_ids as missing_session_ids
 from .session.index import read_thread_names as read_thread_names
 from .session.index import rebuild_session_index as rebuild_session_index
 from .session.index import scoped_thread_names as scoped_thread_names
+from .session.listing import cmd_list
 from .session.prune import (
     cmd_delete,
     cmd_prune_atomic,
@@ -97,18 +98,17 @@ from .session.store import fmt_ts as fmt_ts
 from .session.store import local_state_db as local_state_db
 from .session.store import open_sqlite_ro as open_sqlite_ro
 from .session.store import resolve_codex_bin as resolve_codex_bin
+from .session.sync import _session_tree as _session_tree
+from .session.sync import cmd_align_homes as cmd_align_homes
+from .session.sync import cmd_sync_homes as cmd_sync_homes
+from .session.sync import sync_home_scope as sync_home_scope
 from .session.targets import filter_shared_targets as filter_shared_targets
 from .session.targets import recheck_deletion as recheck_deletion
-from .sessions_list import cmd_list
-from .sessions_sync import _session_tree as _session_tree
-from .sessions_sync import cmd_align_homes as cmd_align_homes
-from .sessions_sync import cmd_sync_homes as cmd_sync_homes
-from .sessions_sync import sync_home_scope as sync_home_scope
-from .sessions_visibility import detect_target_provider as detect_target_provider
+from .session.visibility import detect_target_provider as detect_target_provider
 
 
 def cmd_vacuum(args: argparse.Namespace) -> int:
-    from .sessions_vacuum import run
+    from .session.vacuum import run
 
     return run(args)
 

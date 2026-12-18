@@ -5,15 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 
-from .session.catalog import (
+from .catalog import (
     classified_libraries,
     collect_descendant_subagents,
     library_key,
     session_catalogs,
 )
-from .session.index import repair_rollout_locations
-from .session.scope import managed_session_homes, related_homes
-from .session.store import (
+from .index import repair_rollout_locations
+from .scope import managed_session_homes, related_homes
+from .store import (
     CATEGORY_LABELS,
     CATEGORY_ORDER,
     ThreadRecord,

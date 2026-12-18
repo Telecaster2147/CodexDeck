@@ -11,9 +11,9 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from .session.catalog import indexed_rollout, session_files
-from .session.store import _truncate, find_state_db, open_sqlite_ro
-from .sessions_metadata import build_patched_session_meta_line, patch_rollout_line1_inplace
+from .catalog import indexed_rollout, session_files
+from .metadata import build_patched_session_meta_line, patch_rollout_line1_inplace
+from .store import _truncate, find_state_db, open_sqlite_ro
 
 
 def detect_target_provider(codex_home: Path, explicit: str | None = None) -> tuple[str, str]:

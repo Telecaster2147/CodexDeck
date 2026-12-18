@@ -8,7 +8,7 @@ from pathlib import Path
 
 from codex_auto.sqlite_space import allocated_bytes, compact, disk_bytes
 
-from . import sessions
+from .. import sessions
 
 
 def scope(args):

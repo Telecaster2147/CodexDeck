@@ -34,7 +34,7 @@ def test_preview_includes_wal_and_reports_busy_without_data_loss(sandbox, capsys
 
 
 def test_vacuum_releases_lock_between_databases(sandbox, monkeypatch, capsys):
-    from codexdeck_management import sessions_vacuum
+    from codexdeck_management.session import vacuum as sessions_vacuum
 
     seen = []
     original = sessions_vacuum._compact
