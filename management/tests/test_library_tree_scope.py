@@ -72,17 +72,10 @@ def test_library_action_explains_what_selection_controls(tmp_path, monkeypatch):
             page._loaded(library_data.read_library())
             action = page.query_one("#library-action", Select)
             hint = page.query_one("#library-action-hint", Static)
-            action.value = "prune"
+            assert action.value == "delete"
             await pilot.pause()
-            screen = "\n".join(line.text for line in app.screen._compositor.render_strips())
-            assert "codex-s prune -e" in screen and "不按筛选或勾选" in screen
-            assert "删除自动评审、旁聊、已归档会话、缺文件记录" in screen
             assert hint.region.height == 2
-            page._preview()
-            assert requests.pop() == {"op": "prune", "home": None}
-            page.query_one("#library-home", Select).value = str(root)
-            await pilot.pause()
-            assert "共享副本" in str(hint.content) and "codex-s prune -e" not in str(hint.content)
+            assert "当前行" in str(hint.content)
             css_vars = app.get_css_variables()
             yellow = Color.parse(css_vars["warning"])
             danger = Color.parse(css_vars["error"])
@@ -99,8 +92,7 @@ def test_library_action_explains_what_selection_controls(tmp_path, monkeypatch):
                 else:
                     assert hint.styles.color == yellow, op
                 assert page.query_one("#library-subagents").display == (op == "delete")
-                assert page.query_one("#library-history").display == (op in {"sync", "align"})
-            assert "当前行" in str(hint.content)
+                assert page.query_one("#library-this-tree").display == (op in {"prune-subagents", "repair-spawn-index"})
             action.value = "prune-subagents"
             await pilot.pause()
             assert "仅所选主会话树" in str(hint.content)
@@ -109,18 +101,15 @@ def test_library_action_explains_what_selection_controls(tmp_path, monkeypatch):
             assert "全部主会话树" in str(hint.content)
             page.apply_language("en")
             assert "All trees" in str(hint.content)
-            action.value = "prune"
-            await pilot.pause()
-            assert "archives" in str(hint.content)
 
             # Under library-tight (50x20), hint stays 1 line in both zh & en without crushing table.
             await pilot.resize_terminal(50, 20)
             await pilot.pause(0.05)
             assert hint.region.height == 1
-            assert "archives" in str(hint.tooltip)
+            assert "All trees" in str(hint.tooltip)
             page.apply_language("zh")
             await pilot.pause(0.05)
             assert hint.region.height == 1
-            assert "删除自动评审" in str(hint.tooltip)
+            assert "全部主会话树" in str(hint.tooltip)
 
     asyncio.run(check())

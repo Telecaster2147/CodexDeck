@@ -766,6 +766,7 @@ class LibraryPage(Container):
         ]
 
     def refresh_page(self) -> None:
+        self._ensure_initial_table_focus()
         if self._library is None:
             self._load()
 
@@ -819,11 +820,7 @@ class LibraryPage(Container):
         self._action_hint()
         self._draw()
         self.call_after_refresh(self._sync_table_layout)
-        if not library.entries:
-            self._status(
-                "No sessions in selected Home scope." if self._lang == "en" else "当前 Home 范围没有会话记录。"
-            )
-        elif str(self.query_one("#library-status", Static).content) in {
+        if str(self.query_one("#library-status", Static).content) in {
             "正在读取会话索引。",
             "Reading session index...",
         }:
@@ -836,11 +833,9 @@ class LibraryPage(Container):
         arrow = "▾" if expanded else "▸"
         en = self._lang == "en"
         if self._is_tight():
-            text = "Idx" if en else "索引"
-        elif self._is_narrow_split():
-            text = "Index" if en else "索引"
+            text = "Sync" if en else "同步"
         else:
-            text = "Index Status" if en else "索引状态"
+            text = "Per-Home Sync Status" if en else "各 Home 同步状态"
         self._set_button_label("#library-health-toggle", f"{arrow} {text}")
         self.query_one("#library-health-toggle", Button).set_class(expanded, "health-open")
 
@@ -878,6 +873,7 @@ class LibraryPage(Container):
         in_main = self._in_main_tree()
         has_branches = bool(self._branch_roots)
         btn.disabled = not (in_main and has_branches)
+        btn.display = in_main and has_branches
         expanded = self._all_branches_expanded()
         tight = self._is_tight()
         en = self._lang == "en"
@@ -896,6 +892,7 @@ class LibraryPage(Container):
         if not self.children:
             return
         selected_count = len(self._checked)
+        self.query_one("#library-select-none", Button).display = bool(selected_count)
         if selected_count:
             prefix = f"{selected_count} sel · " if self._lang == "en" else f"已选 {selected_count} · "
         else:
@@ -941,11 +938,11 @@ class LibraryPage(Container):
 
     def _empty_state_message(self, all_in_home: list[Entry], cat_has_any: bool, category: str, workspace: str) -> str:
         en = self._lang == "en"
-        if not all_in_home:
+        if not all_in_home or (category in {"main", "all"} and not cat_has_any and not workspace):
             return (
-                "No sessions in selected Home scope."
+                "No sessions in current scope. Run codex or codex-auto in a terminal and conversations will appear here."
                 if en
-                else "当前 Home 范围内没有会话记录。"
+                else "当前范围暂无会话。在终端运行 codex 或 codex-auto 后，历史对话会出现在这里。"
             )
         if workspace and cat_has_any:
             return (
@@ -1057,7 +1054,7 @@ class LibraryPage(Container):
             self._details = None
             self._details_lang = ""
             self._command = ""
-            self._reset_detail(empty_reason)
+            self._reset_detail("" if not display_rows else None)
             self.query_one("#library-area").remove_class("show-details")
         elif self._details is None:
             self._reset_detail()
@@ -1216,7 +1213,6 @@ class LibraryPage(Container):
         options = {
             "library-subagents": op == "delete",
             "library-this-tree": tree,
-            "library-history": op in {"sync", "align"},
         }
         for key, enabled in options.items():
             self.query_one(f"#{key}", Checkbox).display = enabled
@@ -1235,18 +1231,13 @@ class LibraryPage(Container):
                 scope += " · All trees" if en else " · 全部主会话树"
         elif op == "delete":
             scope = "Selection" if en else "按选择删除"
-        else:
-            if op == "prune":
-                scope = prune_hint(self._lang, selected)
-            scope += " · Ignores row filters and checks" if en else " · 不按筛选或勾选"
-        desc = op_description(op, self._lang)
+        desc = _operation_desc(op, self._lang)
         hint = self.query_one("#library-action-hint", Static)
         hint.set_class(op in _SAFE_OPERATIONS, "hint-safe")
         hint.set_class(op in _DANGER_OPERATIONS, "hint-danger")
         hint.tooltip = f"{scope}\n{desc}"
         if tight:
-            compact_scope = scope.replace(" · Ignores row filters and checks", " · Ignores filters")
-            hint.update(f"{compact_scope} · {desc}" if op == "delete" else compact_scope)
+            hint.update(f"{scope} · {desc}" if op == "delete" else scope)
         else:
             hint.update(f"{scope}\n{desc}")
 
@@ -1580,8 +1571,8 @@ class LibraryPage(Container):
         self._draw()
 
     def on_resize(self) -> None:
+        self._apply_pending_table_focus()
         old_tight = self.has_class("library-tight")
-        old_narrow_split = self._narrow_split
         self._sync_responsive_classes()
         if not self.has_class("library-narrow-bar"):
             self.remove_class("show-options")
@@ -1589,7 +1580,7 @@ class LibraryPage(Container):
             self.query_one("#library-area").remove_class("show-details")
             if self._current is not None and not self._details_match(self._current):
                 self._schedule_auto_preview(self._current)
-        if old_tight != self.has_class("library-tight") or old_narrow_split != self._narrow_split:
+        if old_tight != self.has_class("library-tight"):
             self.apply_language(self._lang)
         self.call_after_refresh(self._sync_table_layout)
 
@@ -1703,16 +1694,14 @@ class LibraryPage(Container):
             self._delete(selected)
             return
         step = {"op": operation, "home": str(selected) if selected else None}
-        if operation in {"sync", "align"}:
-            step["history"] = self.query_one("#library-history", Checkbox).value
         if operation in {"repair-spawn-index", "prune-subagents"}:
             if self.query_one("#library-this-tree", Checkbox).value:
                 tree = self._selected_tree(selected)
                 if not tree:
                     self._status(
-                        "Select Main Tree and a root. For missing indexes, preview Align session indexes on F4."
+                        "Select Main Threads and a root. For missing indexes, preview Align session indexes on F4."
                         if self._lang == "en"
-                        else "选「主会话树」并定位主会话，缺索引到 F4 补齐。"
+                        else "请先切换到「主会话（含子代理）」并定位主会话；缺索引请到 F4 补齐。"
                     )
                     return
                 home, thread = tree
@@ -1725,7 +1714,6 @@ class LibraryPage(Container):
     def choose(self, event: Button.Pressed) -> None:
         name = event.button.id
         actions = {
-            "library-guide": lambda: show_page_help(self, OPERATIONS, _category_options(self._lang)),
             "library-refresh": self._load,
             "library-return": self.action_show_library,
             "library-select-all": self.action_select_all_matching,
