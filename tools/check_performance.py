@@ -20,6 +20,7 @@ from tools.benchmark_core import (  # noqa: E402
     session_scale_benchmark,
     terminal_identity_churn_benchmark,
 )
+from tools.benchmark_engine import engine_benchmark, scheduler_benchmark  # noqa: E402
 
 
 def evaluate(
@@ -37,9 +38,8 @@ def evaluate(
     if rollout is not None:
         if rollout.get("repeatable_result") is not True:
             failures.append("rollout_burst.repeatable_result: semantic output changed between runs")
-        visible = rollout.get("visible_consequence", {})
-        if not isinstance(visible, dict) or visible.get("updates_omitted") != 0:
-            failures.append("rollout_burst.visible_consequence: updates were omitted")
+        if rollout.get("updates_omitted") != 0:
+            failures.append("rollout_burst.updates_omitted: updates were omitted")
     return failures
 
 
@@ -59,6 +59,8 @@ def main() -> int:
             "full_20": session_scale_benchmark(root, 20),
             "full_50": session_scale_benchmark(root, 50),
             "fast_refresh": fast_refresh_benchmark(root),
+            "engine": engine_benchmark(root / "engine"),
+            "scheduler": scheduler_benchmark(root / "scheduler"),
             "regular_file_tail": regular_file_tail_benchmark(root),
             "rollout_burst": multi_rollout_burst_benchmark(root, 50),
             "terminal_identity_churn": terminal_identity_churn_benchmark(),

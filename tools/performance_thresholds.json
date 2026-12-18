@@ -15,10 +15,7 @@
     "p95_seconds": 0.25,
     "p99_seconds": 0.5,
     "max_backlog_age_seconds": 0.1,
-    "budget_exceeded_count": 0,
-    "skipped_ticks": 0,
-    "coalesced_ticks": 0,
-    "snapshot_age_seconds": 0.5
+    "budget_exceeded_count": 0
   },
   "regular_file_tail": {
     "p95_seconds": 0.02,
@@ -31,5 +28,15 @@
   "terminal_identity_churn": {
     "runtime_seconds": 5.0,
     "tracemalloc_peak_mib": 128.0
+  },
+  "scheduler": {
+    "skipped_ticks": 8,
+    "coalesced_ticks": 8,
+    "snapshot_age_seconds": 0.5
+  },
+  "engine": {
+    "all_p95_seconds": 0.5,
+    "full_p95_seconds": 1.0,
+    "tracemalloc_peak_mib": 128
   }
 }

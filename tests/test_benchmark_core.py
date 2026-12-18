@@ -112,7 +112,8 @@ class BenchmarkContractTests(unittest.TestCase):
             self.assertGreaterEqual(result["p99_seconds"], result["p95_seconds"])
         self.assertIn("peak_memory_mib", results[0])
         self.assertIn("budget_exceeded_count", results[1])
-        self.assertIn("snapshot_age_seconds", results[1])
+        self.assertNotIn("snapshot_age_seconds", results[1])
+        self.assertIn("tracemalloc_seconds", results[0])
 
     def test_production_engine_and_scheduler_measurement(self) -> None:
         with TemporaryDirectory() as directory:
@@ -136,7 +137,7 @@ class BenchmarkContractTests(unittest.TestCase):
             "rollout_burst": {
                 "runtime_seconds": 0.1,
                 "repeatable_result": False,
-                "visible_consequence": {"updates_omitted": 0},
+                "updates_omitted": 0,
             }
         }
         failures = evaluate(results, {"rollout_burst": {"runtime_seconds": 1.0}})

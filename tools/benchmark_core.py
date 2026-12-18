@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TypeVar
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from codexdeck.codex.file_tail import RegularFileTailCollector  # noqa: E402
@@ -40,6 +41,7 @@ from codexdeck.models import (  # noqa: E402
 from codexdeck.network.sockets import SocketCollector  # noqa: E402
 from codexdeck.state_machine import SessionStateMachine  # noqa: E402
 from codexdeck.utils import CommandError  # noqa: E402
+from tools.benchmark_engine import engine_benchmark, scheduler_benchmark  # noqa: E402
 
 T = TypeVar("T")
 
@@ -142,10 +144,6 @@ def _measurement(
         "tracemalloc_actual_bytes_read": int(traced.get("actual_bytes_read", 0)),
         "tracemalloc_parsed_records": int(traced.get("parsed_records", 0)),
         "repeatable_result": repeatable,
-        "visible_consequence": {
-            "snapshot_age_seconds": elapsed,
-            "updates_omitted": 0,
-        },
     }
 
 
@@ -230,6 +228,7 @@ def multi_rollout_burst_benchmark(root: Path, count: int = 8) -> dict[str, objec
             "actual_bytes_read": actual_bytes,
             "parsed_records": records,
             "rollout_count": count,
+            "updates_omitted": count * 200 - records,
         }
 
     return _measurement("multi_rollout_burst", sum(path.stat().st_size for path in paths), run)
@@ -245,31 +244,26 @@ def session_scale_benchmark(
     for path in paths:
         _write_rollout(path, 50)
 
-    durations = []
-    peak_mib = 0.0
-    budget_exceeded = 0
-    for repetition in range(repetitions):
-        trace = repetition == 0
-        if trace:
-            tracemalloc.start()
-        started = time.perf_counter()
+    def read_all() -> int:
         reader = RolloutReader()
-        for path in paths:
-            result = reader.read_with_activity(path)
-            budget_exceeded += int(result.activity.budget_exceeded)
-        durations.append(time.perf_counter() - started)
-        if trace:
-            _, peak = tracemalloc.get_traced_memory()
-            tracemalloc.stop()
-            peak_mib = peak / (1024 * 1024)
+        return sum(reader.read_with_activity(path).activity.budget_exceeded for path in paths)
+
+    durations = []
+    budget_exceeded = 0
+    for _ in range(repetitions):
+        elapsed, _, exceeded = measured(read_all, trace_memory=False)
+        durations.append(elapsed)
+        budget_exceeded += exceeded
+    traced_elapsed, peak, _ = measured(read_all, trace_memory=True)
     return {
-        "measurement": f"full_sample_{session_count}_sessions",
+        "measurement": f"reader_full_{session_count}_sessions",
         "session_count": session_count,
         "repetitions": repetitions,
         "p50_seconds": statistics.median(durations),
         "p95_seconds": _percentile(durations, 0.95),
         "p99_seconds": _percentile(durations, 0.99),
-        "peak_memory_mib": peak_mib,
+        "peak_memory_mib": (peak or 0) / (1024 * 1024),
+        "tracemalloc_seconds": traced_elapsed,
         "budget_exceeded_count": budget_exceeded,
     }
 
@@ -299,7 +293,7 @@ def fast_refresh_benchmark(
             backlog_ages.append(result.activity.backlog_age_seconds or 0.0)
         durations.append(time.perf_counter() - started)
     return {
-        "measurement": "fast_refresh",
+        "measurement": "reader_incremental_append",
         "session_count": session_count,
         "repetitions": repetitions,
         "p50_seconds": statistics.median(durations),
@@ -307,9 +301,6 @@ def fast_refresh_benchmark(
         "p99_seconds": _percentile(durations, 0.99),
         "max_backlog_age_seconds": max(backlog_ages, default=0.0),
         "budget_exceeded_count": budget_exceeded,
-        "skipped_ticks": 0,
-        "coalesced_ticks": 0,
-        "snapshot_age_seconds": max(durations, default=0.0),
     }
 
 
@@ -638,6 +629,8 @@ def main() -> int:
                 "full_50": session_scale_benchmark(root, 50),
                 "fast_refresh": fast_refresh_benchmark(root),
                 "regular_file_tail": regular_file_tail_benchmark(root),
+                "engine": engine_benchmark(root / "engine"),
+                "scheduler": scheduler_benchmark(root / "scheduler"),
             },
             "rollout": [
                 rollout_full_small_benchmark(root),
