@@ -301,3 +301,50 @@ def _tool_metadata(payload: dict[str, Any], item_type: str) -> dict[str, Any]:
     if status is not None:
         metadata["completion_status"] = str(status)
     return metadata
+
+
+def _collab_metadata(payload: dict[str, Any]) -> dict[str, Any]:
+    status = payload.get("status")
+    status = status.get("status") if isinstance(status, dict) else status
+    receivers = payload.get("receiver_thread_ids") or payload.get("new_thread_ids") or []
+    if not isinstance(receivers, list):
+        receivers = [receivers]
+    receiver = (
+        payload.get("receiver_thread_id")
+        or payload.get("new_thread_id")
+        or payload.get("agent_thread_id")
+    )
+    if receiver:
+        receivers.append(receiver)
+    error = payload.get("error")
+    if isinstance(error, dict):
+        error = (
+            error.get("message")
+            or error.get("detail")
+            or json.dumps(error, ensure_ascii=False, separators=(",", ":"))
+        )
+    return {
+        "sender_thread_id": str(payload.get("sender_thread_id") or ""),
+        "receiver_thread_ids": [str(item) for item in receivers if item],
+        "agent_path": str(payload.get("agent_path") or ""),
+        "nickname": str(payload.get("agent_nickname") or payload.get("nickname") or ""),
+        "role": str(payload.get("agent_role") or payload.get("role") or ""),
+        "model": str(payload.get("model") or ""),
+        "reasoning_effort": str(payload.get("reasoning_effort") or ""),
+        "status": str(status or ""),
+        "error": redact_sensitive(str(error or "")),
+        **_timing(payload),
+    }
+
+
+def _model_metadata(payload: dict[str, Any]) -> dict[str, Any]:
+    collaboration = payload.get("collaboration_mode")
+    collaboration = collaboration if isinstance(collaboration, dict) else {}
+    settings = collaboration.get("settings")
+    settings = settings if isinstance(settings, dict) else {}
+    return {
+        "model": str(payload.get("model") or settings.get("model") or ""),
+        "reasoning_effort": str(
+            payload.get("reasoning_effort") or settings.get("reasoning_effort") or ""
+        ),
+    }
