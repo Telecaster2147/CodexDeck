@@ -29,7 +29,9 @@ from .i18n import (
 from .maintenance_guidance import next_steps, result_heading
 from .maintenance_history_view import HISTORY_TOOLS, RECOVERY_TOOL
 from .maintenance_summary import _app_lang as _app_lang
+from .maintenance_summary import _collect_protected as _collect_protected
 from .maintenance_summary import _is_monochrome as _is_monochrome
+from .maintenance_summary import _plan_metrics as _plan_metrics
 from .maintenance_summary import _result_homes as _result_homes
 from .maintenance_summary import _theme_colors as _theme_colors
 from .maintenance_summary import describe as describe
@@ -69,95 +71,6 @@ def _refresh_select_options(selector: Select, options: list[tuple[str, str]], ta
             selector.query_one("SelectCurrent").update(label)
         except NoMatches:
             pass
-
-
-def _plan_metrics(plans: list[dict]) -> dict[str, int]:
-    homes: set[str] = set()
-    targets = 0
-    files = 0
-    reclaim_bytes = 0
-    for plan in plans:
-        homes.update(plan.get("scope", []))
-        estimate = plan.get("estimate") or {}
-        op = plan["step"]["op"]
-        if estimate:
-            targets += int(estimate.get("target_count", 0))
-            files += int(estimate.get("files", 0))
-            reclaim_bytes += int(estimate.get("bytes", 0))
-            continue
-        for row in backend.library_rows(plan.get("details")):
-            if op == "clean":
-                targets += len(row.get("targets", []))
-            elif op == "vacuum":
-                v_targets = row.get("targets", [])
-                targets += len(v_targets)
-                files += len(v_targets)
-                reclaim_bytes += sum(int(item.get("estimated_reclaim", 0)) for item in v_targets)
-            elif op == "dedup-installs":
-                d_targets = row.get("targets", [])
-                targets += len(d_targets)
-                files += len(d_targets)
-                reclaim_bytes += int(row.get("estimated_reclaim", 0))
-            elif op == "sync":
-                targets += len(row.get("links", [])) + sum(
-                    int(count) for count in row.get("missing_indexes", {}).values()
-                )
-                files += sum(len(item.get("files", [])) for item in row.get("links", []))
-            elif op == "align":
-                targets += sum(
-                    int(row.get(key, 0) or 0)
-                    for key in (
-                        "missing_indexes",
-                        "thread_names_pending",
-                        "rollout_locations",
-                        "goals",
-                        "subagent_history_pending",
-                        "total_pending_fixes",
-                    )
-                )
-                files += len(row.get("rollout_fixes", []))
-            elif op == "repair-spawn-index":
-                targets += sum(int(row.get(key, 0) or 0) for key in ("rows", "edges", "history"))
-    return {
-        "steps": len(plans),
-        "homes": len(homes),
-        "targets": targets,
-        "files": files,
-        "bytes": reclaim_bytes,
-    }
-
-
-def _collect_protected(plans: list[dict], readonly: bool, lang: str) -> list[str]:
-    norm = normalize_lang(lang)
-    strings = MAINT[norm]
-    notices: list[str] = []
-    for plan in plans:
-        op = plan["step"]["op"]
-        for row in backend.library_rows(plan.get("details")):
-            if op in backend.PRUNE | {"delete", "prune-subagents"}:
-                for tid, reason in row.get("skipped_shared", {}).items():
-                    notices.append(f"• {tid} · {reason}")
-                if row.get("protected"):
-                    summary = ", ".join(
-                        f"{key}: {value}" for key, value in row["protected"].items()
-                    )
-                    prefix = "受保护类别" if norm == "zh" else "Protected categories"
-                    notices.append(f"• {prefix}: {summary}")
-            elif op == "align" and row.get("rollout_fixes"):
-                count = len(row["rollout_fixes"])
-                notices.append(
-                    f"• 将修改 {count} 个 JSONL 首行（可能影响共享会话正文）。"
-                    if norm == "zh"
-                    else f"• Will update line 1 of {count} JSONL file(s) (may affect shared threads)."
-                )
-    if any(
-        item["step"]["op"] == "prune-empty" and not item.get("estimate", {}).get("target_count")
-        for item in plans
-    ):
-        notices.append(f"• {strings['empty_readonly_note']}")
-    if not readonly and any(item["step"]["op"] == "clean" for item in plans):
-        notices.append(f"• {strings['clean_warning']}")
-    return list(dict.fromkeys(notices))
 
 
 def _format_step_detail(
