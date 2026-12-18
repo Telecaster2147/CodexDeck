@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from codexdeck.models import MonitorSnapshot
 from codexdeck.preferences import CodexDeckPreferences
-from codexdeck.presentation.tui import textual_app
+from codexdeck.presentation.tui import monitor_navigation
 from test_dashboard import Engine, _setup_sandbox
 
 from codexdeck_management import dashboard
@@ -31,7 +31,7 @@ def test_page_switch_skips_hidden_navigation_and_refreshes_quota_once(tmp_path, 
             await pilot.press("f2")
             await pilot.pause()
             assert len(quota_refreshes) == 1
-            with patch.object(textual_app, "navigation_rows", wraps=textual_app.navigation_rows) as rows:
+            with patch.object(monitor_navigation, "navigation_rows", wraps=monitor_navigation.navigation_rows) as rows:
                 await app._clock_tick()
                 app._apply_snapshot(MonitorSnapshot("next", 2.0, []))
                 await pilot.pause()
