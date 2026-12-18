@@ -293,3 +293,33 @@ class LibraryChromeMixin:
         self._draw()
         if self._details is not None and self._details.key in self._visible:
             self._open_detail(self._details, focus_inspector=False)
+
+    def footer_hints(self, lang: str) -> tuple[tuple[str, str, str], ...]:
+        en = lang == "en"
+        if self.has_class("empty-only"):
+            return (
+                ("Space", "Mark" if en else "选中", "space"),
+                ("a", "Visible" if en else "可见", "a"),
+                ("A", "All" if en else "全选", "A"),
+                ("p", "Prune" if en else "预览清理", "p"),
+                ("/", "Filter" if en else "筛选", "slash"),
+                ("?", "Help" if en else "帮助", "question_mark"),
+            )
+        if self._in_main_tree():
+            return (
+                ("Space", "Mark" if en else "选中", "space"),
+                ("e", "Branch" if en else "子代理", "e"),
+                ("E", "All" if en else "全展开", "E"),
+                ("p", "Preview" if en else "预览", "p"),
+                ("/", "Filter" if en else "筛选", "slash"),
+                ("y", "Copy ID" if en else "复制ID", "y"),
+                ("?", "Help" if en else "帮助", "question_mark"),
+            )
+        return (
+            ("Space", "Mark" if en else "选中", "space"),
+            ("a", "Visible" if en else "可见", "a"),
+            ("p", "Preview" if en else "预览", "p"),
+            ("/", "Filter" if en else "筛选", "slash"),
+            ("y", "Copy ID" if en else "复制ID", "y"),
+            ("?", "Help" if en else "帮助", "question_mark"),
+        )
