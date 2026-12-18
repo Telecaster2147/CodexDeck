@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import filecmp
 import os
+import shutil
 import stat as stat_mode
+import tempfile
 from pathlib import Path
 
 from .sessions_scope import SHARED_SESSION_DIRS
@@ -71,3 +73,33 @@ def _sync_plan(source: Path, targets: list[Path]) -> list[tuple[Path, Path, list
         if dest.is_dir():
             raise ValueError(f"会话文件与目录冲突：{dest}")
     return plans
+
+
+def _install_session_links(plans: list[tuple[Path, Path, list[Path]]]) -> list[Path]:
+    backups = []
+    for entry, root, additions in plans:
+        root.mkdir(mode=0o700, exist_ok=True)
+        for rel in additions:
+            dest = root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".sync-") as staged:
+                shutil.copy2(entry / rel, staged.name)
+                os.link(staged.name, dest)
+        saved = None
+        if entry.exists():
+            backup = Path(tempfile.mkdtemp(prefix=".session-sync-backup-", dir=entry.parent))
+            saved = backup / entry.name
+            entry.rename(saved)
+        try:
+            entry.symlink_to(root, target_is_directory=True)
+        except OSError:
+            if saved is not None:
+                saved.rename(entry)
+            raise
+        if saved is not None:
+            if any(saved.iterdir()):
+                backups.append(saved)
+            else:
+                saved.rmdir()
+                saved.parent.rmdir()
+    return backups

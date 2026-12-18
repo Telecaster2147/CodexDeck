@@ -18,12 +18,10 @@ import io
 import json
 import os
 import re
-import shutil
 import sqlite3 as sqlite3
 import stat as stat_mode
 import subprocess
 import sys
-import tempfile
 import time as time
 import tomllib
 import uuid
@@ -107,8 +105,8 @@ from .sessions_store import fmt_ts as fmt_ts
 from .sessions_store import local_state_db as local_state_db
 from .sessions_store import open_sqlite_ro as open_sqlite_ro
 from .sessions_store import resolve_codex_bin as resolve_codex_bin
+from .sessions_sync import _install_session_links, _sync_plan
 from .sessions_sync import _session_tree as _session_tree
-from .sessions_sync import _sync_plan
 from .sessions_targets import filter_shared_targets as filter_shared_targets
 from .sessions_targets import recheck_deletion as recheck_deletion
 from .sessions_visibility import (
@@ -121,36 +119,6 @@ def cmd_vacuum(args: argparse.Namespace) -> int:
     from .sessions_vacuum import run
 
     return run(args)
-
-
-def _install_session_links(plans: list[tuple[Path, Path, list[Path]]]) -> list[Path]:
-    backups = []
-    for entry, root, additions in plans:
-        root.mkdir(mode=0o700, exist_ok=True)
-        for rel in additions:
-            dest = root / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".sync-") as staged:
-                shutil.copy2(entry / rel, staged.name)
-                os.link(staged.name, dest)
-        saved = None
-        if entry.exists():
-            backup = Path(tempfile.mkdtemp(prefix=".session-sync-backup-", dir=entry.parent))
-            saved = backup / entry.name
-            entry.rename(saved)
-        try:
-            entry.symlink_to(root, target_is_directory=True)
-        except OSError:
-            if saved is not None:
-                saved.rename(entry)
-            raise
-        if saved is not None:
-            if any(saved.iterdir()):
-                backups.append(saved)
-            else:
-                saved.rmdir()
-                saved.parent.rmdir()
-    return backups
 
 
 def cmd_align_homes(args: argparse.Namespace) -> int:
