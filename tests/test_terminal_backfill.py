@@ -298,3 +298,78 @@ class BackfillTests(unittest.TestCase):
             self.assertIn(str(path), reader.terminal_metadata_saturated)
             self.assertGreaterEqual(first_dropped, 4)
             self.assertGreater(reader.terminal_metadata_dropped[str(path)], first_dropped)
+
+    def test_later_unknown_process_can_start_backfill_after_bootstrap(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rollout.jsonl"
+            initial = [
+                {
+                    "timestamp": "2026-07-17T00:00:00Z",
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call",
+                        "call_id": "call-start",
+                        "name": "exec_command",
+                        "arguments": json.dumps(
+                            {"cmd": "python worker.py", "workdir": "/workspace-a"}
+                        ),
+                    },
+                },
+                {
+                    "timestamp": "2026-07-17T00:00:01Z",
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call_output",
+                        "call_id": "call-start",
+                        "output": (
+                            "Script running with cell ID 321\nWall time 1 seconds\nOutput:\nready\n"
+                        ),
+                    },
+                },
+            ]
+            initial.extend(
+                {
+                    "timestamp": "2026-07-17T00:00:02Z",
+                    "type": "event_msg",
+                    "payload": {"type": "token_count", "padding": "x" * 120},
+                }
+                for _ in range(20)
+            )
+            path.write_text("".join(json.dumps(record) + "\n" for record in initial))
+
+            with patch("codexdeck.codex.rollout.MAX_SESSION_TAIL", 700):
+                reader = RolloutReader()
+                first = reader.read_with_activity(path)
+                self.assertEqual(first.terminal_updates, ())
+
+                later = [
+                    {
+                        "timestamp": "2026-07-17T00:00:03Z",
+                        "type": "response_item",
+                        "payload": {
+                            "type": "function_call",
+                            "call_id": "call-poll",
+                            "name": "write_stdin",
+                            "arguments": json.dumps({"session_id": 321, "chars": ""}),
+                        },
+                    },
+                    {
+                        "timestamp": "2026-07-17T00:00:04Z",
+                        "type": "response_item",
+                        "payload": {
+                            "type": "function_call_output",
+                            "call_id": "call-poll",
+                            "output": "request complete\n",
+                        },
+                    },
+                ]
+                with path.open("a") as handle:
+                    handle.write("".join(json.dumps(record) + "\n" for record in later))
+                result = reader.read_with_activity(path)
+
+        store = TerminalStore()
+        store.apply("session", result.terminal_updates)
+        terminal = store.summaries("session")[0]
+        self.assertEqual(terminal.process_id, "321")
+        self.assertEqual(terminal.command, "python worker.py")
+        self.assertEqual(terminal.cwd, "/workspace-a")
