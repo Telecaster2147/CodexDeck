@@ -7,6 +7,7 @@ import filecmp
 import io
 import json
 import os
+import re
 import shutil
 import stat as stat_mode
 import tempfile
@@ -211,3 +212,38 @@ def cmd_align_homes(args: argparse.Namespace) -> int:
     if args.json and results:
         print(json.dumps(results if args.align_all else results[0], ensure_ascii=False, indent=2))
     return status
+
+
+def sync_home_scope(args: argparse.Namespace) -> list[Path]:
+    source = args.codex_home
+    targets = []
+    if args.all_homes:
+        if args.targets:
+            raise ValueError("--all 与指定目标 Home 二选一")
+        if source != (Path.home() / ".codex").resolve():
+            raise ValueError("--all 请明确指定主 Home：--codex-home ~/.codex")
+        managed = Path.home() / ".multicodex"
+        if managed.is_symlink():
+            raise ValueError("~/.multicodex 必须是实际目录")
+        if managed.is_dir():
+            targets = sorted(
+                path.resolve() for path in managed.iterdir()
+                if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", path.name)
+                and not path.is_symlink() and path.is_dir()
+            )
+    for value in args.targets:
+        if value == ".codex":
+            path = Path.home() / value
+        elif re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", value):
+            path = Path.home() / ".multicodex" / value
+        else:
+            path = Path(value).expanduser()
+        targets.append(path.resolve())
+    if not targets:
+        raise ValueError("没有可同步的子 Home，请指定目标或使用 --all")
+    homes = [source, *targets]
+    if len(set(homes)) != len(homes) or any(not home.is_dir() for home in homes):
+        raise ValueError("请指定不同且已存在的 Codex Home")
+    if any(home in other.parents for home in homes for other in homes):
+        raise ValueError("Codex Home 不能互相嵌套")
+    return homes
