@@ -1437,18 +1437,20 @@ def check_local_databases(home: Path) -> None:
             raise ValueError(f"索引和数据库必须是各 Home 的独立本地文件：{path}")
 
 
-def filter_shared_targets(args: argparse.Namespace, targets: list[ThreadRecord]) -> list[ThreadRecord]:
+def filter_shared_targets(args: argparse.Namespace, targets: list[ThreadRecord], *,
+                          scope=None) -> list[ThreadRecord]:
     home = args.codex_home
-    homes = related_homes(home)
+    homes = related_homes(home) if scope is None else scope[0]
     args.affected_homes = [str(item) for item in homes]
     args.skipped_shared = {}
     args.review_owners = {}
     if not targets:
         return targets
-    files = session_catalogs(homes)
+    files = session_catalogs(homes) if scope is None else scope[1]
+    libraries = read_libraries(homes, files) if scope is None else scope[2]
     by_id: dict[str, list[ThreadRecord]] = {}
     edges: dict[str, set[str]] = {}
-    for _, records, _, parents in read_libraries(homes, files).values():
+    for _, records, _, parents in libraries.values():
         for child, ids in parents.items():
             edges.setdefault(child, set()).update(ids)
         for rec in records:
@@ -1457,26 +1459,17 @@ def filter_shared_targets(args: argparse.Namespace, targets: list[ThreadRecord])
                 edges.setdefault(rec.id, set()).add(rec.attached_thread_parent_id)
     # A fork can depend on a file before its local index has caught up.
     unique = {library_key(h): files[h] for h in homes}
-    catalog = {path.resolve(): tid for entries in unique.values() for tid, paths in entries.items()
-               for path, _ in paths}
+    catalog = {entries.physical[path]: (tid, entries.headers[path])
+               for entries in unique.values() for tid, paths in entries.items() for path, _ in paths}
     forks: dict[str, set[str]] = {}
     reviews = {}
-    for path, tid in catalog.items():
-        payload = _rollout_metadata(path)
-        if isinstance(parent := payload.get("forked_from_id"), str) and parent:
-            forks.setdefault(tid, set()).add(parent)
-        source = payload.get("source")
-        if (source == {"subagent": {"other": "guardian"}} and payload.get("id") == tid
-                and isinstance(payload.get("parent_thread_id"), str)):
-            reviews[tid] = payload["parent_thread_id"]
-        subagent = source.get("subagent") if isinstance(source, dict) else None
-        spawn = subagent.get("thread_spawn") if isinstance(subagent, dict) else None
-        parents = [payload.get(key) for key in ("attached_thread_parent_id", "parent_thread_id")]
-        if isinstance(spawn, dict):
-            parents.append(spawn.get("parent_thread_id"))
-        for parent in parents:
-            if isinstance(parent, str) and parent:
-                edges.setdefault(tid, set()).add(parent)
+    for tid, header in catalog.values():
+        if header.fork:
+            forks.setdefault(tid, set()).add(header.fork)
+        if header.guardian_parent is not None and header.thread_id == tid:
+            reviews[tid] = header.guardian_parent
+        if header.parents:
+            edges.setdefault(tid, set()).update(header.parents)
     protected_parents = {
         tid for tid, rows in by_id.items() if any(row.category in {"main", "other"} for row in rows)
     }
@@ -1851,19 +1844,29 @@ def plan_prune(args: argparse.Namespace, action: str, categories: tuple[str, ...
 
         state_db, records, targets = sessions_empty.plan(args)
     else:
-        state_db, records, _children, _parents = load_sessions(args.codex_home)
+        home = args.codex_home
+        homes = related_homes(home)
+        catalog = session_files(home)
+        local = load_sessions(home, catalog=catalog)
+        state_db, records, _children, _parents = local
         cat_set = set(categories)
         candidates = {rec.id: rec for rec in records if rec.category in cat_set and not rec.protected}
+        catalogs = libraries = None
+        if args.prune_all or candidates:
+            catalogs = session_catalogs(homes, seed={home: catalog})
+            libraries = {home: local, **read_libraries(homes[1:], catalogs)}
         if args.prune_all:
-            peers = related_homes(args.codex_home)[1:]
-            for _, peer_records, _, _ in read_libraries(peers, session_catalogs(peers)).values():
+            for peer in homes[1:]:
+                if peer not in libraries:
+                    continue
+                _, peer_records, _, _ = libraries[peer]
                 for rec in peer_records:
                     if rec.category in cat_set and not rec.protected:
                         existing = candidates.get(rec.id)
                         if existing is None or (not existing.rollout_exists and rec.rollout_exists):
                             candidates[rec.id] = rec
         targets = list(candidates.values())
-        targets = filter_shared_targets(args, targets)
+        targets = filter_shared_targets(args, targets, scope=(homes, catalogs, libraries))
     check_approval(args, args.codex_home, targets)
     return state_db, records, targets
 
@@ -2019,10 +2022,12 @@ def cmd_prune_subagents_all(args: argparse.Namespace) -> int:
     for scope in scopes:
         scoped = argparse.Namespace(**{**vars(args), "codex_home": scope})
         homes = related_homes(scope)
+        catalogs = session_catalogs(homes)
+        libraries = read_libraries(homes, catalogs)
         candidates: dict[str, ThreadRecord] = {}
         parents: dict[str, ThreadRecord] = {}
         descendants: dict[str, set[str]] = {}
-        for _, records, children, _ in read_libraries(homes, session_catalogs(homes)).values():
+        for _, records, children, _ in libraries.values():
             by_id = {row.id: row for row in records}
             for parent in records:
                 if parent.category != "main":
@@ -2035,7 +2040,7 @@ def cmd_prune_subagents_all(args: argparse.Namespace) -> int:
                     previous = candidates.get(child.id)
                     if previous is None or (not previous.rollout_exists and child.rollout_exists):
                         candidates[child.id] = child
-        targets = filter_shared_targets(scoped, list(candidates.values()))
+        targets = filter_shared_targets(scoped, list(candidates.values()), scope=(homes, catalogs, libraries))
         check_approval(scoped, scope, targets)
         allowed = {row.id for row in targets}
         for ids in descendants.values():
