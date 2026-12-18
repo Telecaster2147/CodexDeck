@@ -17,56 +17,75 @@ from textual.timer import Timer
 from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
 
 from . import library_data, maintenance_backend
-from .i18n import MAINT, op_description, op_label, prune_hint
+from .i18n import MAINT, op_description, op_label
 from .library_data import Entry, Library, entry_display_name
 from .maintenance import present_plans
-from .page_help import category_hint, show_page_help
+from .page_help import category_hint
 from .panel_common import MarkedCheckbox
 from .sessions import fmt_size, fmt_ts
 from .tasks import submit
 
 CATEGORIES_ZH = {
-    "main": "主会话树",
-    "all": "全部分类",
-    "empty": "空会话",
+    "main": "主会话（含子代理）",
+    "all": "全部有效会话（不含空）",
     "archived": "已归档",
-    "review": "自动评审",
-    "sidechat": "旁聊",
-    "ghost": "正文文件缺失",
-    "fork_ancestor": "Fork 祖先",
-    "other": "其他",
-    "unindexed": "索引缺失",
+    "empty": "空会话（可单独清理）",
+    "review": "[诊断] 自动评审",
+    "sidechat": "[诊断] 旁聊",
+    "ghost": "[诊断] 缺失正文",
+    "unindexed": "[诊断] 缺少索引",
+    "fork_ancestor": "[诊断] Fork 依赖",
+    "other": "[诊断] 其他",
 }
 CATEGORIES_EN = {
-    "main": "Main Tree",
-    "all": "All Sessions",
-    "empty": "Empty",
+    "main": "Main Threads",
+    "all": "All Active (excl. empty)",
     "archived": "Archived",
-    "review": "Guardian Review",
-    "sidechat": "Side Chat",
-    "ghost": "Missing file",
-    "fork_ancestor": "Fork Ancestor",
-    "other": "Other",
-    "unindexed": "Unindexed",
+    "empty": "Empty (clean separately)",
+    "review": "[Diag] Reviews",
+    "sidechat": "[Diag] Sidechats",
+    "ghost": "[Diag] Missing Files",
+    "unindexed": "[Diag] Missing Index",
+    "fork_ancestor": "[Diag] Fork Ancestors",
+    "other": "[Diag] Other",
 }
 CATEGORIES = CATEGORIES_ZH
 
 OPERATIONS = (
-    "sync",
-    "align",
-    "repair-spawn-index",
-    "prune",
-    "prune-reviews",
-    "prune-sidechats",
-    "prune-archived",
-    "prune-ghosts",
-    "prune-subagents",
     "delete",
+    "prune-subagents",
+    "repair-spawn-index",
 )
+
+_OPERATION_LABELS = {
+    "zh": {
+        "delete": "删除选中会话",
+        "prune-subagents": "清理选中树的子代理",
+        "repair-spawn-index": "修复选中树子代理索引",
+    },
+    "en": {
+        "delete": "Delete selected",
+        "prune-subagents": "Prune selected subagents",
+        "repair-spawn-index": "Repair subagent index",
+    },
+}
+
+_OPERATION_DESCRIPTIONS = {
+    "zh": {
+        "delete": "删除勾选项，未勾选时删除当前行",
+        "prune-subagents": "清理选中主会话树下的子代理与附属评审，保留主会话",
+        "repair-spawn-index": "补齐选中主会话树的子代理关系与缺失分页历史",
+    },
+    "en": {
+        "delete": "Delete checked rows, or the current row if none are checked",
+        "prune-subagents": "Prune subagents & attached reviews under tree; keep root",
+        "repair-spawn-index": "Repair subagent links & missing paged history for tree",
+    },
+}
 
 _INPUT_SAFE_ACTIONS = {"show_library"}
 _NON_TABLE_PASS_ACTIONS = {"toggle_row"}
-_SAFE_OPERATIONS = frozenset({"sync", "align", "repair-spawn-index"})
+_SAFE_OPERATIONS = frozenset({"repair-spawn-index"})
 _DANGER_OPERATIONS = frozenset({"delete"})
 
 
@@ -76,7 +95,13 @@ def _category_options(lang: str) -> list[tuple[str, str]]:
 
 
 def _operation_options(lang: str) -> list[tuple[str, str]]:
-    return [(op_label(key, lang), key) for key in OPERATIONS]
+    labels = _OPERATION_LABELS["en" if lang == "en" else "zh"]
+    return [(labels.get(key) or op_label(key, lang), key) for key in OPERATIONS]
+
+
+def _operation_desc(key: str, lang: str) -> str:
+    descs = _OPERATION_DESCRIPTIONS["en" if lang == "en" else "zh"]
+    return descs.get(key) or op_description(key, lang)
 
 
 def _tree_branches(entries: list[Entry]) -> list[tuple[Entry, list[tuple[Entry, int]]]]:
@@ -322,12 +347,11 @@ class LibraryPage(Container):
         self._base_summary = ""
         self._col_spec: tuple[tuple[str, str, int], ...] = ()
         self._status_is_error = False
-        self._narrow_split = False
+        self._pending_table_focus = False
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="library-header"):
             yield Static("会话库", id="library-summary")
-            yield Button("用法", id="library-guide", variant="primary")
             yield Button("全选 A", id="library-select-all")
             yield Button("清空 u", id="library-select-none")
         with Horizontal(id="library-filters"):
@@ -355,17 +379,18 @@ class LibraryPage(Container):
                     yield Static("移动光标自动预览，或按 Enter 查看详情。", id="library-detail")
                     yield Static("", id="library-health")
                     yield Static("", id="library-resume")
-                with Horizontal(id="library-inspector-actions"):
-                    yield Button("▸ 索引状态", id="library-health-toggle", disabled=True)
-                    yield Button("复制 ID y", id="library-copy-id", disabled=True)
-                    yield Button("复制恢复 Y", id="library-copy-resume", disabled=True)
-                    yield Button("返回 Esc", id="library-return")
+                with Vertical(id="library-inspector-actions"):
+                    yield Button("▸ 各 Home 同步状态", id="library-health-toggle", disabled=True)
+                    with Horizontal(id="library-copy-actions"):
+                        yield Button("复制 ID y", id="library-copy-id", disabled=True)
+                        yield Button("复制恢复 Y", id="library-copy-resume", disabled=True)
+                        yield Button("返回 Esc", id="library-return")
         yield Static("", id="library-action-hint", markup=False)
         with Vertical(id="library-action-bar"):
             with Horizontal(id="library-actions"):
                 yield Select(
                     _operation_options("zh"),
-                    value="repair-spawn-index",
+                    value="delete",
                     allow_blank=False,
                     compact=True,
                     id="library-action",
@@ -374,21 +399,51 @@ class LibraryPage(Container):
                 yield Button("预览 p", id="library-preview", variant="primary")
             with Horizontal(id="library-options"):
                 yield MarkedCheckbox("含子代理", compact=True, id="library-subagents")
-                yield MarkedCheckbox("仅所选树", compact=True, id="library-this-tree", value=True)
-                yield MarkedCheckbox("全量补历史", compact=True, id="library-history")
+                yield MarkedCheckbox("仅当前选中树", compact=True, id="library-this-tree", value=True)
             with Horizontal(id="empty-bar"):
                 yield Static(
                     "仅显示无对话回合的空会话 · 默认保护最近 24 小时 · 预览确认后才会清理",
                     id="empty-banner",
                 )
                 yield Button("预览清理空会话 p · 全部匹配", id="empty-preview", variant="primary")
+        yield Static("按类别全局清理与跨 Home 同步请前往 F4 维护", id="library-f4-hint", markup=False)
         yield Static("", id="library-status")
+
+    def _apply_pending_table_focus(self) -> None:
+        if not self._pending_table_focus or not self.is_mounted or not self.display:
+            return
+        table = self.query_one("#library-table", DataTable)
+        if not table.is_on_screen:
+            return
+        self._pending_table_focus = False
+        last_focus = getattr(self.app, "last_focus", None)
+        if isinstance(last_focus, dict):
+            last_focus[3] = table
+        table.focus()
+
+    def _ensure_initial_table_focus(self, *, focus_now: bool = False) -> None:
+        if not self.children:
+            return
+        table = self.query_one("#library-table", DataTable)
+        last_focus = getattr(self.app, "last_focus", None)
+        if isinstance(last_focus, dict):
+            prev = last_focus.get(3)
+            if prev is None or not prev.is_mounted or prev.disabled or not prev.is_on_screen:
+                last_focus[3] = table
+                self._pending_table_focus = True
+                if table.is_on_screen:
+                    self._apply_pending_table_focus()
+                else:
+                    self.call_after_refresh(self._apply_pending_table_focus)
+        elif focus_now:
+            table.focus()
 
     def on_mount(self) -> None:
         self._lang = "en" if getattr(self.app, "language", "zh") == "en" else "zh"
         self._sync_responsive_classes()
         self._ensure_table_columns()
         self.apply_language(self._lang)
+        self._ensure_initial_table_focus(focus_now=True)
         self.watch(self.app, "theme", self._on_theme_changed, init=False)
 
     def _on_theme_changed(self, _theme: str) -> None:
@@ -410,10 +465,6 @@ class LibraryPage(Container):
 
     def _is_wide(self) -> bool:
         return self._layout_width() >= 100
-
-    def _is_narrow_split(self) -> bool:
-        width = self._layout_width()
-        return 100 <= width < 110
 
     def _table_inner_width(self) -> int:
         table = self.query_one(DataTable)
@@ -483,7 +534,6 @@ class LibraryPage(Container):
         self.set_class(width < 100, "library-compact")
         self.set_class(width < 96, "library-narrow-bar")
         self.set_class(width < 72, "library-tight")
-        self._narrow_split = 100 <= width < 110
 
     def _set_button_label(self, selector: str, label: str) -> None:
         button = self.query_one(selector, Button)
@@ -522,11 +572,6 @@ class LibraryPage(Container):
         inspector_box.refresh()
         self.query_one("#library-workspace", Input).placeholder = "Workspace /" if en else "工作区 /"
 
-        self._set_button_label("#library-guide", "Guide" if en else "用法")
-        self.query_one("#library-guide").tooltip = (
-            "Find, resume and delete sessions. Explain filters and operations." if en
-            else "找回会话、复制恢复命令、按范围删除。点击查看所有分类和操作。"
-        )
         cat_val = self.query_one("#library-category", Select).value
         cat_key = cat_val if isinstance(cat_val, str) and cat_val else "main"
         self._set_select_options("#library-category", _category_options(self._lang), cat_key)
@@ -543,7 +588,7 @@ class LibraryPage(Container):
         )
 
         action_val = self.query_one("#library-action", Select).value
-        action_key = action_val if isinstance(action_val, str) and action_val else "repair-spawn-index"
+        action_key = action_val if isinstance(action_val, str) and action_val in OPERATIONS else "delete"
         self._set_select_options("#library-action", _operation_options(self._lang), action_key)
         self._action_hint()
 
@@ -555,6 +600,7 @@ class LibraryPage(Container):
             "#library-select-none",
             ("Clr" if tight else "Clear u") if en else ("清空" if tight else "清空 u"),
         )
+        self.query_one("#library-select-none", Button).display = bool(self._checked)
         self._set_button_label(
             "#library-refresh",
             "↻" if tight else ("Refresh r" if en else "刷新 r"),
@@ -565,13 +611,18 @@ class LibraryPage(Container):
             ("Preview" if tight else "Preview p") if en else ("预览" if tight else "预览 p"),
         )
         for cb_id, label in (
-            ("#library-subagents", "Subagents" if en else "含子代理"),
-            ("#library-this-tree", "This tree" if en else "仅所选树"),
-            ("#library-history", "Full history" if en else "全量补历史"),
+            ("#library-subagents", "Include subagents" if en else "含子代理"),
+            ("#library-this-tree", "Selected tree only" if en else "仅当前选中树"),
         ):
             cb = self.query_one(cb_id, Checkbox)
             cb.label = label
             cb.refresh(layout=True)
+
+        self.query_one("#library-f4-hint", Static).update(
+            "For global category cleanup & sync, use F4 Maintenance"
+            if en
+            else "按类别全局清理与跨 Home 同步请前往 F4 维护"
+        )
 
         if tight:
             banner_text = (
@@ -701,12 +752,12 @@ class LibraryPage(Container):
                 self.action_copy_resume,
             ),
             (
-                "Library: View Main Tree" if en else "会话库: 切换至主会话树",
+                "Library: View Main Threads" if en else "会话库: 切换至主会话（含子代理）",
                 "Show main sessions and grouped subagents" if en else "查看主会话与可折叠子代理树",
                 lambda: switch_category("main"),
             ),
             (
-                "Library: View Empty Sessions" if en else "会话库: 切换至空会话独立视图",
+                "Library: View Empty Sessions" if en else "会话库: 切换至空会话（可单独清理）",
                 "Inspect empty initialization-only sessions (24h protected)"
                 if en
                 else "查看仅初始化无回合的空会话（24h 保护）",
