@@ -11,15 +11,22 @@ from typing import Any
 from codexdeck.codex.thread_relations import ThreadAncestor, ThreadRelation
 from codexdeck.immutable import PublishedGuard
 from codexdeck.model_evidence import RUNNING_TERMINAL_STATUSES as RUNNING_TERMINAL_STATUSES
+from codexdeck.model_evidence import AdapterStatus as AdapterStatus
 from codexdeck.model_evidence import AlertStatus as AlertStatus
 from codexdeck.model_evidence import AttentionState as AttentionState
 from codexdeck.model_evidence import AxisCompleteness as AxisCompleteness
 from codexdeck.model_evidence import CapabilityMode as CapabilityMode
 from codexdeck.model_evidence import CapabilityStatus as CapabilityStatus
+from codexdeck.model_evidence import CollectorHealth as CollectorHealth
+from codexdeck.model_evidence import CommandExecutionSummary as CommandExecutionSummary
 from codexdeck.model_evidence import Confidence as Confidence
+from codexdeck.model_evidence import Diagnostic as Diagnostic
+from codexdeck.model_evidence import DiagnosticParameter as DiagnosticParameter
 from codexdeck.model_evidence import EvidenceCoverage as EvidenceCoverage
 from codexdeck.model_evidence import LifecycleState as LifecycleState
 from codexdeck.model_evidence import NetworkState as NetworkState
+from codexdeck.model_evidence import ObserverHealth as ObserverHealth
+from codexdeck.model_evidence import ProtocolCapabilities as ProtocolCapabilities
 from codexdeck.model_evidence import Provenance as Provenance
 from codexdeck.model_evidence import RecoveryState as RecoveryState
 from codexdeck.model_evidence import SessionCompleteness as SessionCompleteness
@@ -27,95 +34,6 @@ from codexdeck.model_evidence import SilenceState as SilenceState
 from codexdeck.model_evidence import StringEnum as StringEnum
 from codexdeck.model_evidence import TerminalCapability as TerminalCapability
 from codexdeck.model_evidence import UnparsedPayload as UnparsedPayload
-
-
-@dataclass(frozen=True)
-class ProtocolCapabilities:
-    turn_timing: CapabilityStatus = field(default_factory=CapabilityStatus)
-    item_timing: CapabilityStatus = field(default_factory=CapabilityStatus)
-    tool_timing: CapabilityStatus = field(default_factory=CapabilityStatus)
-    token_usage: CapabilityStatus = field(default_factory=CapabilityStatus)
-    rate_limits: CapabilityStatus = field(default_factory=CapabilityStatus)
-    collab_status: CapabilityStatus = field(default_factory=CapabilityStatus)
-    subagent_path: CapabilityStatus = field(default_factory=CapabilityStatus)
-    action_required: CapabilityStatus = field(default_factory=CapabilityStatus)
-
-
-@dataclass(frozen=True)
-class CommandExecutionSummary:
-    command_name: str = ""
-    complete: bool = False
-    reason: str = ""
-    exit_code: int | None = None
-    duration_seconds: float = 0.0
-    stdout_bytes_read: int = 0
-    stdout_bytes_retained: int = 0
-    stdout_bytes_filtered: int = 0
-    stderr_bytes_read: int = 0
-    stderr_bytes_retained: int = 0
-    stdout_lines_read: int = 0
-    stderr_lines_read: int = 0
-    records_retained: int = 0
-    records_filtered: int = 0
-    records_dropped: int = 0
-
-
-@dataclass(frozen=True)
-class CollectorHealth:
-    name: str
-    duration_seconds: float = 0.0
-    last_success_at: float | None = None
-    stale_age_seconds: float | None = None
-    consecutive_failures: int = 0
-    error: str = ""
-    budget_exceeded: bool = False
-    command: CommandExecutionSummary | None = None
-
-
-@dataclass(frozen=True)
-class ObserverHealth:
-    sample_kind: str = "full"
-    scheduled_at: float | None = None
-    started_at: float | None = None
-    completed_at: float | None = None
-    duration_seconds: float = 0.0
-    scheduling_lag_seconds: float = 0.0
-    event_loop_lag_seconds: float = 0.0
-    snapshot_age_seconds: float = 0.0
-    worker_in_flight_age_seconds: float = 0.0
-    last_success_at: float | None = None
-    skipped_ticks: int = 0
-    coalesced_ticks: int = 0
-    consecutive_overdue: int = 0
-    degraded: bool = False
-    reason: str = ""
-
-
-@dataclass(frozen=True)
-class DiagnosticParameter:
-    name: str
-    value: str | int | float | bool | None
-
-
-@dataclass(frozen=True)
-class Diagnostic:
-    code: str
-    severity: str
-    domain: str
-    source: str
-    observed_at: float | None
-    privacy_class: str
-    parameters: tuple[DiagnosticParameter, ...]
-    message_key: str
-    recovery_state: str = "active"
-
-
-class AdapterStatus(StringEnum):
-    PRESENT = "present"
-    ABSENT = "absent"
-    UNSUPPORTED = "unsupported"
-    FAILED = "failed"
-    INCOMPLETE = "incomplete"
 
 
 @dataclass(frozen=True)

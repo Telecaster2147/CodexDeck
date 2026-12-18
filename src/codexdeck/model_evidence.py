@@ -169,3 +169,92 @@ class CapabilityStatus:
     @property
     def available(self) -> bool:
         return self.mode != CapabilityMode.UNAVAILABLE
+
+
+@dataclass(frozen=True)
+class ProtocolCapabilities:
+    turn_timing: CapabilityStatus = field(default_factory=CapabilityStatus)
+    item_timing: CapabilityStatus = field(default_factory=CapabilityStatus)
+    tool_timing: CapabilityStatus = field(default_factory=CapabilityStatus)
+    token_usage: CapabilityStatus = field(default_factory=CapabilityStatus)
+    rate_limits: CapabilityStatus = field(default_factory=CapabilityStatus)
+    collab_status: CapabilityStatus = field(default_factory=CapabilityStatus)
+    subagent_path: CapabilityStatus = field(default_factory=CapabilityStatus)
+    action_required: CapabilityStatus = field(default_factory=CapabilityStatus)
+
+
+@dataclass(frozen=True)
+class CommandExecutionSummary:
+    command_name: str = ""
+    complete: bool = False
+    reason: str = ""
+    exit_code: int | None = None
+    duration_seconds: float = 0.0
+    stdout_bytes_read: int = 0
+    stdout_bytes_retained: int = 0
+    stdout_bytes_filtered: int = 0
+    stderr_bytes_read: int = 0
+    stderr_bytes_retained: int = 0
+    stdout_lines_read: int = 0
+    stderr_lines_read: int = 0
+    records_retained: int = 0
+    records_filtered: int = 0
+    records_dropped: int = 0
+
+
+@dataclass(frozen=True)
+class CollectorHealth:
+    name: str
+    duration_seconds: float = 0.0
+    last_success_at: float | None = None
+    stale_age_seconds: float | None = None
+    consecutive_failures: int = 0
+    error: str = ""
+    budget_exceeded: bool = False
+    command: CommandExecutionSummary | None = None
+
+
+@dataclass(frozen=True)
+class ObserverHealth:
+    sample_kind: str = "full"
+    scheduled_at: float | None = None
+    started_at: float | None = None
+    completed_at: float | None = None
+    duration_seconds: float = 0.0
+    scheduling_lag_seconds: float = 0.0
+    event_loop_lag_seconds: float = 0.0
+    snapshot_age_seconds: float = 0.0
+    worker_in_flight_age_seconds: float = 0.0
+    last_success_at: float | None = None
+    skipped_ticks: int = 0
+    coalesced_ticks: int = 0
+    consecutive_overdue: int = 0
+    degraded: bool = False
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class DiagnosticParameter:
+    name: str
+    value: str | int | float | bool | None
+
+
+@dataclass(frozen=True)
+class Diagnostic:
+    code: str
+    severity: str
+    domain: str
+    source: str
+    observed_at: float | None
+    privacy_class: str
+    parameters: tuple[DiagnosticParameter, ...]
+    message_key: str
+    recovery_state: str = "active"
+
+
+class AdapterStatus(StringEnum):
+    PRESENT = "present"
+    ABSENT = "absent"
+    UNSUPPORTED = "unsupported"
+    FAILED = "failed"
+    INCOMPLETE = "incomplete"
