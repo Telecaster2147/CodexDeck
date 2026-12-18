@@ -35,7 +35,6 @@ from .panel_common import CSS_PATH, Choice, ChoiceDialog
 from .panel_data import (
     PanelConfig,
     norm_lang,
-    percent,
     query_stopped,
     quota_style,
     quota_summary,
@@ -487,65 +486,6 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, Vertical):
         self._running_names = self._running_homes()
         self._quota_rows.render()
         self._show_detail()
-
-    def _cells(self, row: quota.QuotaRow) -> tuple[Text, ...]:
-        lang = self._lang()
-        result = self._progress.get(row.name)
-        raw_status = result.label if result and row.available else row.status
-        short, week = row.short, row.week
-        failed = bool(result and result.label == "查询失败")
-        stale = row.stale or failed
-        if stale:
-            short = row.previous_short if short is None else short
-            week = row.previous_week if week is None else week
-        name = row.name
-        outside = self._outside_group(row)
-        running = name in self._running_names
-        is_default = bool(self._config and row.name == self._config.default)
-        base_style = "dim" if outside else ""
-        if running:
-            name = "● " + name
-            base_style = "bold " + (base_style or self._semantic_style("cyan"))
-        name_cell = Text(name, style=base_style, overflow="ellipsis", no_wrap=True)
-        if running and outside:
-            name_cell.stylize(self._semantic_style("cyan"), 0, 1)
-        if is_default:
-            name_cell.append(" [default]" if lang == "en" else " [默认]", style="dim")
-        s_style = self._semantic_style(status_style(raw_status, in_scope=not outside))
-        short_stale = failed or row.short is None
-        week_stale = failed or row.week is None
-        short_style = self._semantic_style(quota_style(
-            short, stale=short_stale, in_scope=not outside,
-        ))
-        week_style = self._semantic_style(quota_style(
-            week, stale=week_stale, in_scope=not outside,
-        ))
-        track_style = self._track_style()
-        short_cell = (
-            subcell_bar(
-                short, track_width=self._track_width, style=short_style,
-                track_style=track_style, stale=short_stale,
-            )
-            if self._show_bars
-            else Text(percent(short, stale=short_stale), style=short_style, justify="right")
-        )
-        week_cell = (
-            subcell_bar(
-                week, track_width=self._track_width, style=week_style,
-                track_style=track_style, stale=week_stale,
-            )
-            if self._show_bars
-            else Text(percent(week, stale=week_stale), style=week_style, justify="right")
-        )
-        return (
-            name_cell,
-            Text(translate_status(raw_status, lang), style=s_style, overflow="ellipsis", no_wrap=True),
-            short_cell,
-            week_cell,
-        )
-
-    def _update_row_cells(self, row: quota.QuotaRow) -> None:
-        self._quota_rows.update(row)
 
     def _detail_renderable(self, row: quota.QuotaRow, *, full: bool) -> Text:
         lang = self._lang()
