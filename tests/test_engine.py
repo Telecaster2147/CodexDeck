@@ -29,7 +29,6 @@ from codexdeck.models import (  # noqa: E402
     Confidence,
     DiscoverySummary,
     LifecycleState,
-    NetworkState,
     ProcessIdentity,
     ProcessInfo,
     ProcessTreeActivity,
@@ -302,112 +301,6 @@ def create_instance(
 
 
 class EngineTests(unittest.TestCase):
-
-    def _assert_shared_root_keeps_thread_evidence_isolated(self, role: str) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            instance, process = create_instance(root / "home", 101, "root", False)
-            sessions_dir = instance.paths.sessions_dir
-            parent_path = sessions_dir / "rollout-root.jsonl"
-            child_path = sessions_dir / "rollout-child.jsonl"
-            side_path = sessions_dir / "rollout-side.jsonl"
-            guardian_path = sessions_dir / "rollout-guardian.jsonl"
-            parent_records = [json.loads(line) for line in parent_path.read_text().splitlines()]
-            parent_records[0]["payload"]["forked_from_id"] = "historical-fork-base"
-            parent_path.write_text("".join(json.dumps(record) + "\n" for record in parent_records))
-            timestamp = datetime.now(timezone.utc).isoformat()
-            child_meta: dict[str, object] = {"thread_source": "subagent"}
-            if role == "app-server":
-                child_meta["source"] = {"subagent": {"thread_spawn": {
-                    "parent_thread_id": "root", "depth": 1, "agent_nickname": "Reviewer",
-                }}}
-            for path, thread_id, fields in (
-                (child_path, "child", child_meta),
-                (side_path, "side", {"forked_from_id": "root"}),
-                (guardian_path, "guardian", {"source": {"subagent": {"other": "guardian"}}}
-                 if role == "app-server" else {}),
-            ):
-                path.write_text(json.dumps({
-                    "timestamp": timestamp,
-                    "type": "session_meta",
-                    "payload": {"id": thread_id, "session_id": "root", **fields},
-                }) + "\n" + json.dumps({
-                    **parent_records[1], "payload": {"type": "task_started", "turn_id": thread_id}
-                }) + "\n")
-            with side_path.open("a") as handle:
-                for payload in (
-                    {
-                        "type": "function_call", "call_id": "SIDE_CALL", "name": "exec_command",
-                        "arguments": json.dumps({"cmd": "printf SIDE_OUTPUT"}),
-                    },
-                    {
-                        "type": "function_call_output", "call_id": "SIDE_CALL",
-                        "output": {"wall_time_seconds": 0.1, "session_id": 73009,
-                                   "output": "SIDE_OUTPUT\n"},
-                    },
-                ):
-                    handle.write(json.dumps({
-                        "timestamp": timestamp, "type": "response_item", "payload": payload,
-                    }) + "\n")
-            with sqlite3.connect(instance.paths.state_db) as state:
-                state.execute("INSERT INTO threads(id, title) VALUES ('child', 'Child')")
-                state.execute("CREATE TABLE thread_spawn_edges ("
-                              "parent_thread_id TEXT, child_thread_id TEXT PRIMARY KEY, status TEXT)")
-                state.execute("INSERT INTO thread_spawn_edges VALUES ('root', 'child', 'closed')")
-                state.execute("ALTER TABLE threads ADD COLUMN attached_thread_parent_id TEXT")
-                state.execute("INSERT INTO threads(id, attached_thread_parent_id) "
-                              "VALUES ('side', 'root')")
-                state.execute("ALTER TABLE threads ADD COLUMN thread_source TEXT")
-                state.execute("INSERT INTO threads(id, thread_source) "
-                              "VALUES ('guardian', 'guardian_review')")
-            process = replace(process, role=role, args="codex app-server" if role == "app-server"
-                              else "codex")
-            proc = SwitchingRolloutProc([parent_path, child_path, side_path, guardian_path])
-            engine = MonitorEngine(
-                2.0, 30, 900,
-                discovery=FakeDiscovery(DiscoveryResult(
-                    [process], {instance.instance_id: instance},
-                )),
-                sockets=FakeSockets([{}]),
-                proc=proc,
-                process_activity=FixedProcessActivity(ProcessTreeActivity(
-                    available=True, sampled_at=time.time(), children=(
-                        ChildProcessActivity(
-                            ProcessIdentity(73010, 10), command="printf SIDE_OUTPUT", state="S",
-                        ),
-                    ),
-                )),
-            )
-            self.addCleanup(engine.close)
-            first = engine.prepare_initial_snapshot()
-            by_id = {session.session_id: session for session in first.sessions}
-            self.assertEqual(set(by_id), {"root", "child", "side", "guardian"})
-            self.assertEqual(by_id["root"].process.thread_relation.kind, "")
-            self.assertEqual(by_id["child"].process.thread_relation.parent_id, "root")
-            self.assertEqual(by_id["child"].process.thread_relation.root_id, "root")
-            if role == "app-server":
-                self.assertEqual(by_id["child"].process.thread_relation.nickname, "Reviewer")
-            self.assertEqual(by_id["side"].process.thread_relation.kind, "sidechat")
-            self.assertEqual(by_id["guardian"].process.thread_relation.kind, "guardian_review")
-            self.assertFalse(by_id["root"].terminal_sessions)
-            self.assertTrue(by_id["side"].terminal_sessions)
-            self.assertTrue(all(session.network.state == NetworkState.UNKNOWN
-                                for session in by_id.values()))
-
-            with child_path.open("a") as handle:
-                handle.write(json.dumps({
-                    "timestamp": datetime.now(timezone.utc).isoformat(), "type": "event_msg",
-                    "payload": {"type": "task_complete", "turn_id": "child"},
-                }) + "\n")
-            updated = {session.session_id: session for session in engine.refresh_events(first).sessions}
-            self.assertEqual(updated["child"].lifecycle, LifecycleState.COMPLETED)
-            self.assertEqual(updated["root"].lifecycle, by_id["root"].lifecycle)
-            self.assertIs(updated["root"], by_id["root"])
-            self.assertIs(updated["side"], by_id["side"])
-
-            proc.rollouts = [child_path, side_path]
-            offline = engine.sample().instances[0]
-            self.assertEqual(offline.thread_ancestors["root"].title, "Title root")
 
     def test_prepare_initial_snapshot_drains_rollout_backlog_before_publication(self) -> None:
         engine = MonitorEngine(2.0, 30, 900)
