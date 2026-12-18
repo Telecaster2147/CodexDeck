@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
+import tempfile
 import time
 import tomllib
 from contextlib import closing
@@ -11,7 +13,7 @@ from pathlib import Path
 
 from codexdeck_management import thread_names
 
-from .sessions_catalog import session_files
+from .sessions_catalog import home_map, session_files
 from .sessions_rpc import AppServerClient
 from .sessions_store import local_state_db, open_sqlite_ro
 
@@ -85,3 +87,81 @@ def rebuild_session_index(home: Path, binary: Path, missing: set[str]) -> None:
 
 def read_thread_names(home: Path) -> dict[str, dict[str, str]]:
     return {tid: rows[-1] for tid, rows in thread_names.history(home).items()}
+
+
+def align_thread_names(home: Path, authoritative, local, *, execute: bool) -> int:
+    db = local_state_db(home)
+    if db is None or not authoritative:
+        return 0
+    with closing(open_sqlite_ro(db)) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(threads)")}
+        if "name" not in columns:
+            return 0
+        rows = {}
+        ids = list(authoritative)
+        for start in range(0, len(ids), 400):
+            chunk = ids[start:start + 400]
+            marks = ",".join("?" for _ in chunk)
+            rows.update(conn.execute(f"SELECT id, name FROM threads WHERE id IN ({marks})", chunk))
+    index_updates = [
+        entry for thread_id, entry in authoritative.items()
+        if thread_id in rows and local.get(thread_id) != entry
+    ]
+    db_updates = [
+        (entry["thread_name"], thread_id) for thread_id, entry in authoritative.items()
+        if thread_id in rows and rows[thread_id] != entry["thread_name"]
+    ]
+    if execute and index_updates:
+        index = home / "session_index.jsonl"
+        if index.is_symlink():
+            raise ValueError(f"会话名称索引须位于各自 Home 内：{index}")
+        original = index.read_bytes() if index.exists() else b""
+        if original and not original.endswith(b"\n"):
+            original += b"\n"
+        with tempfile.NamedTemporaryFile(dir=home, delete=False) as stream:
+            staged = Path(stream.name)
+            try:
+                stream.write(original)
+                for entry in index_updates:
+                    stream.write((json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8"))
+                stream.flush()
+                staged.replace(index)
+            finally:
+                staged.unlink(missing_ok=True)
+    if execute and db_updates:
+        with closing(sqlite3.connect(db, timeout=5)) as conn, conn:
+            conn.executemany("UPDATE threads SET name = ? WHERE id = ?", db_updates)
+    return len({entry["id"] for entry in index_updates} | {thread_id for _, thread_id in db_updates})
+
+
+def collect_thread_names(homes: list[Path]):
+    histories = home_map(homes, thread_names.history)
+    indexes = {h: {tid: rows[-1] for tid, rows in records.items()}
+               for h, records in histories.items()}
+    return indexes, thread_names.resolve(histories)
+
+
+def scoped_thread_names(homes, catalogs):
+    """Partition by physical rollout, including partly shared and independent libraries."""
+    histories = home_map(homes, thread_names.history)
+    grouped = {}
+    for home, names in histories.items():
+        for tid, rows in names.items():
+            paths = catalogs[home].get(tid, [])
+            if len(paths) == 1:
+                grouped.setdefault((tid, paths[0][0].resolve()), {})[home] = {tid: rows}
+    resolved = {key: thread_names.resolve(group).get(key[0]) for key, group in grouped.items()}
+    for home in homes:
+        local = {tid: rows[-1] for tid, rows in histories[home].items()}
+        names = {}
+        conflicts = 0
+        for tid, paths in catalogs[home].items():
+            if len(paths) != 1:
+                continue
+            key = (tid, paths[0][0].resolve())
+            if key in resolved:
+                if resolved[key] is None:
+                    conflicts += 1
+                else:
+                    names[tid] = resolved[key]
+        yield home, (local, names, conflicts)
