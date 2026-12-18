@@ -91,14 +91,8 @@ from .sessions_store import local_state_db as local_state_db
 from .sessions_store import open_sqlite_ro as open_sqlite_ro
 from .sessions_store import resolve_codex_bin as resolve_codex_bin
 from .sessions_targets import filter_shared_targets as filter_shared_targets
+from .sessions_targets import recheck_deletion as recheck_deletion
 from .sessions_targets import resolve_session_target
-
-
-def recheck_deletion(args, targets):
-    probe = argparse.Namespace(**{**vars(args), "json": True})
-    if (filter_shared_targets(probe, targets) != targets or probe.affected_homes != args.affected_homes
-            or any(probe.review_owners.get(row.id) != args.review_owners.get(row.id) for row in targets)):
-        raise RuntimeError("会话依赖或关联 Home 已变化，请重新预览。")
 
 
 def _category_counts(records: list[ThreadRecord], *, empty: bool = False) -> dict[str, dict[str, int]]:

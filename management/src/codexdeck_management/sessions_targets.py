@@ -202,3 +202,10 @@ def filter_shared_targets(args: argparse.Namespace, targets: list[ThreadRecord],
         if skipped:
             print("  逐条原因见 --json 的 skipped_shared")
     return [rec for rec in targets if rec.id not in skipped]
+
+
+def recheck_deletion(args, targets):
+    probe = argparse.Namespace(**{**vars(args), "json": True})
+    if (filter_shared_targets(probe, targets) != targets or probe.affected_homes != args.affected_homes
+            or any(probe.review_owners.get(row.id) != args.review_owners.get(row.id) for row in targets)):
+        raise RuntimeError("会话依赖或关联 Home 已变化，请重新预览。")
