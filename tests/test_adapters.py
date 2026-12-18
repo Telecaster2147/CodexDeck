@@ -20,7 +20,6 @@ from codexdeck.codex.processes import ProcessDiscovery  # noqa: E402
 from codexdeck.codex.rollout import (  # noqa: E402
     MAX_PROTOCOL_FAMILY_COUNTERS,
     OTHER_PROTOCOL_FAMILY,
-    BoundedFamilyCounter,
     RolloutReader,
 )
 from codexdeck.codex.state_store import StateStore  # noqa: E402
@@ -724,70 +723,6 @@ class StateStoreTests(unittest.TestCase):
 
 
 class RolloutTests(_RolloutTests):
-
-    def test_unknown_types_are_counted_but_known_non_health_events_are_not(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "rollout.jsonl"
-            records = [
-                {
-                    "timestamp": "2026-07-15T00:00:00Z",
-                    "type": "event_msg",
-                    "payload": {"type": "user_message"},
-                },
-                {
-                    "timestamp": "2026-07-15T00:00:00Z",
-                    "type": "response_item",
-                    "payload": {"type": "message", "role": "system", "content": []},
-                },
-                {
-                    "timestamp": "2026-07-15T00:00:00Z",
-                    "type": "response_item",
-                    "payload": {"type": "message", "role": "developer", "content": []},
-                },
-                {
-                    "timestamp": "2026-07-15T00:00:01Z",
-                    "type": "event_msg",
-                    "payload": {"type": "future_protocol_event"},
-                },
-            ]
-            path.write_text("".join(json.dumps(record) + "\n" for record in records))
-            reader = RolloutReader()
-            events = reader.read(path)
-            self.assertEqual([event.kind for event in events], ["UNPARSED_PAYLOAD"])
-            self.assertEqual(events[0].unparsed.source_type, "event_msg:future_protocol_event")
-            self.assertEqual(len(events[0].unparsed.sha256), 64)
-            self.assertIsNotNone(events[0].observed_at)
-            self.assertEqual(events[0].source_timestamp, events[0].timestamp)
-            self.assertEqual(
-                reader.unknown_counts({str(path)}),
-                {"event_msg:future_protocol_event": 1},
-            )
-
-    def test_protocol_family_counters_bound_cardinality_without_losing_total(self) -> None:
-        counter = BoundedFamilyCounter(max_families=4)
-        for _ in range(20):
-            counter.add("dominant")
-        for index in range(20):
-            counter.add(f"family-{index}")
-
-        snapshot = counter.snapshot()
-        self.assertLessEqual(len(counter.counts), 4)
-        self.assertEqual(sum(snapshot.values()), 40)
-        self.assertGreater(snapshot[OTHER_PROTOCOL_FAMILY], 0)
-        self.assertIn("dominant", snapshot)
-        self.assertGreater(counter.dropped_family_count, 0)
-
-    def test_rollout_tracks_observed_codex_cli_versions(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "rollout.jsonl"
-            path.write_text(
-                '{"timestamp":"2026-07-26T00:00:00Z","type":"session_meta",'
-                '"payload":{"id":"SESSION_ID","cli_version":"0.145.0"}}\n'
-            )
-            reader = RolloutReader()
-            reader.read(path)
-
-            self.assertEqual(reader.version_counts({str(path)}), {"0.145.0": 1})
 
     def test_rollout_unknown_family_overflow_remains_visible_as_other(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
