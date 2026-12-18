@@ -8,7 +8,6 @@ import time
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import replace
-from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -86,45 +85,22 @@ def local_evidence(home, candidates):
 MIN_AGE = 24 * 60 * 60
 
 
-def _metadata(path: Path, tid: str, references: set):
-    """Check just the header and EOF. Collect even unindexed dependencies."""
-    with path.open("rb") as stream:
-        first = stream.readline()
-        more = stream.read(1)
-    try:
-        row = json.loads(first)
-    except ValueError:
+def _metadata(path: Path, tid: str, references: set, header):
+    """Apply path constraints and collect even unindexed dependencies."""
+    if not header.session_meta:
         return None
-    if not isinstance(row, dict) or row.get("type") != "session_meta":
+    references.update(header.parents)
+    if header.fork:
+        references.add(header.fork)
+    if header.empty_timestamp is None or header.thread_id != tid:
         return None
-    payload = row.get("payload")
-    if not isinstance(payload, dict):
-        return None
-    source = payload.get("source")
-    agent = source.get("subagent") if isinstance(source, dict) else None
-    spawn = agent.get("thread_spawn") if isinstance(agent, dict) else None
-    refs = [payload.get(k) for k in ("forked_from_id", "parent_thread_id", "attached_thread_parent_id")]
-    if isinstance(spawn, dict):
-        refs.append(spawn.get("parent_thread_id"))
-    references.update(value for value in refs if isinstance(value, str))
     try:
         canonical = str(UUID(tid))
     except ValueError:
         return None
-    if (more or any(refs) or payload.get("id") != tid or tid != canonical
-            or not path.name.endswith(f"-{tid}.jsonl")
-            or payload.get("thread_source") != "user" or source not in ("cli", "vscode")
-            or any(payload.get(k) for k in (
-                "name", "title", "agent_nickname", "first_user_message", "is_pinned",
-                "goal", "messages", "has_user_event", "tokens_used", "preview",
-            ))):
+    if tid != canonical or not path.name.endswith(f"-{tid}.jsonl"):
         return None
-    stamp = payload.get("timestamp") or row.get("timestamp")
-    try:
-        moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-        return moment.timestamp() if moment.tzinfo else 0
-    except (AttributeError, ValueError, OSError, OverflowError):
-        return 0
+    return header.empty_timestamp
 
 
 def _classify_root(peers, catalogs, libraries, now):
@@ -143,16 +119,17 @@ def _classify_root(peers, catalogs, libraries, now):
             if len(files) != 1:
                 blocked.add(tid)
             for path, archived in files:
-                path = path.resolve()
+                header = catalog.headers[path]
+                path = catalog.physical[path]
                 if path in seen:
                     continue
                 seen.add(path)
-                stamp = _metadata(path, tid, references)
-                if archived or tid in paths or stamp is None or path.stat().st_nlink != 1:
+                stamp = _metadata(path, tid, references, header)
+                if archived or tid in paths or stamp is None or header.info.st_nlink != 1:
                     blocked.add(tid)
                 else:
                     paths[tid] = path
-                    latest[tid] = max(stamp, path.stat().st_mtime) if stamp else float("inf")
+                    latest[tid] = max(stamp, header.info.st_mtime) if stamp else float("inf")
     candidates = paths.keys() - blocked - references
     for home in peers:
         if not candidates:

@@ -327,21 +327,9 @@ def library_key(home):
 
 
 def read_libraries(homes, catalogs):
-    # File metadata belongs to the physical library. SQLite classification belongs
-    # to the Home. Do not contend on the same rollout files in multiple workers.
-    metadata = {}
-    result = {}
-    for home in homes:
-        if local_state_db(home) is None:
-            continue
-        key = library_key(home)
-        if key not in metadata:
-            metadata[key] = {
-                tid: (paths[0][0].stat().st_size, _read_forked_from_id(paths[0][0]))
-                for tid, paths in catalogs[home].items() if len(paths) == 1
-            }
-        result[home] = load_sessions(home, catalog=catalogs[home], metadata=metadata[key])
-    return result
+    # Each Home retains its own SQLite classification and original path spelling.
+    return {home: load_sessions(home, catalog=catalogs[home])
+            for home in homes if local_state_db(home) is not None}
 
 
 def indexed_rollout(raw: str, candidates: list[tuple[Path, bool]]) -> tuple[Path | None, bool | None]:
@@ -355,7 +343,7 @@ def indexed_rollout(raw: str, candidates: list[tuple[Path, bool]]) -> tuple[Path
     return None, None
 
 
-def load_sessions(codex_home: Path, *, catalog=None, metadata=None) -> tuple[Path, list[ThreadRecord], dict[str, list[str]], dict[str, list[str]]]:
+def load_sessions(codex_home: Path, *, catalog=None) -> tuple[Path, list[ThreadRecord], dict[str, list[str]], dict[str, list[str]]]:
     """Load and classify all threads from state_*.sqlite.
 
     Returns (state_db_path, threads, children_map, parents_map).
@@ -412,8 +400,10 @@ def load_sessions(codex_home: Path, *, catalog=None, metadata=None) -> tuple[Pat
         rpath_str = row["rollout_path"] or ""
         rpath, on_disk_archived = indexed_rollout(rpath_str, files.get(tid, []))
         exists = rpath is not None
-        if metadata is not None and tid in metadata:
-            size, forked_from_id = metadata[tid]
+        if exists and isinstance(files, SessionCatalog):
+            header = files.headers[rpath]
+            size = header.info.st_size
+            forked_from_id = header.fork
         else:
             size = rpath.stat().st_size if rpath is not None else 0
             forked_from_id = _read_forked_from_id(rpath) if exists else None

@@ -72,9 +72,9 @@ def read_library() -> Library:
     for home in scope:
         for tid, files in catalogs[home].items():
             for path, _ in files:
-                stat = path.stat()
+                stat = catalogs[home].headers[path].info
                 key = (stat.st_dev, stat.st_ino)
-                paths[key] = path.resolve(), stat.st_size
+                paths[key] = catalogs[home].physical[path], stat.st_size
                 file_homes[key][home] = path
                 thread_keys[tid].add(key)
         if home not in indexed:
@@ -82,7 +82,7 @@ def read_library() -> Library:
         for record in indexed[home][1]:
             key = (home, record.id)
             if record.rollout_exists:
-                info = Path(record.rollout_path).stat()
+                info = catalogs[home].headers[Path(record.rollout_path)].info
                 key = (info.st_dev, info.st_ino)
             copies[key][home] = record
             thread_keys[record.id].add(key)
