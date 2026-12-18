@@ -12,12 +12,12 @@ from textual.widgets import Button
 from codex_auto.config_ui import cell_width, fit
 from codex_auto.quota_view import read_quota_views
 
-from .panel_data import read_panel_config
+from ..panel_data import read_panel_config
 
 if TYPE_CHECKING:
     from codex_auto.rotation import RotationState
 
-    from .panel import QuotaPage
+    from ..panel import QuotaPage
 
 
 def load_views(page: QuotaPage, state: RotationState):
@@ -132,7 +132,7 @@ def browse_menu(page: QuotaPage) -> None:
     from textual.containers import Horizontal, Vertical, VerticalScroll
     from textual.widgets import OptionList, Static
 
-    from .panel_common import QuotaDialog
+    from ..panel_common import QuotaDialog
 
     names = (None, *sorted(page._groups))
     en = page._en()

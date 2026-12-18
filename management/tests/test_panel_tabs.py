@@ -6,7 +6,7 @@ from textual.widgets import Button
 
 from codex_auto import cli, quota
 from codex_auto.rotation import RotationState
-from codexdeck_management.panel_tabs import GroupTab
+from codexdeck_management.views.panel_tabs import GroupTab
 
 
 def test_tab_scope_and_activation_are_independent(auto_state, monkeypatch):

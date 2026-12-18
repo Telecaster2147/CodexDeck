@@ -15,13 +15,13 @@ from codex_auto.config_ui import cell_width, fit
 from codex_auto.quota_view import QuotaRow
 from codex_auto.rotation import RotationState
 
-from .groups import GroupValue, group_value
-from .homes import home_ref, saved_default
-from .membership import RemovalImpact, edit_membership, removal_impact
-from .panel_common import Choice, ChoiceDialog, QuotaDialog
+from ..groups import GroupValue, group_value
+from ..homes import home_ref, saved_default
+from ..membership import RemovalImpact, edit_membership, removal_impact
+from ..panel_common import Choice, ChoiceDialog, QuotaDialog
 
 if TYPE_CHECKING:
-    from .panel import QuotaPage
+    from ..panel import QuotaPage
 
 
 class _JoinPicker(QuotaDialog):

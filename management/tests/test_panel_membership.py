@@ -9,7 +9,7 @@ from textual.widgets import Button, DataTable, OptionList
 from codex_auto.rotation import RotationState
 from codexdeck_management.panel import QuotaPage
 from codexdeck_management.panel_common import ChoiceDialog
-from codexdeck_management.panel_membership import Memberships
+from codexdeck_management.views.panel_membership import Memberships
 
 
 @pytest.fixture

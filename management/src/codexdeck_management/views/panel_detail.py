@@ -12,7 +12,7 @@ from textual.widgets import Button
 from codex_auto import quota
 from codex_auto.homes import DEFAULT_HOME
 
-from .panel_data import (
+from ..panel_data import (
     percent,
     quota_style,
     status_style,

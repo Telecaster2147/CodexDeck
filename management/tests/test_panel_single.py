@@ -10,9 +10,9 @@ from test_panel import auto_state as auto_state
 
 from codex_auto import home_wake, quota
 from codex_auto.rotation import RotationState
-from codexdeck_management import panel_single
 from codexdeck_management.homes import home_ref, verify_home
 from codexdeck_management.panel_common import ChoiceDialog
+from codexdeck_management.views import panel_single
 
 
 @pytest.mark.parametrize("action", ["confirm", "replace", "cancel"])

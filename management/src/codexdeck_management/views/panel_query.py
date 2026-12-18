@@ -10,11 +10,11 @@ from codex_auto import cli, quota
 from codex_auto.home_wake import wake_skip_reason
 from codex_auto.rotation import RotationState
 
-from .homes import home_ref, verify_home
-from .panel_common import Choice, ChoiceDialog
-from .panel_data import query_stopped, translate_status
+from ..homes import home_ref, verify_home
+from ..panel_common import Choice, ChoiceDialog
+from ..panel_data import query_stopped, translate_status
+from ..tasks import Task, busy, notify_busy, submit
 from .panel_tabs import update_tabs
-from .tasks import Task, busy, notify_busy, submit
 
 
 @dataclass

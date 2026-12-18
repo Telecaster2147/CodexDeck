@@ -12,7 +12,7 @@ from textual.widgets import Button
 if TYPE_CHECKING:
     from codex_auto.quota_view import QuotaRow
 
-    from .panel import QuotaPage
+    from ..panel import QuotaPage
 
 
 class QuotaRows:

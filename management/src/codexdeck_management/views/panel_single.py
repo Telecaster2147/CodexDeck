@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING
 
 from codex_auto import cli, quota
 
-from .homes import home_ref, verify_home
-from .panel_common import Choice, ChoiceDialog
-from .panel_data import query_stopped, timestamp_label, translate_status
-from .tasks import Task, busy, notify_busy, submit
+from ..homes import home_ref, verify_home
+from ..panel_common import Choice, ChoiceDialog
+from ..panel_data import query_stopped, timestamp_label, translate_status
+from ..tasks import Task, busy, notify_busy, submit
 
 if TYPE_CHECKING:
-    from .panel import QuotaPage
+    from ..panel import QuotaPage
 
 _WAKE_LABELS = {
     "pending": "待发送",
@@ -47,7 +47,7 @@ def wake_one(page: QuotaPage) -> None:
             raise quota.ProbeError("Home 已变化，请重新选择") from None
 
     def finish(status: str, reason: str | None = None) -> None:
-        from .panel import RowProgress
+        from ..panel import RowProgress
 
         page._query_running = False
         if status == "confirmed" and page._batch_confirmed is not None:
@@ -67,7 +67,7 @@ def wake_one(page: QuotaPage) -> None:
         page._notice(message, severity=severity)
 
     def work(task: Task) -> tuple[str, str | None]:
-        from .panel import RowProgress
+        from ..panel import RowProgress
 
         config, _, _ = cli.parse_wrapper_args([], directory=page.directory)
         binary = cli.resolve_real_codex(config["codex_bin"])

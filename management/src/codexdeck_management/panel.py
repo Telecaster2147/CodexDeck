@@ -22,7 +22,6 @@ from codex_auto.homes import home_path
 from codex_auto.rotation import RotationState
 
 from .page_help import show_quota_help
-from .panel_actions import HomeActionsMixin
 from .panel_common import CSS_PATH, ChoiceDialog
 from .panel_data import (
     PanelConfig,
@@ -32,16 +31,17 @@ from .panel_data import (
     translate_status,
 )
 from .panel_data import compact_summary as compact_summary
-from .panel_detail import QuotaDetailMixin
-from .panel_layout import compose_workspace
-from .panel_membership import change_membership
-from .panel_query import BatchResult as BatchResult
-from .panel_query import QuotaQueryMixin, _view_scope
-from .panel_query import RowProgress as RowProgress
-from .panel_rows import QuotaRows
-from .panel_single import copy_path, wake_one
-from .panel_tabs import GroupTab, browse_menu, config_line, load_views, update_tabs
 from .tasks import Task, current, submit
+from .views.panel_actions import HomeActionsMixin
+from .views.panel_detail import QuotaDetailMixin
+from .views.panel_layout import compose_workspace
+from .views.panel_membership import change_membership
+from .views.panel_query import BatchResult as BatchResult
+from .views.panel_query import QuotaQueryMixin, _view_scope
+from .views.panel_query import RowProgress as RowProgress
+from .views.panel_rows import QuotaRows
+from .views.panel_single import copy_path, wake_one
+from .views.panel_tabs import GroupTab, browse_menu, config_line, load_views, update_tabs
 
 WAKE_CONFIRMATION_SECONDS = 120
 

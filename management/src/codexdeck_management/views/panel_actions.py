@@ -12,7 +12,7 @@ from codex_auto.home_archive import archive_path
 from codex_auto.homes import DEFAULT_HOME
 from codex_auto.rotation import RotationState
 
-from .groups import (
+from ..groups import (
     GroupChoice,
     GroupConflict,
     GroupEdit,
@@ -25,7 +25,7 @@ from .groups import (
     describe_group,
     group_choice,
 )
-from .homes import (
+from ..homes import (
     CreatedHome,
     CreateHomeDialog,
     DefaultConflict,
@@ -39,9 +39,9 @@ from .homes import (
     remove_managed_home,
     set_default,
 )
-from .panel_common import Choice, ChoiceDialog
-from .panel_data import SWITCH, recent_rotation_events, timestamp_label, translate_blocker
-from .tasks import Task
+from ..panel_common import Choice, ChoiceDialog
+from ..panel_data import SWITCH, recent_rotation_events, timestamp_label, translate_blocker
+from ..tasks import Task
 
 
 class HomeActionsMixin:
