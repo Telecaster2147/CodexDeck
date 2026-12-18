@@ -6,7 +6,7 @@
   },
   "complex_functions": [
     "codexdeck.codex.events.normalize_rollout_record",
-    "codexdeck.codex.rollout.RolloutReader._terminal_metadata_backfill_step",
+    "codexdeck.codex.rollout_backfill.TerminalBackfillMixin._terminal_metadata_backfill_step",
     "codexdeck.codex.terminal.TerminalStore.apply",
     "codexdeck.codex.terminal.TerminalStore.reconcile_children",
     "codexdeck.codex.file_tail.RegularFileTailCollector.read",

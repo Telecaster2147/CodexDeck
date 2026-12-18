@@ -1026,7 +1026,7 @@ const results = await Promise.all([
 
             with (
                 patch("codexdeck.codex.rollout.MAX_SESSION_TAIL", 700),
-                patch("codexdeck.codex.rollout.MAX_TERMINAL_METADATA_BACKFILL", 16 * 1024),
+                patch("codexdeck.codex.rollout_backfill.MAX_TERMINAL_METADATA_BACKFILL", 16 * 1024),
             ):
                 reader = RolloutReader()
                 result = reader.read_with_activity(path)
@@ -1106,9 +1106,9 @@ const results = await Promise.all([
 
             with (
                 patch("codexdeck.codex.rollout.MAX_SESSION_TAIL", 700),
-                patch("codexdeck.codex.rollout.MAX_TERMINAL_METADATA_BACKFILL", 8 * 1024),
-                patch("codexdeck.codex.rollout.MAX_TERMINAL_METADATA_BACKFILL_CHUNK", 256),
-                patch("codexdeck.codex.rollout.TERMINAL_METADATA_LINE_OVERLAP", 512),
+                patch("codexdeck.codex.rollout_backfill.MAX_TERMINAL_METADATA_BACKFILL", 8 * 1024),
+                patch("codexdeck.codex.rollout_backfill.MAX_TERMINAL_METADATA_BACKFILL_CHUNK", 256),
+                patch("codexdeck.codex.rollout_backfill.TERMINAL_METADATA_LINE_OVERLAP", 512),
             ):
                 reader = RolloutReader()
                 store = TerminalStore()
@@ -1188,7 +1188,7 @@ const results = await Promise.all([
                 for index in range(6)
             )
 
-            with patch("codexdeck.codex.rollout.MAX_TERMINAL_METADATA_PROCESS_IDS", 2):
+            with patch("codexdeck.codex.rollout_backfill.MAX_TERMINAL_METADATA_PROCESS_IDS", 2):
                 reader._advance_terminal_metadata_backfill(
                     path,
                     stat.st_size,
