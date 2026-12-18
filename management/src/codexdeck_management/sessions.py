@@ -63,6 +63,7 @@ from .sessions_history import (
     projection_position,
     repair_spawn_history,
 )
+from .sessions_history import cmd_repair_spawn_index as cmd_repair_spawn_index
 from .sessions_history import extends_history as extends_history
 from .sessions_history import history_layout as history_layout
 from .sessions_index import align_thread_names as align_thread_names
@@ -98,7 +99,6 @@ from .sessions_scope import selected_codex_home as selected_codex_home
 from .sessions_scope import session_roots as session_roots
 from .sessions_spawn import SPAWN_THREAD_FIELDS as SPAWN_THREAD_FIELDS
 from .sessions_spawn import plan_spawn_index as plan_spawn_index
-from .sessions_spawn import repair_spawn_index, spawn_plan
 from .sessions_spawn import spawn_index_rows as spawn_index_rows
 from .sessions_store import ATOMIC_COMMANDS as ATOMIC_COMMANDS
 from .sessions_store import (
@@ -217,39 +217,6 @@ def _install_session_links(plans: list[tuple[Path, Path, list[Path]]]) -> list[P
                 saved.rmdir()
                 saved.parent.rmdir()
     return backups
-
-
-def cmd_repair_spawn_index(args: argparse.Namespace) -> int:
-    if args.all_homes and args.thread_id:
-        raise ValueError("--all 不能与会话 ID 同时使用")
-    root = str(uuid.UUID(args.thread_id)) if args.thread_id else None
-    homes = managed_session_homes() if args.all_homes else [args.codex_home]
-    # During resume the target daemon is already running. Scoped repairs lock
-    # only the changed threads. Whole-library writes still require idle peers.
-    if args.execute and root is None:
-        require_idle_homes(list(dict.fromkeys(peer for home in homes for peer in related_homes(home))))
-    failed = False
-    results = []
-    for home in homes:
-        try:
-            check_local_databases(home)
-            plan = spawn_plan(home, root)
-            rows, edges = repair_spawn_index(home, root, execute=args.execute, plan=plan)
-            history, conflicts = repair_spawn_history(
-                home, root, resolve_codex_bin(args.codex_bin, home), execute=args.execute, plan=plan,
-            )
-            results.append({"codex_home": str(home), "thread_id": root, "rows": rows,
-                            "edges": edges, "history": history, "conflicts": conflicts})
-            if not args.json and (rows or edges or history or conflicts or root is None):
-                mode = "已修复" if args.execute else "待修复"
-                print(f"{home} · {mode}会话行 {rows}，父子关系 {edges}，分页历史 {history}，"
-                      f"保留有冲突的历史 {conflicts}")
-        except (ValueError, OSError, RuntimeError, sqlite3.Error) as exc:
-            failed = True
-            print(f"错误：{home} · {exc}", file=sys.stderr)
-    if args.json:
-        print(json.dumps(results, ensure_ascii=False))
-    return 2 if failed else 0
 
 
 def cmd_preserve_home(args: argparse.Namespace) -> int:

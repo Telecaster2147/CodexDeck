@@ -2,16 +2,31 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sqlite3
+import sys
+import uuid
 from contextlib import ExitStack, closing
 from pathlib import Path
 
 from .sessions_rollouts import rollout_version
 from .sessions_rpc import AppServerClient
-from .sessions_scope import check_local_databases, lock_thread_writer, related_homes
-from .sessions_spawn import _scoped_rows, spawn_plan
-from .sessions_store import find_history_dbs, find_state_db, local_state_db, open_sqlite_ro
+from .sessions_scope import (
+    check_local_databases,
+    lock_thread_writer,
+    managed_session_homes,
+    related_homes,
+    require_idle_homes,
+)
+from .sessions_spawn import _scoped_rows, repair_spawn_index, spawn_plan
+from .sessions_store import (
+    find_history_dbs,
+    find_state_db,
+    local_state_db,
+    open_sqlite_ro,
+    resolve_codex_bin,
+)
 
 HISTORY_TABLES = {
     "thread_turns": ("turn_id",),
@@ -220,3 +235,36 @@ def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, e
                     raise RuntimeError(f"校验子代理分页历史失败：{tid}")
             repaired += 1
     return repaired, conflicts
+
+
+def cmd_repair_spawn_index(args: argparse.Namespace) -> int:
+    if args.all_homes and args.thread_id:
+        raise ValueError("--all 不能与会话 ID 同时使用")
+    root = str(uuid.UUID(args.thread_id)) if args.thread_id else None
+    homes = managed_session_homes() if args.all_homes else [args.codex_home]
+    # During resume the target daemon is already running. Scoped repairs lock
+    # only the changed threads. Whole-library writes still require idle peers.
+    if args.execute and root is None:
+        require_idle_homes(list(dict.fromkeys(peer for home in homes for peer in related_homes(home))))
+    failed = False
+    results = []
+    for home in homes:
+        try:
+            check_local_databases(home)
+            plan = spawn_plan(home, root)
+            rows, edges = repair_spawn_index(home, root, execute=args.execute, plan=plan)
+            history, conflicts = repair_spawn_history(
+                home, root, resolve_codex_bin(args.codex_bin, home), execute=args.execute, plan=plan,
+            )
+            results.append({"codex_home": str(home), "thread_id": root, "rows": rows,
+                            "edges": edges, "history": history, "conflicts": conflicts})
+            if not args.json and (rows or edges or history or conflicts or root is None):
+                mode = "已修复" if args.execute else "待修复"
+                print(f"{home} · {mode}会话行 {rows}，父子关系 {edges}，分页历史 {history}，"
+                      f"保留有冲突的历史 {conflicts}")
+        except (ValueError, OSError, RuntimeError, sqlite3.Error) as exc:
+            failed = True
+            print(f"错误：{home} · {exc}", file=sys.stderr)
+    if args.json:
+        print(json.dumps(results, ensure_ascii=False))
+    return 2 if failed else 0
