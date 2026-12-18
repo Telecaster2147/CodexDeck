@@ -33,6 +33,18 @@ from codexdeck.codex.protocol_families import (
 from codexdeck.codex.protocol_families import (
     BoundedFamilyCounter as BoundedFamilyCounter,
 )
+from codexdeck.codex.rollout_backfill import (
+    _TERMINAL_METADATA_MARKERS,
+    MAX_TERMINAL_METADATA_ATTEMPTED_IDS,
+    MAX_TERMINAL_METADATA_BACKFILL,
+    MAX_TERMINAL_METADATA_BACKFILL_CHUNK,
+    MAX_TERMINAL_METADATA_CALL_IDS,
+    MAX_TERMINAL_METADATA_PENDING_CALLS,
+    MAX_TERMINAL_METADATA_PENDING_UPDATES_PER_CALL,
+    MAX_TERMINAL_METADATA_PROCESS_IDS,
+    TERMINAL_METADATA_LINE_OVERLAP,
+    TerminalBackfillMixin,
+)
 from codexdeck.codex.rollout_types import (
     RolloutActivity as RolloutActivity,
 )
@@ -48,7 +60,6 @@ from codexdeck.codex.rollout_types import (
 from codexdeck.codex.task_reader import LatestTaskReader
 from codexdeck.codex.terminal import (
     TerminalProtocolParser,
-    TerminalStore,
     TerminalUpdate,
     extract_terminal_updates,
 )
@@ -85,27 +96,6 @@ KNOWN_IGNORED_TYPES = {
     "response_item:message",
 }
 
-MAX_TERMINAL_METADATA_BACKFILL = 16 * 1024 * 1024
-MAX_TERMINAL_METADATA_BACKFILL_CHUNK = 512 * 1024
-TERMINAL_METADATA_LINE_OVERLAP = 64 * 1024
-MAX_TERMINAL_METADATA_PROCESS_IDS = 64
-MAX_TERMINAL_METADATA_ATTEMPTED_IDS = 256
-MAX_TERMINAL_METADATA_CALL_IDS = 256
-MAX_TERMINAL_METADATA_PENDING_CALLS = 256
-MAX_TERMINAL_METADATA_PENDING_UPDATES_PER_CALL = 8
-_TERMINAL_METADATA_MARKERS = (
-    b"exec_command",
-    b"write_stdin",
-    b"tools.wait",
-    b"Script running with cell ID",
-    b"Process running with session ID",
-    b"Process exited with code",
-    b"Script completed",
-    b'"process_id"',
-    b'"session_id"',
-    b'"cell_id"',
-)
-
 
 def _record_shape(record: dict[str, object]) -> tuple[str, str, dict[str, object]]:
     record_type = str(record.get("type") or "")
@@ -127,7 +117,7 @@ def _token_context(payload: dict[str, object]) -> tuple[int | None, int | None]:
     )
 
 
-class RolloutReader:
+class RolloutReader(TerminalBackfillMixin):
     def __init__(self) -> None:
         self.cursors: dict[str, RolloutCursor] = {}
         self.unknown_types: dict[str, BoundedFamilyCounter] = {}
@@ -852,20 +842,6 @@ class RolloutReader:
             ),
             tuple(terminal_updates),
         )
-
-    @staticmethod
-    def _missing_terminal_process_ids(
-        current_updates: tuple[TerminalUpdate, ...],
-    ) -> set[str]:
-        store = TerminalStore()
-        store.apply("bootstrap", current_updates)
-        return {
-            terminal.process_id
-            for terminal in store.summaries("bootstrap")
-            if terminal.process_id
-            and not terminal.command
-            and terminal.status in {"running", "pending", "in_progress", "unknown"}
-        }
 
     def _advance_terminal_metadata_backfill(
         self,
