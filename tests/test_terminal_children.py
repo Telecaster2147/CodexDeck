@@ -214,3 +214,59 @@ class ChildReconciliationTests(unittest.TestCase):
         self.assertEqual(terminals[0].process_id, "cell-watch")
         self.assertEqual(terminals[0].capability, TerminalCapability.FILE_TAIL)
         self.assertEqual(terminals[0].chunks[0].text, "progress\n")
+
+    def test_os_child_reopens_completed_nested_exec_without_protocol_process_id(self) -> None:
+        store = TerminalStore()
+        store.apply(
+            "session",
+            (
+                TerminalUpdate(
+                    "old-call",
+                    0.5,
+                    call_id="call-old",
+                    command="git status --short",
+                    status="completed",
+                    terminal_candidate=True,
+                ),
+                TerminalUpdate(
+                    "call",
+                    1.0,
+                    call_id="call-1",
+                    command="printf ready; while :; do sleep 30; done",
+                    status="running",
+                    terminal_candidate=True,
+                ),
+                TerminalUpdate(
+                    "outer-result",
+                    2.0,
+                    call_id="call-1",
+                    status="completed",
+                    output="ready\n",
+                    capability=TerminalCapability.FINAL_TRANSCRIPT,
+                    terminal_candidate=True,
+                ),
+            ),
+        )
+        child = ChildProcessActivity(
+            ProcessIdentity(157982, 77),
+            command=(
+                "/usr/bin/codex-linux-sandbox -- /bin/bash -lc "
+                "printf ready; while :; do sleep 30; done"
+            ),
+            state="S",
+        )
+
+        self.assertFalse(store.reconcile_children("session", (child,), 3.0))
+        self.assertEqual(store.current_summaries("session"), [])
+        self.assertTrue(store.reconcile_children("session", (child,), 4.0))
+
+        terminal = store.current_summaries("session")[0]
+        self.assertEqual(terminal.process_id, "os:157982:77")
+        self.assertEqual(terminal.status, "running")
+        self.assertTrue(terminal.process_active)
+        self.assertEqual(terminal.chunks[0].text, "ready\n")
+        old_terminal = next(
+            item for item in store.summaries("session") if item.command == "git status --short"
+        )
+        self.assertEqual(old_terminal.status, "completed")
+        self.assertFalse(old_terminal.process_active)
