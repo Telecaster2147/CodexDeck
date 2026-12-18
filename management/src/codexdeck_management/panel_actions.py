@@ -10,7 +10,19 @@ from codex_auto.home_archive import archive_path
 from codex_auto.homes import DEFAULT_HOME
 from codex_auto.rotation import RotationState
 
-from .groups import GroupEditor, GroupPicker, group_choice
+from .groups import (
+    GroupChoice,
+    GroupConflict,
+    GroupEdit,
+    GroupEditor,
+    GroupNameChange,
+    GroupPicker,
+    apply_group,
+    apply_group_name_change,
+    choose_group,
+    describe_group,
+    group_choice,
+)
 from .homes import (
     CreatedHome,
     CreateHomeDialog,
@@ -231,4 +243,82 @@ class HomeActionsMixin:
             GroupPicker(state, os.environ.get("CODEX_AUTO_HOME_GROUP"),
                         summaries={name or "": data for name, data in self._group_views.items()}),
             self._handle_group,
+        )
+
+    def _handle_group(self, result: GroupChoice | GroupEdit | GroupNameChange | tuple | None) -> None:
+        en = self._en()
+        if isinstance(result, GroupChoice):
+            def selected(message):
+                self._following = True
+                self.refresh_page()
+                self._notice(message, severity="ok")
+            self._run(
+                "Select rotation group" if en else "选择轮换组",
+                lambda _: choose_group(self.directory, result, en=en),
+                selected,
+                lane="config",
+            )
+        elif isinstance(result, GroupEdit):
+            self._prepare_group(result)
+        elif isinstance(result, GroupNameChange):
+            def renamed(message):
+                self.browse_group(result.name)
+                self._notice(message, severity="ok")
+            self._run(
+                "Save rotation group" if en else "保存轮换组",
+                lambda _: apply_group_name_change(self.directory, result, en=en),
+                renamed,
+                lane="config",
+            )
+        elif result is not None:
+            self.app.push_screen(GroupEditor(*result), self._prepare_group)
+
+    def _prepare_group(self, edit: GroupEdit | None) -> None:
+        if edit is None:
+            return
+        if edit.value is not None:
+            self._apply_group(edit)
+            return
+        lang = self._lang()
+        en = lang == "en"
+        self.app.push_screen(
+            ChoiceDialog(
+                f"Delete Group · {edit.name}" if en else f"删除轮换组 · {edit.name}",
+                describe_group(edit.expected, lang=lang),
+                (Choice("quota-delete-group", "Delete group" if en else "删除组", "error"),),
+                confirm_name=edit.name,
+                tone="error",
+            ),
+            lambda choice: self._apply_group(edit) if choice else None,
+        )
+
+    def _apply_group(self, edit: GroupEdit) -> None:
+        def done(result: str | GroupConflict) -> None:
+            if isinstance(result, GroupConflict):
+                lang = self._lang()
+                en = lang == "en"
+                cur_label = "Current" if en else "当前"
+                sub_label = "Submitted" if en else "此次提交"
+                self.app.push_screen(
+                    ChoiceDialog(
+                        f"Group changed · {edit.name}" if en else f"轮换组已变更 · {edit.name}",
+                        f"{cur_label} · {describe_group(result.current, lang=lang)}\n"
+                        f"{sub_label} · {describe_group(edit.value, lang=lang)}",
+                        (Choice("quota-group-overwrite", "Overwrite" if en else "确认覆盖", "warning"),),
+                        tone="warning",
+                    ),
+                    lambda choice: self._apply_group(replace(edit, expected=result.current))
+                    if choice else None,
+                )
+            else:
+                if edit.value and not edit.expected:
+                    self.browse_group(edit.name)
+                self._notice(result, severity="ok")
+
+        en = self._en()
+        self._run(
+            "Save rotation group" if en else "保存轮换组",
+            lambda _: apply_group(self.directory, edit, en=en),
+            done,
+            lane="config",
         )
