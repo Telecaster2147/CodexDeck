@@ -13,10 +13,16 @@ from codexdeck.models import (
     AttentionRequest,
     AttentionState,
     AxisCompleteness,
+    LifecycleState,
     NormalizedEvent,
     SessionCompleteness,
 )
-from codexdeck.presentation.tui.textual_app import CodexDeckApp, NavigationItem, SessionInspector
+from codexdeck.presentation.tui.textual_app import (
+    CodexDeckApp,
+    NavigationItem,
+    SessionInspector,
+    session_marker,
+)
 from tests.test_tui import FakeEngine, make_snapshot
 
 
@@ -266,3 +272,83 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause(0.1)
             self.assertEqual(log.scroll_x, 0)
             self.assertTrue(log.is_vertical_scroll_end)
+
+    async def test_activity_reflows_after_hidden_update_and_resize(self) -> None:
+        snapshot = make_snapshot(1)
+        snapshot.sessions[0].events = [
+            NormalizedEvent(
+                float(index),
+                "WARNING",
+                f"Visible activity event {index}",
+                "detail remains readable after layout changes",
+            )
+            for index in range(20)
+        ]
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            log = app.query_one("#activity-panel", RichLog)
+
+            await pilot.press("2")
+            await pilot.pause()
+            refreshed = make_snapshot(1)
+            refreshed.sessions[0].events = [
+                *snapshot.sessions[0].events,
+                NormalizedEvent(
+                    21.0,
+                    "WARNING",
+                    "Visible activity event 21",
+                    "latest hidden-tab update",
+                ),
+            ]
+            app._apply_snapshot(refreshed)
+            await pilot.pause()
+
+            await pilot.press("1")
+            await pilot.pause()
+            visible = "\n".join(log.render_line(row).text for row in range(log.size.height))
+            self.assertIn("Visible activity event 21", visible)
+
+            await pilot.resize_terminal(50, 20)
+            await pilot.pause(0.1)
+            await pilot.resize_terminal(120, 30)
+            await pilot.pause(0.1)
+            visible = "\n".join(log.render_line(row).text for row in range(log.size.height))
+            self.assertIn("事件", visible)
+            self.assertIn("Visible activity event 21", visible)
+            self.assertNotEqual(
+                {line.strip() for line in visible.splitlines() if line.strip()},
+                {"..."},
+            )
+
+    async def test_session_row_and_health_refresh_in_place(self) -> None:
+        snapshot = make_snapshot(1)
+        session = snapshot.sessions[0]
+        session.lifecycle = LifecycleState.WAITING_RESPONSE
+        session.phase = "请求已发送"
+        session.alert = "PRE_REQUEST_STALL"
+        session.alert_level = "警告"
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 24)) as pilot:
+            await pilot.pause()
+            row = next(item for item in app.query(NavigationItem) if item.kind == "session")
+            runtime = app.query_one("#health-strip", Static)
+            previous_navigation = tuple(app.query(NavigationItem))
+            self.assertIn("请求已发送", str(row.query_one(Static).render()))
+            self.assertIn("gpt-test", str(runtime.render()))
+            self.assertEqual(session_marker(session)[0], "△")
+
+            refreshed = make_snapshot(1)
+            refreshed_session = refreshed.sessions[0]
+            refreshed_session.lifecycle = LifecycleState.GENERATING
+            refreshed_session.phase = "模型正在生成"
+            refreshed_session.process.model = "gpt-refreshed"
+            app._apply_snapshot(refreshed)
+            await pilot.pause()
+
+            self.assertIn("模型正在生成", str(row.query_one(Static).render()))
+            self.assertNotIn("等待警告", str(row.query_one(Static).render()))
+            self.assertIn("gpt-refreshed", str(runtime.render()))
+            self.assertEqual(tuple(app.query(NavigationItem)), previous_navigation)
