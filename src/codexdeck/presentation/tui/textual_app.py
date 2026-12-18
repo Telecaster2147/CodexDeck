@@ -54,6 +54,7 @@ from codexdeck.presentation.tui.navigation import (
     active_group_keys,
     navigation_rows,
     navigation_tree,
+    session_counts,
     session_is_visible,
     session_status,
     session_title,
@@ -456,17 +457,7 @@ class CodexDeckApp(App[MonitorSnapshot]):
             self._counts_snapshot = self.snapshot
         if include_hidden in self._counts_cache:
             return self._counts_cache[include_hidden]
-        sessions = dashboard_sessions(self.snapshot)
-        visible = [s for s in sessions if include_hidden or session_is_visible(s)]
-        hidden = len(sessions) - len(visible)
-        pending = len(attention_queue(visible))
-        issues = sum(
-            bool(s.current_failure or s.attention_request or s.alert)
-            or s.network.state.value == "STALLED"
-            or s.silence.state in {SilenceState.STALL_SUSPECT, SilenceState.OBSERVER_BLIND}
-            for s in visible
-        )
-        result = len(visible), hidden, pending, issues
+        result = session_counts(self.snapshot, include_hidden=include_hidden)
         self._counts_cache[include_hidden] = result
         return result
 

@@ -30,7 +30,7 @@ from codexdeck.presentation.tui.i18n import (
     translate_reconnect_detail,
 )
 from codexdeck.presentation.tui.theme import STATE_COLORS
-from codexdeck.presentation.tui.thread_tree import ThreadTree
+from codexdeck.presentation.tui.thread_tree import ThreadTree, dashboard_sessions
 from codexdeck.utils import compact_path, format_duration, operator_text
 
 
@@ -165,6 +165,23 @@ def session_is_visible(session: SessionHealth) -> bool:
     """Keep unknown/headless sessions, but hide exited or confirmed background jobs."""
 
     return not session.process_exited and session.process.foreground_active is not False
+
+
+def session_counts(
+    snapshot: MonitorSnapshot, *, include_hidden: bool,
+) -> tuple[int, int, int, int]:
+    """Count pending sessions without sorting the navigation queue."""
+    sessions = dashboard_sessions(snapshot)
+    visible = [s for s in sessions if include_hidden or session_is_visible(s)]
+    hidden = len(sessions) - len(visible)
+    pending = sum(session_attention_item(s) is not None for s in visible)
+    issues = sum(
+        bool(s.current_failure or s.attention_request or s.alert)
+        or s.network.state.value == "STALLED"
+        or s.silence.state in {SilenceState.STALL_SUSPECT, SilenceState.OBSERVER_BLIND}
+        for s in visible
+    )
+    return len(visible), hidden, pending, issues
 
 
 def session_hidden_label(session: SessionHealth, language: str = "zh") -> str:
