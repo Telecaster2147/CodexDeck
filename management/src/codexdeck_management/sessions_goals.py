@@ -17,8 +17,9 @@ from pathlib import Path
 
 from codexdeck.xdg import cache_home, private_directory
 
-from .sessions_catalog import home_map, session_files
-from .sessions_rpc import AppServerClient
+from .session.catalog import home_map, session_files
+from .session.rpc import AppServerClient
+from .session.store import open_sqlite_ro, resolve_codex_bin
 from .sessions_scope import (
     atomic_json,
     check_local_databases,
@@ -26,7 +27,6 @@ from .sessions_scope import (
     related_homes,
     require_idle_homes,
 )
-from .sessions_store import open_sqlite_ro, resolve_codex_bin
 
 GOAL_FIELDS = (
     "thread_id", "goal_id", "objective", "status", "token_budget", "tokens_used",

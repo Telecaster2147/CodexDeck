@@ -13,10 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from . import sessions_delete_journal
-from .sessions_catalog import session_catalogs
+from .session.catalog import session_catalogs
+from .session.rpc import AppServerClient
+from .session.store import ThreadRecord, find_history_dbs, local_state_db, open_sqlite_ro
 from .sessions_delete_guard import raw_pointers, verified_paths
 from .sessions_guards import identity
-from .sessions_rpc import AppServerClient
 from .sessions_scope import (
     check_local_databases,
     lock_thread_writer,
@@ -25,7 +26,6 @@ from .sessions_scope import (
     scan_codex_processes,
     session_roots,
 )
-from .sessions_store import ThreadRecord, find_history_dbs, local_state_db, open_sqlite_ro
 
 
 class ProgressReporter:

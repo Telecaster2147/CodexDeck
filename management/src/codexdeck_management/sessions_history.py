@@ -10,10 +10,17 @@ import uuid
 from contextlib import ExitStack, closing
 from pathlib import Path
 
-from .sessions_catalog import session_files
+from .session.catalog import session_files
+from .session.rollouts import rollout_version
+from .session.rpc import AppServerClient
+from .session.store import (
+    find_history_dbs,
+    find_state_db,
+    local_state_db,
+    open_sqlite_ro,
+    resolve_codex_bin,
+)
 from .sessions_goals import GoalClear, collect_goals, goal_revision, read_goals, sync_goals
-from .sessions_rollouts import rollout_version
-from .sessions_rpc import AppServerClient
 from .sessions_scope import (
     check_local_databases,
     lock_thread_writer,
@@ -22,13 +29,6 @@ from .sessions_scope import (
     require_idle_homes,
 )
 from .sessions_spawn import _scoped_rows, repair_spawn_index, spawn_plan
-from .sessions_store import (
-    find_history_dbs,
-    find_state_db,
-    local_state_db,
-    open_sqlite_ro,
-    resolve_codex_bin,
-)
 
 HISTORY_TABLES = {
     "thread_turns": ("turn_id",),

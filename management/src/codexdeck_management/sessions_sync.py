@@ -15,7 +15,8 @@ import tomllib
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from .sessions_catalog import home_map, library_key, session_catalogs, session_files
+from .session.catalog import home_map, library_key, session_catalogs, session_files
+from .session.store import local_state_db, resolve_codex_bin
 from .sessions_goals import sync_goal_catalog, sync_goals
 from .sessions_history import repair_spawn_history
 from .sessions_index import (
@@ -38,7 +39,6 @@ from .sessions_scope import (
     related_homes,
     require_idle_homes,
 )
-from .sessions_store import local_state_db, resolve_codex_bin
 from .sessions_visibility import cmd_align
 
 

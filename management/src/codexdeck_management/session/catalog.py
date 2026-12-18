@@ -11,9 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from .sessions_rollouts import RolloutHeader, read_rollout_header, rollout_version
-from .sessions_scope import SHARED_SESSION_DIRS
-from .sessions_store import ThreadRecord, find_state_db, local_state_db, open_sqlite_ro
+from ..sessions_scope import SHARED_SESSION_DIRS
+from .rollouts import RolloutHeader, read_rollout_header, rollout_version
+from .store import ThreadRecord, find_state_db, local_state_db, open_sqlite_ro
 
 
 def _rollout_metadata(rollout_path: Path | None) -> dict[str, Any]:
@@ -393,7 +393,7 @@ def collect_descendant_subagents(
 
 
 def classified_libraries(homes, catalogs):
-    from .sessions_empty import classify
+    from ..sessions_empty import classify
 
     libraries = read_libraries(homes, catalogs)
     empty_paths = classify(homes, catalogs, libraries)

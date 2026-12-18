@@ -26,14 +26,27 @@ from pathlib import Path
 from codexdeck.xdg import private_directory
 
 from . import sessions_delete_journal, sessions_delete_recovery
-from .sessions_catalog import _rollout_metadata as _rollout_metadata
-from .sessions_catalog import classified_libraries as classified_libraries
-from .sessions_catalog import home_map as home_map
-from .sessions_catalog import library_key as library_key
-from .sessions_catalog import load_sessions as load_sessions
-from .sessions_catalog import read_libraries as read_libraries
-from .sessions_catalog import session_catalogs as session_catalogs
-from .sessions_catalog import session_files as session_files
+from .session.catalog import _rollout_metadata as _rollout_metadata
+from .session.catalog import classified_libraries as classified_libraries
+from .session.catalog import home_map as home_map
+from .session.catalog import library_key as library_key
+from .session.catalog import load_sessions as load_sessions
+from .session.catalog import read_libraries as read_libraries
+from .session.catalog import session_catalogs as session_catalogs
+from .session.catalog import session_files as session_files
+from .session.rpc import AppServerClient as AppServerClient
+from .session.store import ATOMIC_COMMANDS as ATOMIC_COMMANDS
+from .session.store import (
+    CATEGORY_ORDER,
+)
+from .session.store import ThreadRecord as ThreadRecord
+from .session.store import find_history_dbs as find_history_dbs
+from .session.store import find_state_db as find_state_db
+from .session.store import fmt_size as fmt_size
+from .session.store import fmt_ts as fmt_ts
+from .session.store import local_state_db as local_state_db
+from .session.store import open_sqlite_ro as open_sqlite_ro
+from .session.store import resolve_codex_bin as resolve_codex_bin
 from .sessions_deletion import cleanup_sqlite_fallback as cleanup_sqlite_fallback
 from .sessions_deletion import execute_shared_deletions as execute_shared_deletions
 from .sessions_goals import (
@@ -68,7 +81,6 @@ from .sessions_prune import (
     run_prune_all,
 )
 from .sessions_prune import plan_prune as plan_prune
-from .sessions_rpc import AppServerClient as AppServerClient
 from .sessions_scope import SHARED_SESSION_DIRS as SHARED_SESSION_DIRS
 from .sessions_scope import atomic_json as atomic_json
 from .sessions_scope import check_local_databases as check_local_databases
@@ -85,18 +97,6 @@ from .sessions_scope import session_roots as session_roots
 from .sessions_spawn import SPAWN_THREAD_FIELDS as SPAWN_THREAD_FIELDS
 from .sessions_spawn import plan_spawn_index as plan_spawn_index
 from .sessions_spawn import spawn_index_rows as spawn_index_rows
-from .sessions_store import ATOMIC_COMMANDS as ATOMIC_COMMANDS
-from .sessions_store import (
-    CATEGORY_ORDER,
-)
-from .sessions_store import ThreadRecord as ThreadRecord
-from .sessions_store import find_history_dbs as find_history_dbs
-from .sessions_store import find_state_db as find_state_db
-from .sessions_store import fmt_size as fmt_size
-from .sessions_store import fmt_ts as fmt_ts
-from .sessions_store import local_state_db as local_state_db
-from .sessions_store import open_sqlite_ro as open_sqlite_ro
-from .sessions_store import resolve_codex_bin as resolve_codex_bin
 from .sessions_sync import _session_tree as _session_tree
 from .sessions_sync import cmd_align_homes as cmd_align_homes
 from .sessions_sync import cmd_sync_homes as cmd_sync_homes

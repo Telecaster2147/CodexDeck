@@ -8,17 +8,14 @@ import json
 import sys
 from contextlib import redirect_stdout
 
-from .sessions_catalog import (
+from .session.catalog import (
     collect_descendant_subagents,
     load_sessions,
     read_libraries,
     session_catalogs,
     session_files,
 )
-from .sessions_delete_guard import check_approval
-from .sessions_deletion import execute_thread_deletions
-from .sessions_scope import prune_scopes, related_homes, require_idle_homes
-from .sessions_store import (
+from .session.store import (
     ATOMIC_COMMANDS,
     CATEGORY_LABELS,
     DEFAULT_PRUNE_CATEGORIES,
@@ -29,6 +26,9 @@ from .sessions_store import (
     fmt_ts,
     resolve_codex_bin,
 )
+from .sessions_delete_guard import check_approval
+from .sessions_deletion import execute_thread_deletions
+from .sessions_scope import prune_scopes, related_homes, require_idle_homes
 from .sessions_targets import filter_shared_targets, recheck_deletion, resolve_session_target
 
 

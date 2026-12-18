@@ -9,7 +9,8 @@ from uuid import UUID
 import pytest
 
 from codexdeck_management import sessions as backend
-from codexdeck_management import sessions_catalog, sessions_guards, sessions_scope
+from codexdeck_management import sessions_guards, sessions_scope
+from codexdeck_management.session import catalog as sessions_catalog
 
 scan_codex_homes = backend.scan_codex_homes
 MAIN, CHILD, OLD = (str(UUID(int=i)) for i in (1, 2, 3))
