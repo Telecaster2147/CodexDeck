@@ -4,15 +4,27 @@ from __future__ import annotations
 
 import json
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
 from codexdeck.codex.processes import DiscoveryResult
 from codexdeck.engine import MonitorEngine
-from codexdeck.models import LifecycleState
+from codexdeck.models import (
+    ChildProcessActivity,
+    LifecycleState,
+    ProcessIdentity,
+    ProcessTreeActivity,
+)
 from codexdeck.presentation.projection import primitive_value
-from tests.test_engine import FakeDiscovery, FakeProc, FakeSockets, create_instance
+from tests.test_engine import (
+    FakeDiscovery,
+    FakeProc,
+    FakeSockets,
+    FixedProcessActivity,
+    create_instance,
+)
 
 
 class RefreshTests(unittest.TestCase):
@@ -230,6 +242,107 @@ class RefreshTests(unittest.TestCase):
             self.assertGreater(
                 refreshed.sessions[0].observation.rollout_bytes_delta,
                 0,
+            )
+            self.assertEqual(discovery.calls, discovery_calls)
+            self.assertEqual(sockets.calls, socket_calls)
+            engine.close()
+
+    def test_fast_refresh_appends_background_terminal_poll_output(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            instance, process = create_instance(Path(temp) / "one", 46, "session-terminal", False)
+            discovery = FakeDiscovery(DiscoveryResult([process], {instance.instance_id: instance}))
+            sockets = FakeSockets([{}, {}])
+            activity = ProcessTreeActivity(
+                available=True,
+                sampled_at=time.time() + 60,
+                child_count=1,
+                children=(
+                    ChildProcessActivity(ProcessIdentity(7770, 1), command="server", state="S"),
+                ),
+            )
+            engine = MonitorEngine(
+                2.0,
+                30,
+                900,
+                discovery=discovery,
+                sockets=sockets,
+                proc=FakeProc(),
+                process_activity=FixedProcessActivity(activity),
+            )
+            engine.baseline()
+            snapshot = engine.sample()
+            discovery_calls = discovery.calls
+            socket_calls = sockets.calls
+            rollout = Path(snapshot.sessions[0].process.rollout_path)
+            timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+            def append(payload: dict[str, object]) -> None:
+                with rollout.open("a") as handle:
+                    handle.write(
+                        json.dumps(
+                            {"timestamp": timestamp, "type": "response_item", "payload": payload}
+                        )
+                        + "\n"
+                    )
+
+            append(
+                {
+                    "type": "function_call",
+                    "call_id": "call-start",
+                    "name": "exec_command",
+                    "arguments": json.dumps({"cmd": "server --watch", "workdir": "/workspace-a"}),
+                }
+            )
+            append(
+                {
+                    "type": "function_call_output",
+                    "call_id": "call-start",
+                    "output": (
+                        "Script running with cell ID 777\nWall time 1 seconds\nOutput:\nready\n"
+                    ),
+                }
+            )
+            running = engine.refresh_events(snapshot)
+
+            self.assertEqual(running.sessions[0].terminal_sessions, ())
+            store_key = running.sessions[0].session_identity
+            retained = engine.terminals.summaries(store_key)
+            self.assertEqual(retained[0].process_id, "777")
+            self.assertEqual(retained[0].chunks[0].text, "ready\n")
+            self.assertFalse(retained[0].process_active)
+            self.assertEqual(discovery.calls, discovery_calls)
+            self.assertEqual(sockets.calls, socket_calls)
+
+            confirmed = engine.sample()
+            terminal = confirmed.sessions[0].terminal_sessions[0]
+            self.assertEqual(terminal.process_id, "777")
+            self.assertEqual(terminal.status, "running")
+            self.assertTrue(terminal.process_active)
+            discovery_calls = discovery.calls
+            socket_calls = sockets.calls
+
+            append(
+                {
+                    "type": "function_call",
+                    "call_id": "call-poll",
+                    "name": "write_stdin",
+                    "arguments": json.dumps({"session_id": 777, "chars": ""}),
+                }
+            )
+            append(
+                {
+                    "type": "function_call_output",
+                    "call_id": "call-poll",
+                    "output": "request complete\n",
+                }
+            )
+            refreshed = engine.refresh_events(confirmed)
+
+            terminal = refreshed.sessions[0].terminal_sessions[0]
+            self.assertEqual(terminal.status, "running")
+            self.assertEqual(
+                "".join(chunk.text for chunk in terminal.chunks),
+                "ready\nrequest complete\n",
             )
             self.assertEqual(discovery.calls, discovery_calls)
             self.assertEqual(sockets.calls, socket_calls)
