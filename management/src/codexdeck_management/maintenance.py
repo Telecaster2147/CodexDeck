@@ -1069,21 +1069,39 @@ class MaintenancePage(Vertical):
         if not self.is_mounted:
             return
         strings = MAINT[self._lang]
+        preview_btn = strings["preview_step_btn"]
         self.query_one("#maint-tab-tools", Button).label = strings["tab_tools"]
         self.query_one("#maint-tab-config", Button).label = strings["tab_config"]
         self.query_one("#maintenance-scope-title", Static).update(strings["scope_title"])
         self.query_one("#maintenance-scope-hint", Static).update(strings["scope_hint"])
-        self.query_one("#maintenance-guide", Button).label = "Guide" if self._lang == "en" else "用法"
         self.query_one("#maintenance-rescan", Button).label = strings["rescan"]
-        self.query_one("#maintenance-combo-title", Static).update(strings["combo_title"])
+        self.query_one("#maintenance-combo-title", Static).update(strings["tasks_title"])
         self.query_one("#maintenance-combo-hint", Static).update(strings["combo_hint"])
-        self.query_one("#maintenance-combine", Button).label = strings["preview_combo"]
-        self.query_one("#maintenance-single-title", Static).update(strings["single_title"])
+        self.query_one("#maint-group-cleanup", Static).update(strings["group_cleanup"])
+        self.query_one("#maint-group-sync", Static).update(strings["group_sync"])
+        self.query_one("#maint-group-recovery", Static).update(strings["group_recovery"])
         self.query_one("#maintenance-preview", Button).label = strings["preview_single"]
-        self.query_one("#maintenance-history-label", Static).update(strings["history_thread"])
-        self.query_one("#maintenance-history-thread", Input).placeholder = strings["history_thread"]
+        self.query_one("#maint-history-stats", Button).label = strings["history_stats_btn"]
+        self.query_one("#maintenance-history-thread", Input).placeholder = strings[
+            "history_thread_placeholder"
+        ]
+        self.query_one("#maintenance-step-guide-title", Static).update(strings["step_guide_title"])
         self.query_one("#maintenance-summary-title", Static).update(strings["summary_title"])
-        self.query_one("#maintenance-env-title", Static).update(strings["env_title"])
+
+        for op in ("dedup-installs", "prune-history", "recover", "restore-history"):
+            self.query_one(f"#maint-label-{op}", Static).update(op_label(op, self._lang))
+        for btn_id in (
+            "#maint-preview-clean",
+            "#maint-preview-prune",
+            "#maint-preview-vacuum",
+            "#maint-preview-dedup-installs",
+            "#maint-preview-prune-history",
+            "#maint-preview-sync",
+            "#maint-preview-align",
+            "#maint-preview-recover",
+            "#maint-preview-restore-history",
+        ):
+            self.query_one(btn_id, Button).label = preview_btn
 
         home_select = self.query_one("#maintenance-home", Select)
         old_home = home_select.value
@@ -1097,20 +1115,17 @@ class MaintenancePage(Vertical):
         )
         _refresh_select_options(home_select, home_options, target_home)
 
-        single_select = self.query_one("#maintenance-single", Select)
-        old_single = single_select.value
-        single_options = [(op_label(name, self._lang), name) for name in SINGLE_TOOLS]
-        target_single = str(old_single) if old_single in SINGLE_TOOLS else "clean"
-        _refresh_select_options(single_select, single_options, target_single)
+        prune_select = self.query_one("#maint-prune-mode", Select)
+        old_prune = str(prune_select.value)
+        prune_options = [(op_label(name, self._lang), name) for name in PRUNE_TOOLS]
+        target_prune = old_prune if old_prune in PRUNE_TOOLS else "prune"
+        _refresh_select_options(prune_select, prune_options, target_prune)
+
         for name in backend.COMBINATION:
-            cb = self.query_one(f"#maintenance-step-{name}", Checkbox)
-            cb.label = op_label(name, self._lang)
-            self.query_one(f"#maintenance-desc-{name}", Static).update(op_description(name, self._lang))
-        self.query_one("#maintenance-history", Checkbox).label = strings["history_label"]
-        self.query_one("#maintenance-desc-history", Static).update(op_description("history", self._lang))
+            self.query_one(f"#maintenance-step-{name}", Checkbox).label = op_label(name, self._lang)
+        self.query_one("#maint-full-history", Checkbox).label = strings["history_label"]
 
         self._refresh_tools()
-        self._render_integrations()
         self._render_status()
         try:
             self.query_one("#maintenance-config-panel", ConfigPanel).apply_language(self._lang)
@@ -1214,30 +1229,14 @@ class MaintenancePage(Vertical):
             return
         self.query_one("#maintenance-status", Static).update(Text(strings["summary_empty"]))
 
-    def _render_integrations(self) -> None:
-        strings = MAINT[self._lang]
-        if not self._last_integrations:
-            self.query_one("#maintenance-integrations", Static).update(Text(strings["env_loading"]))
-            return
-        rendered = Text()
-        success_color = _theme_colors(self)["success"]
-        items = translate_integrations(self._last_integrations, self._lang)
-        for idx, (available, label) in enumerate(items):
-            if idx:
-                rendered.append("\n")
-            rendered.append("● " if available else "○ ", style=success_color if available else "dim")
-            rendered.append(label, style="" if available else "dim")
-        self.query_one("#maintenance-integrations", Static).update(rendered)
-
     def _load_homes(self) -> None:
         lang = _app_lang(self)
         strings = MAINT[lang]
 
         def ready(data) -> None:
-            paths, previous, integrations = data
+            paths, previous = data
             self._known = paths
             self._last_previous = previous
-            self._last_integrations = integrations
             cur_lang = _app_lang(self)
             cur_strings = MAINT[cur_lang]
             selector = self.query_one("#maintenance-home", Select)
@@ -1249,7 +1248,6 @@ class MaintenancePage(Vertical):
             target = str(old) if old in {str(path) for path in paths} else ""
             _refresh_select_options(selector, home_options, target)
             self._refresh_tools()
-            self._render_integrations()
             if (
                 previous
                 and previous.get("steps")
@@ -1261,7 +1259,7 @@ class MaintenancePage(Vertical):
 
         def scan(_task):
             backend.check_read_contention(allow_quota=True)
-            return backend.homes(), backend.last_run(), backend.integrations()
+            return backend.homes(), backend.last_run()
 
         if not submit(self, strings["task_scan"], scan, ready, failed=self._status, lane="read"):
             self._status(strings["task_busy"])
@@ -1278,8 +1276,11 @@ class MaintenancePage(Vertical):
     def action_preview_combo(self) -> None:
         self._run_preview(combo=True)
 
-    def action_preview_single(self) -> None:
-        self._run_preview(combo=False)
+    def action_preview_single(self, op: str | None = None) -> None:
+        if op is not None:
+            self._active_tool = op
+            self._refresh_tools()
+        self._run_preview(combo=False, single_op=op)
 
     def action_toggle_config_tab(self) -> None:
         self.switch_tab("tools" if self._active_tab == "config" else "config")
@@ -1466,23 +1467,39 @@ class MaintenancePage(Vertical):
             event.stop()
             self.switch_tab("config")
             return
-        if name == "maintenance-guide":
-            show_page_help(self, SINGLE_TOOLS)
-            return
         if name == "maintenance-rescan":
             self.action_rescan()
             return
         if name == "maintenance-combine":
             self._run_preview(combo=True)
-        elif name == "maintenance-preview":
+            return
+        if name == "maintenance-preview":
             self._run_preview(combo=False)
+            return
+        if name == "maint-history-stats":
+            self._active_tool = "history-stats"
+            self._refresh_tools()
+            self._run_preview(combo=False, single_op="history-stats")
+            return
+        if name == "maint-preview-prune":
+            prune_op = str(self.query_one("#maint-prune-mode", Select).value)
+            self._active_tool = prune_op
+            self._refresh_tools()
+            self._run_preview(combo=False, single_op=prune_op)
+            return
+        if name.startswith("maint-preview-"):
+            tool = name.removeprefix("maint-preview-")
+            if tool in SINGLE_TOOLS:
+                self._active_tool = tool
+                self._refresh_tools()
+                self._run_preview(combo=False, single_op=tool)
 
-    def _run_preview(self, *, combo: bool) -> None:
+    def _run_preview(self, *, combo: bool, single_op: str | None = None) -> None:
         lang = _app_lang(self)
         strings = MAINT[lang]
         selected = self._selected_home()
         sync_blocked = self._sync_to_main(selected)
-        history = self.query_one("#maintenance-history", Checkbox).value
+        history = self.query_one("#maint-full-history", Checkbox).value
         if combo:
             names = [
                 op
@@ -1496,7 +1513,7 @@ class MaintenancePage(Vertical):
                 self._status(strings["sync_main" if skipped_sync else "select_step"])
                 return
         else:
-            operation = str(self.query_one("#maintenance-single", Select).value)
+            operation = single_op or self._active_tool
             if operation == "sync" and sync_blocked:
                 self._status(strings["sync_main"])
                 return
