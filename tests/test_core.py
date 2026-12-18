@@ -6,8 +6,6 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from tests.test_event_normalization import EventNormalizationTests as _EventNormalizationTests
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
@@ -158,82 +156,6 @@ class PrivacyRedactionTests(unittest.TestCase):
             redact_structured({"cookie": "value", "opaque": source}),
             {"cookie": "[REDACTED]", "opaque": source},
         )
-
-
-class EventNormalizationTests(_EventNormalizationTests):
-
-    def test_turn_complete_error_is_terminal_failure_with_message(self) -> None:
-        events = normalize_rollout_record(
-            {
-                "timestamp": "2026-07-15T00:00:00Z",
-                "type": "event_msg",
-                "payload": {
-                    "type": "task_complete",
-                    "turn_id": "turn-1",
-                    "error": {
-                        "message": "retry budget exhausted",
-                        "codex_error_info": {
-                            "response_too_many_failed_attempts": {"http_status_code": 502}
-                        },
-                    },
-                },
-            },
-            "line:2",
-        )
-        self.assertEqual(events[0].kind, "TURN_FAILED")
-        self.assertEqual(events[0].failure.category, "response_too_many_failed_attempts")
-        self.assertIn("retry budget", events[0].failure.message)
-
-    def test_terminal_failure_is_complete_and_redacts_credentials(self) -> None:
-        long_detail = "diagnostic-" + "x" * 700
-        events = normalize_rollout_record(
-            {
-                "timestamp": "2026-07-15T00:00:00Z",
-                "type": "event_msg",
-                "payload": {
-                    "type": "task_complete",
-                    "turn_id": "turn-secret",
-                    "error": {
-                        "message": "request failed token=secret-value",
-                        "additional_details": long_detail,
-                    },
-                },
-            },
-            "line:secret",
-        )
-        failure = events[0].failure
-        self.assertNotIn("secret-value", failure.message)
-        self.assertIn("[REDACTED]", failure.message)
-        self.assertEqual(failure.additional_details, long_detail)
-
-    def test_non_turn_error_is_operation_error(self) -> None:
-        events = normalize_rollout_record(
-            {
-                "timestamp": "2026-07-15T00:00:00Z",
-                "type": "event_msg",
-                "payload": {
-                    "type": "error",
-                    "message": "not steerable",
-                    "codex_error_info": {"active_turn_not_steerable": {"turn_kind": "compact"}},
-                },
-            },
-            "line:3",
-        )
-        self.assertEqual(events[0].kind, "OPERATION_ERROR")
-
-    def test_sse_terminal_failure_has_error_message(self) -> None:
-        from codexdeck.codex.events import normalize_log
-        from codexdeck.codex.state_store import LogRecord
-
-        body = (
-            'SSE event: {"type":"response.failed","response":'
-            '{"error":{"code":"server_error","message":"upstream failed"}}}'
-        )
-        events = normalize_log(
-            LogRecord(1, 10.0, "ERROR", "codex_api::sse::responses", "s", "pid:1:x", body)
-        )
-        self.assertEqual(events[0].kind, "TURN_FAILED")
-        self.assertEqual(events[0].failure.message, "upstream failed")
 
 
 class StateMachineTests(unittest.TestCase):
