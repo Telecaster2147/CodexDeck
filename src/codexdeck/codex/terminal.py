@@ -9,7 +9,6 @@ from codexdeck.codex.terminal_buffer import MAX_TERMINAL_BYTES as MAX_TERMINAL_B
 from codexdeck.codex.terminal_buffer import MAX_TERMINAL_CHUNKS as MAX_TERMINAL_CHUNKS
 from codexdeck.codex.terminal_buffer import _TerminalSession
 from codexdeck.codex.terminal_process import (
-    TERMINAL_OS_FALLBACK_MIN_AGE_SECONDS,
     TerminalProcessMixin,
 )
 from codexdeck.codex.terminal_protocol import TerminalProtocolParser as TerminalProtocolParser
@@ -549,93 +548,6 @@ class TerminalStore(TerminalProcessMixin):
                 or self.sessions[session_key][summary.terminal_id].os_confirmed
             )
         ]
-
-    def _reconcile_os_jobs(
-        self,
-        session_key: str | SessionIdentity,
-        children: tuple[object, ...],
-        live_children: list[object],
-        claimed_job_roots: set[int],
-        observed_at: float,
-        workspace: str,
-    ) -> bool:
-        child_by_pid = {
-            pid: child
-            for child in live_children
-            if isinstance(
-                pid := getattr(getattr(child, "identity", None), "pid", None),
-                int,
-            )
-        }
-        roots = [
-            child
-            for pid, child in child_by_pid.items()
-            if getattr(child, "parent_pid", None) not in child_by_pid
-            and pid not in claimed_job_roots
-            and not self._is_internal_job_root(child)
-            and self._is_observable_job_root(child)
-            and float(getattr(child, "elapsed_seconds", 0.0) or 0.0)
-            >= TERMINAL_OS_FALLBACK_MIN_AGE_SECONDS
-        ]
-        live_process_ids = {self._os_process_id(child) for child in roots}
-        changed = False
-
-        for terminal in self.sessions.get(session_key, {}).values():
-            if terminal.source != "process" or not terminal.process_id.startswith("os:"):
-                continue
-            active = terminal.process_id in live_process_ids
-            if terminal.process_active != active:
-                terminal.process_active = active
-                changed = True
-            if not active and terminal.status in RUNNING_TERMINAL_STATUSES:
-                terminal.status = "completed"
-                terminal.completed_at = observed_at
-                terminal.last_state_at = observed_at
-                changed = True
-
-        for root in roots:
-            root_pid = getattr(getattr(root, "identity", None), "pid", None)
-            if not isinstance(root_pid, int):
-                continue
-            process_id = self._os_process_id(root)
-            if not process_id:
-                continue
-            existing_id = self.process_ids[session_key].get(
-                self._correlation_key("", process_id), ""
-            )
-            command = self._representative_job_command(children, root_pid)
-            if not existing_id:
-                changed |= self.apply(
-                    session_key,
-                    (
-                        TerminalUpdate(
-                            source_id=f"os-child:{process_id}",
-                            observed_at=observed_at,
-                            process_id=process_id,
-                            command=command,
-                            cwd=workspace,
-                            status="running",
-                            capability=TerminalCapability.METADATA_ONLY,
-                            terminal_candidate=True,
-                            source="process",
-                        ),
-                    ),
-                )
-                existing_id = self.process_ids[session_key].get(
-                    self._correlation_key("", process_id), ""
-                )
-            reconciled_terminal = self.sessions.get(session_key, {}).get(existing_id)
-            if reconciled_terminal is None:
-                continue
-            reconciled_terminal.command = command or reconciled_terminal.command
-            reconciled_terminal.cwd = reconciled_terminal.cwd or workspace
-            reconciled_terminal.status = "running"
-            reconciled_terminal.completed_at = None
-            reconciled_terminal.process_active = True
-            reconciled_terminal.os_confirmed = True
-            reconciled_terminal.last_os_seen_at = observed_at
-            reconciled_terminal.last_state_at = observed_at
-        return changed
 
     def reconcile_children(
         self,
