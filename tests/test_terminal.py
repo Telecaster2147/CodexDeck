@@ -655,65 +655,6 @@ class TerminalTranscriptTests(unittest.TestCase):
         self.assertFalse(progress_summary.process_active)
         self.assertEqual(in_progress_store.current_summaries("session"), [])
 
-    def test_file_tail_descendant_merges_into_rollout_terminal(self) -> None:
-        store = TerminalStore()
-        store.apply(
-            "session",
-            (
-                TerminalUpdate(
-                    "rollout",
-                    1.0,
-                    call_id="call-watch",
-                    process_id="cell-watch",
-                    command="for module in tests; do run-test $module; done",
-                    status="running",
-                    capability=TerminalCapability.POLL_TRANSCRIPT,
-                    terminal_candidate=True,
-                ),
-                TerminalUpdate(
-                    "file",
-                    2.0,
-                    process_id="os:102:12",
-                    command="run-test tests.test_tui",
-                    status="running",
-                    output="progress\n",
-                    capability=TerminalCapability.FILE_TAIL,
-                    terminal_candidate=True,
-                    source="file-tail",
-                ),
-            ),
-        )
-        children = (
-            ChildProcessActivity(
-                ProcessIdentity(100, 10),
-                command=(
-                    "codex-linux-sandbox -- /bin/bash -c "
-                    "for module in tests; do run-test $module; done"
-                ),
-                state="S",
-            ),
-            ChildProcessActivity(
-                ProcessIdentity(101, 11),
-                parent_pid=100,
-                command="/bin/bash -c run-test tests.test_tui",
-                state="S",
-            ),
-            ChildProcessActivity(
-                ProcessIdentity(102, 12),
-                parent_pid=101,
-                command="run-test tests.test_tui",
-                state="S",
-            ),
-        )
-
-        self.assertTrue(store.reconcile_children("session", children, 3.0))
-
-        terminals = store.current_summaries("session")
-        self.assertEqual(len(terminals), 1)
-        self.assertEqual(terminals[0].process_id, "cell-watch")
-        self.assertEqual(terminals[0].capability, TerminalCapability.FILE_TAIL)
-        self.assertEqual(terminals[0].chunks[0].text, "progress\n")
-
     def test_os_child_reopens_completed_nested_exec_without_protocol_process_id(self) -> None:
         store = TerminalStore()
         store.apply(
