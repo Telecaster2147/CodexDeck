@@ -17,8 +17,11 @@ from codexdeck.models import (
     InstanceIdentity,
     InstanceSnapshot,
     ProcessInfo,
+    ProcessTreeActivity,
     SessionHealth,
+    SessionIdentity,
 )
+from codexdeck.utils import one_line
 
 
 @dataclass
@@ -217,4 +220,119 @@ class InstanceIdentityMixin:
             rollout_by_pid=rollout_by_pid,
             records=records,
             names=names,
+        )
+
+    def _enrich_instance_processes(
+        self,
+        *,
+        instance_identity: InstanceIdentity,
+        processes: list[ProcessInfo],
+        resolved: ResolvedInstance,
+        identity_stage: InstanceIdentityStage,
+    ) -> InstanceProcessStage:
+        active_rollouts: set[str] = set()
+        store = identity_stage.store
+        adapter_results = identity_stage.adapter_results
+        sessions_by_pid = identity_stage.sessions_by_pid
+        rollout_by_pid = identity_stage.rollout_by_pid
+        records = identity_stage.records
+        names = identity_stage.names
+        enriched: list[ProcessInfo] = []
+        for process in processes:
+            if process.role == "app-server" and not process.session_id:
+                enriched.append(process)
+                continue
+            session_id = process.session_id or sessions_by_pid.get(process.pid, "")
+            record = records.get(session_id)
+            rollout_path = (
+                Path(process.rollout_path) if process.rollout_path
+                else rollout_by_pid.get(process.pid)
+            )
+            if session_id and record is None:
+                thread_result = store.threads_result([session_id])
+                adapter_results.append(thread_result)
+                record = dict(thread_result.value or {}).get(session_id)
+            if not rollout_path and record and record.rollout_path:
+                rollout_path = Path(record.rollout_path)
+            if not rollout_path:
+                rollout_path, fallback_id = self._fallback_rollout(
+                    process,
+                    resolved.paths.sessions_dir,
+                )
+                session_id = session_id or fallback_id
+                if session_id and record is None:
+                    fallback_result = store.threads_result([session_id])
+                    adapter_results.append(fallback_result)
+                    if fallback_result.status in {
+                        AdapterStatus.PRESENT,
+                        AdapterStatus.INCOMPLETE,
+                    }:
+                        record = dict(fallback_result.value or {}).get(session_id)
+            relation = process.thread_relation
+            if rollout_path and not process.rollout_path:
+                observed_id, observed_relation = self._rollout_header(rollout_path)
+                if observed_id and observed_id != session_id:
+                    session_id = observed_id
+                    canonical_result = store.threads_result([session_id])
+                    adapter_results.append(canonical_result)
+                    record = dict(canonical_result.value or {}).get(session_id)
+                if observed_id == session_id:
+                    relation = observed_relation
+            if record:
+                relation = _merge_thread_relations(relation, record.relation)
+            title = names.get(session_id, "") or (record.title if record else "")
+            fallback_task = (record.preview or record.first_user_message) if record else ""
+            task = self._latest_task(rollout_path) if rollout_path else ""
+            session_identity = SessionIdentity(instance_identity, session_id)
+            previous = self.live_sessions.get(session_identity)
+            if previous and not relation.conflicting:
+                old_relation = previous.process.thread_relation
+                if old_relation.kind == "sidechat" or (
+                    not old_relation.conflicting and not relation.parent_id
+                ):
+                    relation = _merge_thread_relations(relation, old_relation)
+            process = replace(
+                process,
+                instance_identity=instance_identity,
+                cwd=(record.cwd if record and record.cwd else process.cwd),
+                session_id=session_id,
+                thread_relation=relation,
+                session_title=self._bounded(one_line(title), 120),
+                current_task=self._bounded(one_line(task or fallback_task), 240),
+                model=(
+                    record.model
+                    if record and record.model
+                    else previous.process.model
+                    if previous
+                    else ""
+                ),
+                reasoning_effort=(
+                    record.reasoning_effort
+                    if record and record.reasoning_effort
+                    else previous.process.reasoning_effort
+                    if previous
+                    else ""
+                ),
+                rollout_path=str(rollout_path or ""),
+                activity=(
+                    ProcessTreeActivity()
+                    if process.shared_thread_owner
+                    else self.process_activity.snapshot(process.identity)
+                    if process.role == "session"
+                    else process.activity
+                ),
+            )
+            enriched.append(process)
+            if process.rollout_path:
+                active_rollouts.add(process.rollout_path)
+
+        return InstanceProcessStage(
+            store=store,
+            adapter_results=adapter_results,
+            processes=enriched,
+            rollout_paths=active_rollouts,
+            thread_ancestors=self._thread_ancestors(
+                enriched, store, adapter_results, names,
+                self.instance_templates.get(instance_identity),
+            ),
         )
