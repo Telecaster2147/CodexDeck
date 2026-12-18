@@ -66,7 +66,7 @@ from .sessions_index import read_thread_names as read_thread_names
 from .sessions_index import rebuild_session_index as rebuild_session_index
 from .sessions_index import scoped_thread_names as scoped_thread_names
 from .sessions_list import cmd_list
-from .sessions_prune import _run_prune, run_prune_all
+from .sessions_prune import cmd_prune_atomic, cmd_prune_default, run_prune_all
 from .sessions_prune import plan_prune as plan_prune
 from .sessions_rollouts import rollout_version
 from .sessions_rpc import AppServerClient as AppServerClient
@@ -90,7 +90,6 @@ from .sessions_spawn import spawn_index_rows as spawn_index_rows
 from .sessions_store import ATOMIC_COMMANDS as ATOMIC_COMMANDS
 from .sessions_store import (
     CATEGORY_ORDER,
-    DEFAULT_PRUNE_CATEGORIES,
     _truncate,
 )
 from .sessions_store import ThreadRecord as ThreadRecord
@@ -104,21 +103,6 @@ from .sessions_store import resolve_codex_bin as resolve_codex_bin
 from .sessions_targets import filter_shared_targets as filter_shared_targets
 from .sessions_targets import recheck_deletion as recheck_deletion
 from .sessions_targets import resolve_session_target
-
-
-def cmd_prune_atomic(args: argparse.Namespace) -> int:
-    category, desc = ATOMIC_COMMANDS[args.command]
-    return _run_prune(args, args.command, (category,), desc)
-
-
-def cmd_prune_default(args: argparse.Namespace) -> int:
-    cats = ("review", "sidechat", "archived") if args.no_ghosts else DEFAULT_PRUNE_CATEGORIES
-    desc = (
-        "Guardian Review + Side Chat + Archived"
-        if args.no_ghosts
-        else "Guardian Review + Side Chat + Archived + 缺文件幽灵会话"
-    )
-    return _run_prune(args, "prune", cats, desc)
 
 
 def cmd_prune_subagents_all(args: argparse.Namespace) -> int:

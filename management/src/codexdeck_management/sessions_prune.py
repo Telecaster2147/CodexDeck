@@ -228,3 +228,18 @@ def _run_prune(
     command = "codex-sessions vacuum --all-homes -e" if "shared_deleted" in result else "codex-sessions vacuum -e"
     print(f"提示：如需回收 SQLite 空间，退出相关 Codex 后运行 {command}。")
     return 0
+
+
+def cmd_prune_atomic(args: argparse.Namespace) -> int:
+    category, desc = ATOMIC_COMMANDS[args.command]
+    return _run_prune(args, args.command, (category,), desc)
+
+
+def cmd_prune_default(args: argparse.Namespace) -> int:
+    cats = ("review", "sidechat", "archived") if args.no_ghosts else DEFAULT_PRUNE_CATEGORIES
+    desc = (
+        "Guardian Review + Side Chat + Archived"
+        if args.no_ghosts
+        else "Guardian Review + Side Chat + Archived + 缺文件幽灵会话"
+    )
+    return _run_prune(args, "prune", cats, desc)
