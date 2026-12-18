@@ -15,6 +15,7 @@ from codexdeck_management import thread_names
 
 from .sessions_catalog import home_map, session_files
 from .sessions_rpc import AppServerClient
+from .sessions_spawn import SPAWN_THREAD_FIELDS
 from .sessions_store import local_state_db, open_sqlite_ro
 
 
@@ -165,3 +166,75 @@ def scoped_thread_names(homes, catalogs):
                 else:
                     names[tid] = resolved[key]
         yield home, (local, names, conflicts)
+
+
+def portable_index_rows(homes, catalog, needed):
+    """Only trust a unique shared rollout with matching local metadata."""
+    candidates = {}
+    for home in homes:
+        db = local_state_db(home)
+        if not db or not needed:
+            continue
+        with closing(open_sqlite_ro(db)) as conn:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(threads)")}
+            if not {"id", "rollout_path", "thread_source", "source", "updated_at", "archived"} <= columns:
+                continue
+            for start in range(0, len(needed), 400):
+                chunk = needed[start:start + 400]
+                marks = ",".join("?" for _ in chunk)
+                for row in conn.execute(f"SELECT * FROM threads WHERE id IN ({marks})", chunk):
+                    tid = row["id"]
+                    if len(catalog.get(tid, [])) != 1 or not row["rollout_path"]:
+                        continue
+                    path, archived = catalog[tid][0]
+                    if Path(row["rollout_path"]).resolve() != path or row["archived"] != archived:
+                        continue
+                    if row["thread_source"] not in ("user", "guardian_review"):
+                        continue
+                    if "attached_thread_parent_id" in columns and row["attached_thread_parent_id"]:
+                        continue
+                    if tid not in candidates or row["updated_at"] > candidates[tid]["updated_at"]:
+                        candidates[tid] = dict(row)
+    for tid, row in list(candidates.items()):
+        path = catalog[tid][0][0]
+        with path.open("rb") as stream:
+            try:
+                meta = json.loads(stream.readline())
+            except ValueError:
+                del candidates[tid]
+                continue
+        payload = meta.get("payload") if isinstance(meta, dict) else None
+        source = row["source"]
+        if isinstance(source, str) and source.startswith("{"):
+            try:
+                source = json.loads(source)
+            except ValueError:
+                del candidates[tid]
+                continue
+        if (not isinstance(payload, dict) or meta.get("type") != "session_meta"
+                or payload.get("source") != source
+                or payload.get("id") != tid or payload.get("forked_from_id")
+                or (row["thread_source"] == "guardian_review" and payload.get("source") != {"subagent": {"other": "guardian"}})
+                or (row["thread_source"] == "user" and not isinstance(payload.get("source"), str))):
+            del candidates[tid]
+    return candidates
+
+
+def import_missing_indexes(home, missing, candidates, catalog):
+    db = local_state_db(home)
+    selected = missing & candidates.keys()
+    if not db or not selected:
+        return 0
+    with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True, timeout=5)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(threads)")}
+        for tid in selected:
+            row = candidates[tid]
+            fields = [key for key in SPAWN_THREAD_FIELDS if key in columns and key in row]
+            values = [str(catalog[tid][0][0]) if key == "rollout_path" else row[key] for key in fields]
+            try:
+                conn.execute(f"INSERT INTO threads ({', '.join(fields)}) "
+                             f"VALUES ({', '.join('?' for _ in fields)}) ON CONFLICT(id) DO NOTHING", values)
+            except sqlite3.IntegrityError:
+                continue
+        return conn.total_changes
