@@ -3563,18 +3563,16 @@ SPAWN_THREAD_FIELDS = (
 )
 
 
-def plan_spawn_index(home: Path, root: str | None):
-    files = session_files(home)
+def plan_spawn_index(home: Path, root: str | None, *, catalog=None):
+    files = session_files(home) if catalog is None else catalog
     edges = {}
     children: dict[str, set[str]] = {}
     for child, occurrences in files.items():
         for path, _ in occurrences:
-            with path.open("rb") as stream:
-                meta = json.loads(stream.readline())["payload"]
-            source = meta.get("source")
-            agent = source.get("subagent") if isinstance(source, dict) else None
-            spawn = agent.get("thread_spawn") if isinstance(agent, dict) else None
-            parent = spawn.get("parent_thread_id") if isinstance(spawn, dict) else None
+            header = files.headers[path]
+            if not header.valid_payload:
+                raise ValueError(f"会话 rollout 头部无效：{child}")
+            parent = header.spawn_parent
             if parent is not None:
                 if not isinstance(parent, str):
                     raise ValueError(f"父会话 ID 格式无效：{child}")
@@ -3610,12 +3608,39 @@ def plan_spawn_index(home: Path, root: str | None):
     return {tid: files[tid][0] for tid in sorted(nodes)}, edges
 
 
-def repair_spawn_index(home: Path, root: str | None, *, execute: bool) -> tuple[int, int]:
+def spawn_plan(home: Path, root: str | None, previous=None):
+    if previous is None:
+        catalog = session_files(home)
+    else:
+        old_catalog, old_files, old_edges = previous
+        cache = {rollout_version(header.info): header for header in old_catalog.headers.values()}
+        catalog = session_files(home, reuse=cache)
+    files, edges = plan_spawn_index(home, root, catalog=catalog)
+    if previous is not None:
+        if files != old_files or edges != old_edges:
+            raise RuntimeError("会话树范围已变化，请重新准备。")
+        nodes = set(files) | ({root} if root else set())
+        for tid in nodes:
+            old_path = old_catalog[tid][0][0]
+            path = catalog[tid][0][0]
+            old, new = old_catalog.headers[old_path], catalog.headers[path]
+            if (old_catalog.physical[old_path] != catalog.physical[path]
+                    or rollout_version(old.info)[:2] != rollout_version(new.info)[:2]
+                    or old.signature != new.signature or new.info.st_size < old.info.st_size
+                    or (new.info.st_size == old.info.st_size
+                        and rollout_version(old.info) != rollout_version(new.info))):
+                raise RuntimeError(f"会话 rollout 已变化，请重新准备：{tid}")
+    return catalog, files, edges
+
+
+def repair_spawn_index(home: Path, root: str | None, *, execute: bool, plan=None) -> tuple[int, int]:
     check_local_databases(home)
-    files, expected = plan_spawn_index(home, root)
+    plan = spawn_plan(home, root) if plan is None else plan
+    _, files, expected = plan
     if not expected:
         return 0, 0
     db = find_state_db(home)
+    db_identity = identity(db, version=False)
     current_rows, current_edges = spawn_index_rows(db)
     missing = files.keys() - current_rows.keys()
     paths = {
@@ -3656,9 +3681,16 @@ def repair_spawn_index(home: Path, root: str | None, *, execute: bool) -> tuple[
     with ExitStack() as locks:
         for tid in sorted(missing | paths | absent_edges):
             locks.enter_context(lock_thread_writer(home, tid))
+        catalog, _, _ = spawn_plan(home, root, plan)
+        if find_state_db(home) != db or identity(db, version=False) != db_identity:
+            raise RuntimeError("目标会话索引已变化，请重新准备。")
         with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True, timeout=5)) as conn, conn:
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("BEGIN IMMEDIATE")
+            for tid, (path, _) in files.items():
+                if (path.resolve() != catalog.physical[path]
+                        or rollout_version(path.lstat()) != rollout_version(catalog.headers[path].info)):
+                    raise RuntimeError(f"会话 rollout 已变化，请重新准备：{tid}")
             columns = {row[1] for row in conn.execute("PRAGMA table_info(threads)")}
             for tid in sorted(missing):
                 path, archived = files[tid]
@@ -3774,8 +3806,10 @@ def extends_history(previous, incoming, layout):
     return True
 
 
-def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, execute: bool):
-    files, expected = plan_spawn_index(home, root)
+def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, execute: bool, plan=None):
+    if plan is None or execute:
+        plan = spawn_plan(home, root, plan)
+    catalog, files, expected = plan
     if not expected:
         return 0, 0
     repaired = conflicts = 0
@@ -3802,6 +3836,7 @@ def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, e
                 raise FileNotFoundError("找不到用于初始化历史库的原生 Codex")
             with AppServerClient(binary, home, timeout=15):
                 pass
+            catalog, files, expected = spawn_plan(home, root, plan)
             targets = find_history_dbs(home)
         if not targets:
             if execute:
@@ -3821,8 +3856,13 @@ def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, e
             paginated = {row[0] for row in conn.execute("SELECT id FROM threads WHERE history_mode='paginated'")}
 
         for tid in sorted(expected.keys() & paginated):
-            rollout = files[tid][0].resolve()
-            size = rollout.stat().st_size
+            path = files[tid][0]
+            rollout = catalog.physical[path]
+            info = rollout.stat()
+            if rollout_version(info) != rollout_version(catalog.headers[path].info):
+                conflicts += 1
+                continue
+            size = info.st_size
             previous = history_snapshot(db, tid, layout)
             old_pos = projection_position(previous, layout) or (0, 0)
             options = []
@@ -3851,7 +3891,7 @@ def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, e
                 if history_snapshot(db, tid, layout) != previous:
                     conflicts += 1
                     continue
-                if rollout.stat().st_size != size:
+                if path.resolve() != rollout or rollout_version(rollout.stat()) != rollout_version(info):
                     conflicts += 1
                     continue
                 for table, rows in incoming.items():
@@ -3900,9 +3940,11 @@ def cmd_repair_spawn_index(args: argparse.Namespace) -> int:
     results = []
     for home in homes:
         try:
-            rows, edges = repair_spawn_index(home, root, execute=args.execute)
+            check_local_databases(home)
+            plan = spawn_plan(home, root)
+            rows, edges = repair_spawn_index(home, root, execute=args.execute, plan=plan)
             history, conflicts = repair_spawn_history(
-                home, root, resolve_codex_bin(args.codex_bin, home), execute=args.execute,
+                home, root, resolve_codex_bin(args.codex_bin, home), execute=args.execute, plan=plan,
             )
             results.append({"codex_home": str(home), "thread_id": root, "rows": rows,
                             "edges": edges, "history": history, "conflicts": conflicts})
