@@ -2,18 +2,30 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
+import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
+from codexdeck.app import exit_code
 from codexdeck.codex.processes import DiscoveryResult
 from codexdeck.engine import MonitorEngine
-from codexdeck.models import NetworkState, SocketInfo
+from codexdeck.models import (
+    ChildProcessActivity,
+    NetworkState,
+    ProcessIdentity,
+    ProcessTreeActivity,
+    SocketInfo,
+)
 from tests.test_engine import (
     FailingSockets,
     FakeDiscovery,
     FakeProc,
     FakeSockets,
+    FixedProcessActivity,
+    SequencedDiscovery,
     SuccessThenOverflowSockets,
     create_instance,
 )
@@ -161,4 +173,87 @@ class LifecycleTests(unittest.TestCase):
             health = next(item for item in snapshot.collector_health if item.name == "socket")
             self.assertEqual(health.command.reason, "stdout_byte_budget")
             self.assertEqual(health.command.stdout_bytes_read, 16 * 1024 * 1024 + 1)
+            engine.close()
+
+    def test_exited_process_is_retained_without_health_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            instance, process = create_instance(
+                Path(temp) / "one",
+                61,
+                "session-exited",
+                False,
+            )
+            active = DiscoveryResult([process], {instance.instance_id: instance})
+            empty = DiscoveryResult([], {})
+            rollout = next(instance.paths.sessions_dir.glob("*.jsonl"))
+            timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            with rollout.open("a") as handle:
+                handle.write(
+                    json.dumps(
+                        {
+                            "timestamp": timestamp,
+                            "type": "response_item",
+                            "payload": {
+                                "type": "function_call",
+                                "call_id": "call-exited",
+                                "name": "exec_command",
+                                "arguments": json.dumps({"cmd": "server --watch"}),
+                            },
+                        }
+                    )
+                    + "\n"
+                )
+                handle.write(
+                    json.dumps(
+                        {
+                            "timestamp": timestamp,
+                            "type": "response_item",
+                            "payload": {
+                                "type": "function_call_output",
+                                "call_id": "call-exited",
+                                "output": (
+                                    "Script running with cell ID 888\n"
+                                    "Wall time 1 seconds\nOutput:\nready\n"
+                                ),
+                            },
+                        }
+                    )
+                    + "\n"
+                )
+            engine = MonitorEngine(
+                0.1,
+                30,
+                900,
+                discovery=SequencedDiscovery([active, active, empty]),
+                sockets=FakeSockets([{}, {}, {}]),
+                proc=FakeProc(),
+                process_activity=FixedProcessActivity(
+                    ProcessTreeActivity(
+                        available=True,
+                        sampled_at=time.time(),
+                        child_count=1,
+                        children=(
+                            ChildProcessActivity(
+                                ProcessIdentity(8880, 1), command="server", state="S"
+                            ),
+                        ),
+                    )
+                ),
+            )
+            engine.baseline()
+            active_snapshot = engine.sample()
+            self.assertFalse(active_snapshot.sessions[0].process_exited)
+            self.assertEqual(active_snapshot.sessions[0].terminal_sessions[0].process_id, "888")
+            exited = engine.sample()
+            self.assertTrue(exited.sessions[0].process_exited)
+            self.assertEqual(exited.sessions[0].network.state, NetworkState.CLOSED)
+            self.assertTrue(
+                any(event.kind == "PROCESS_EXITED" for event in exited.sessions[0].events)
+            )
+            self.assertEqual(exited.sessions[0].terminal_sessions, ())
+            store_key = active_snapshot.sessions[0].session_identity
+            retained = engine.terminals.summaries(store_key)
+            self.assertEqual(retained[0].process_id, "888")
+            self.assertTrue(retained[0].stale)
+            self.assertEqual(exit_code(exited), 0)
             engine.close()
