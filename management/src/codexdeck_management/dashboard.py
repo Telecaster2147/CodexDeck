@@ -30,6 +30,7 @@ from textual.containers import Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.widgets import Button, Input, Static
 
+from . import panel_data
 from .i18n import (
     BRAILLE_SPINNER,
     HELP_SECTIONS,
@@ -42,6 +43,7 @@ from .i18n import (
 )
 from .library import LibraryPage
 from .maintenance import MaintenancePage
+from .page_help import page_guide_sections
 from .panel import QuotaPage, compact_summary
 from .panel_common import Choice, ChoiceDialog
 from .tasks import running
@@ -80,6 +82,13 @@ def _extract_quota_badge(summary: str, lang: str) -> str:
     return SHELL[lang]["quota_na"]
 
 
+def _should_show_quota_badge() -> bool:
+    view = panel_data.read_quota(directory=panel_data.AUTO_DIR)
+    if view.issue:
+        return True
+    return not (len(view.rows) <= 1 and view.group is None and view.short.remaining is None)
+
+
 class Dashboard(CodexDeckApp):
     CSS_PATH = [
         Path(textual_app.__file__).with_name("codexdeck.tcss"),
@@ -103,6 +112,7 @@ class Dashboard(CodexDeckApp):
         self._contexts = {}
         self._summary = ""
         self._summary_at = 0.0
+        self._show_quota = True
         self._indicators = {}
         self._spinner_frame = 0
         super().__init__(*args, **kwargs)
@@ -231,8 +241,10 @@ class Dashboard(CodexDeckApp):
             self._read_contexts()
             try:
                 self._summary = compact_summary(self.size.width, lang)
+                self._show_quota = _should_show_quota_badge()
             except (ValueError, OSError, KeyError, TypeError):
                 self._summary = strings["summary_fallback"]
+                self._show_quota = True
         tasks = running(self)
         if not tasks and self._quit_when_ready:
             super().action_request_quit()
@@ -262,17 +274,24 @@ class Dashboard(CodexDeckApp):
                         detail.append(message)
         else:
             session_count, _, pending, issues = self._session_counts(include_hidden=self.show_hidden)
-            quota_badge = _extract_quota_badge(self._summary, lang)
+            quota_badge = _extract_quota_badge(self._summary, lang) if self._show_quota else ""
             width = self.size.width
             if width >= 100:
-                capsule = (
-                    f"{strings['metrics_wide'].format(sessions=session_count, pending=pending, issues=issues)}"
-                    f" · {quota_badge}"
+                metrics = strings["metrics_wide"].format(
+                    sessions=session_count, pending=pending, issues=issues
                 )
+                capsule = f"{metrics} · {quota_badge}" if quota_badge else metrics
             elif width >= 74:
-                capsule = strings["metrics_quota"].format(
-                    sessions=session_count, pending=pending, short=quota_badge.split("5h ")[-1]
-                )
+                if quota_badge:
+                    capsule = strings["metrics_quota"].format(
+                        sessions=session_count, pending=pending, short=quota_badge.split("5h ")[-1]
+                    )
+                else:
+                    prefix = strings["metrics_quota"].partition(" · 5h")[0].format(
+                        sessions=session_count, pending=pending
+                    )
+                    err_label = "异常" if lang == "zh" else "Err"
+                    capsule = f"{prefix} · {err_label} {issues}"
             else:
                 capsule = strings["metrics_narrow"].format(
                     sessions=session_count, pending=pending, issues=issues
@@ -481,9 +500,16 @@ class Dashboard(CodexDeckApp):
             await super().action_back()
 
     def action_help(self):
-        if self.page == 1:
-            return super().action_help()
         lang = self._current_language()
+        guide = page_guide_sections(self.page, lang)
+        if self.page == 1:
+            try:
+                self.push_screen(
+                    ControlsScreen(version=VERSION, language=lang, prepend_sections=guide)
+                )
+                return
+            except TypeError:
+                return super().action_help()
         strings = SHELL[lang]
         try:
             self.push_screen(
@@ -492,13 +518,14 @@ class Dashboard(CodexDeckApp):
                     language=lang,
                     title=strings["help_title"],
                     subtitle=strings["help_subtitle"],
+                    prepend_sections=guide,
                     sections=HELP_SECTIONS[lang],
                 )
             )
         except TypeError:
             body = "\n\n".join(
                 section_title + "\n" + "\n".join(f"  {key:<12} {desc}" for key, desc in rows)
-                for section_title, rows in HELP_SECTIONS[lang]
+                for section_title, rows in (*guide, *HELP_SECTIONS[lang])
             )
             self.push_screen(ChoiceDialog(strings["help_title"], body))
 

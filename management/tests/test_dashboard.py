@@ -218,11 +218,11 @@ def test_bilingual_switching_palette_and_help_modal(tmp_path, monkeypatch):
             assert isinstance(app.query_one("#deck-maintenance"), MaintenancePage)
 
             # F3 help entries mention narrow-screen 'o' toggle consistently in both languages
-            for lang_code, expected in (("zh", "o"), ("en", "o")):
+            for lang_code in ("zh", "en"):
                 f3_rows = dict(dict(dashboard.HELP_SECTIONS[lang_code])[
                     "F3 · 会话库" if lang_code == "zh" else "F3 · Session Library"
                 ])
-                assert ("索引状态" if lang_code == "zh" else "Index Status") in f3_rows
+                assert ("各 Home 同步状态" if lang_code == "zh" else "Per-Home Sync Status") in f3_rows
                 assert any("o" in keys and ("选项" in desc or "options" in desc) for keys, desc in f3_rows.items())
 
             await pilot.press("f3")
@@ -595,5 +595,105 @@ def test_dashboard_too_small_focus_recovery_settings_on_f4_and_guide_dialog(tmp_
             await pilot.pause()
             assert app.page == 4 and app.screen is app.default_screen
             assert page.active_tab == "config"
+
+    asyncio.run(exercise())
+
+
+def test_single_home_top_bar_declutter_and_multi_home_restore(tmp_path, monkeypatch):
+    import json
+    import time
+
+    from codexdeck.preferences import CodexDeckPreferences
+
+    from codex_auto.homes import create_home
+    from codex_auto.rotation import RotationState
+
+    _setup_sandbox(tmp_path, monkeypatch)
+
+    async def exercise():
+        for lang, forbidden_group, forbidden_quota in (
+            ("zh", "全部 Home", "5h 未知"),
+            ("en", "All Homes", "5h unknown"),
+        ):
+            app = dashboard.Dashboard(
+                Engine(),
+                MonitorSnapshot("", 2.0, []),
+                sampling=False,
+                preferences=CodexDeckPreferences(language=lang, startup_animation=False),
+            )
+            async with app.run_test(size=(120, 30)) as pilot:
+                await pilot.pause()
+                app._summary_at = 0
+                app._show_progress()
+                await pilot.pause()
+                capsule = str(app.query_one("#deck-count", Static).content)
+                assert forbidden_group not in capsule
+                assert forbidden_quota not in capsule
+                assert "5h " not in capsule
+
+        # Known quota on single Home shows quota badge.
+        (tmp_path / "state").mkdir(parents=True, exist_ok=True)
+        reset = int(time.time()) + 1800
+        (tmp_path / "state" / "home-wake.json").write_text(json.dumps({
+            ".codex": {"status": {"short": {"reset": reset, "used": 25}, "week": {"reset": reset, "used": 10}}},
+        }))
+        app_known = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app_known.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            app_known._summary_at = 0
+            app_known._show_progress()
+            await pilot.pause()
+            assert "5h 75%" in str(app_known.query_one("#deck-count", Static).content)
+
+        # Multi-Home shows quota badge even without a group or when quota is unknown.
+        (tmp_path / "state" / "home-wake.json").unlink()
+        create_home("work")
+        app_multi_nogrp = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app_multi_nogrp.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            app_multi_nogrp._summary_at = 0
+            app_multi_nogrp._show_progress()
+            await pilot.pause()
+            capsule = str(app_multi_nogrp.query_one("#deck-count", Static).content)
+            assert "全部 Home · 5h 未知" in capsule
+
+        state = RotationState(tmp_path / "state")
+        state.set_group("primary", [".codex", "work"])
+        state.select("primary")
+        app_multi = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app_multi.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            app_multi._summary_at = 0
+            app_multi._show_progress()
+            await pilot.pause()
+            capsule = str(app_multi.query_one("#deck-count", Static).content)
+            assert "primary · 5h 未知" in capsule
+
+    asyncio.run(exercise())
+
+
+def test_unified_help_prepends_active_page_guide_on_all_pages(tmp_path, monkeypatch):
+    from codexdeck.presentation.tui.controls import ControlsScreen
+
+    _setup_sandbox(tmp_path, monkeypatch)
+
+    async def exercise():
+        app = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            for lang in ("zh", "en"):
+                app.language = lang
+                app._on_language_changed()
+                for page_num, expected_prefix in ((1, "F1 ·"), (2, "F2 ·"), (3, "F3 ·"), (4, "F4 ·")):
+                    await app.action_page(page_num)
+                    await pilot.pause()
+                    await pilot.press("question_mark")
+                    await pilot.pause()
+                    assert isinstance(app.screen, ControlsScreen)
+                    titles = [str(w.render()) for w in app.screen.query(".control-section-title")]
+                    assert titles[0].startswith(expected_prefix)
+                    assert len(app.screen.query(".control-section")) >= 2
+                    await pilot.press("escape")
+                    await pilot.pause()
 
     asyncio.run(exercise())
