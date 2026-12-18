@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import shlex
 from collections import OrderedDict, defaultdict, deque
 from collections.abc import Mapping
@@ -12,6 +11,10 @@ from pathlib import Path
 from codexdeck.codex.terminal_buffer import MAX_TERMINAL_BYTES as MAX_TERMINAL_BYTES
 from codexdeck.codex.terminal_buffer import MAX_TERMINAL_CHUNKS as MAX_TERMINAL_CHUNKS
 from codexdeck.codex.terminal_buffer import _TerminalSession
+from codexdeck.codex.terminal_process import (
+    TERMINAL_OS_FALLBACK_MIN_AGE_SECONDS,
+    TerminalProcessMixin,
+)
 from codexdeck.codex.terminal_protocol import TerminalProtocolParser as TerminalProtocolParser
 from codexdeck.codex.terminal_protocol import TerminalUpdate as TerminalUpdate
 from codexdeck.codex.terminal_protocol import extract_terminal_updates as extract_terminal_updates
@@ -32,10 +35,9 @@ MAX_TERMINAL_DEDUPE_SCOPES_PER_SESSION = 32
 MAX_TERMINAL_SOURCE_IDS_PER_SCOPE = 8_192
 MAX_TERMINAL_ALIASES_PER_TERMINAL = 64
 TERMINAL_OS_MISS_WINDOWS = 2
-TERMINAL_OS_FALLBACK_MIN_AGE_SECONDS = 10.0
 
 
-class TerminalStore:
+class TerminalStore(TerminalProcessMixin):
     """Correlate terminal updates while keeping output memory bounded."""
 
     def __init__(self) -> None:
@@ -550,85 +552,6 @@ class TerminalStore:
                 or self.sessions[session_key][summary.terminal_id].os_confirmed
             )
         ]
-
-    @staticmethod
-    def _command_matches_child(
-        command: str,
-        child_command: str,
-        *,
-        exact_only: bool = False,
-    ) -> bool:
-        if not command or not child_command:
-            return False
-
-        normalized_command = " ".join(command.split())
-        normalized_child = " ".join(child_command.split())
-        if normalized_command in normalized_child:
-            return True
-        if exact_only:
-            return False
-
-        def tokens(value: str) -> list[str]:
-            try:
-                values = shlex.split(value)
-            except ValueError:
-                values = value.split()
-            return [Path(token).name.lower() for token in values if token]
-
-        def executable(value: str) -> str:
-            return re.sub(r"[\d.]+$", "", Path(value).name.lower())
-
-        def shell_script_tokens(value: str) -> list[str]:
-            try:
-                values = shlex.split(value)
-            except ValueError:
-                values = value.split()
-            for index, token in enumerate(values[:-1]):
-                if Path(token).name.lower() not in {"sh", "bash", "dash", "zsh"}:
-                    continue
-                if values[index + 1] != "-c" or index + 2 >= len(values):
-                    continue
-                script = " ".join(values[index + 2 :]).casefold()
-                return re.findall(r"[a-z0-9_./:=+-]+", script)
-            return []
-
-        command_script = shell_script_tokens(command)
-        child_script = shell_script_tokens(child_command)
-        if len(command_script) >= 2 and child_script:
-            child_token_set = set(child_script)
-            if all(token in child_token_set for token in command_script):
-                return True
-
-        command_tokens = tokens(command)
-        child_tokens = tokens(child_command)
-        if not command_tokens or not child_tokens:
-            return False
-        if executable(command_tokens[0]) != executable(child_tokens[0]):
-            return False
-        if len(child_tokens) == 1:
-            return True
-        required = [
-            token for token in command_tokens[1:] if not token.startswith("-") and "=" not in token
-        ]
-        return bool(required) and all(token in child_tokens for token in required)
-
-    @staticmethod
-    def _os_process_id(child: object) -> str:
-        identity = getattr(child, "identity", None)
-        pid = getattr(identity, "pid", None)
-        start_time = getattr(identity, "start_time", None)
-        if not isinstance(pid, int) or not isinstance(start_time, int):
-            return ""
-        return f"os:{pid}:{start_time}"
-
-    @staticmethod
-    def _os_pid(process_id: str) -> int | None:
-        if not process_id.startswith("os:"):
-            return None
-        try:
-            return int(process_id.split(":", 2)[1])
-        except (IndexError, ValueError):
-            return None
 
     @staticmethod
     def _descendant_pids(children: tuple[object, ...], root_pid: int) -> set[int]:
