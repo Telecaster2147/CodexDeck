@@ -69,7 +69,7 @@ from .sessions_list import cmd_list
 from .sessions_prune import (
     cmd_prune_atomic,
     cmd_prune_default,
-    cmd_prune_subagents_all,
+    cmd_prune_subagents,
     run_prune_all,
 )
 from .sessions_prune import plan_prune as plan_prune
@@ -108,122 +108,6 @@ from .sessions_store import resolve_codex_bin as resolve_codex_bin
 from .sessions_targets import filter_shared_targets as filter_shared_targets
 from .sessions_targets import recheck_deletion as recheck_deletion
 from .sessions_targets import resolve_session_target
-
-
-def cmd_prune_subagents(args: argparse.Namespace) -> int:
-    if args.batch:
-        return cmd_prune_subagents_all(args)
-    state_db, records, children_map, _parents = load_sessions(args.codex_home)
-    by_id = {r.id: r for r in records}
-
-    parent, shadowed = resolve_session_target(args.target, records, prefer_active_main=True)
-    sub_pairs = collect_descendant_subagents(
-        parent.id,
-        by_id,
-        children_map,
-        include_sidechats=args.include_sidechats,
-    )
-    targets = filter_shared_targets(args, [rec for _depth, rec in sub_pairs])
-    check_approval(args, args.codex_home, targets)
-    depths = {rec.id: depth for depth, rec in sub_pairs}
-    depths.update({tid: depths[owner] + 1 for tid, owner in args.review_owners.items()})
-    sub_pairs = [(depths[rec.id], rec) for rec in targets]
-    total_bytes = sum(r.rollout_size for r in targets)
-
-    if not args.execute:
-        if args.json:
-            print(
-                json.dumps(
-                    {
-                        "mode": "dry-run",
-                        "action": "prune-subagents",
-                        "query": args.target,
-                        "review_count": sum(row.category == "review" for row in targets),
-                        "parent": parent.to_dict(),
-                        "shadowed_matches": [r.to_dict() for r in shadowed],
-                        "target_count": len(targets),
-                        "affected_homes": args.affected_homes,
-                        "skipped_shared": args.skipped_shared,
-                        "target_bytes": total_bytes,
-                        "targets": [
-                            {"depth": depth, **rec.to_dict()} for depth, rec in sub_pairs
-                        ],
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
-            )
-            return 0
-
-        print("模式：预览（零修改）  |  指令：prune-subagents")
-        print(
-            f"已解析主会话：{parent.name or '(未命名)'}  →  {parent.id}\n"
-            f"  分类={parent.category}  cwd={parent.cwd or '-'}  "
-            f"updated={fmt_ts(parent.updated_at)}  主会话本体将严格保留"
-        )
-        if shadowed:
-            print(
-                f"  注：另有 {len(shadowed)} 条同名非在用主会话（"
-                + ", ".join(f"{r.id[:12]}[{r.category}]" for r in shadowed)
-                + "）已自动跳过。"
-            )
-        print("─" * 76)
-        if not targets:
-            print("该会话下没有可清理的关联子代理。")
-            return 0
-        reviews = sum(row.category == "review" for row in targets)
-        print(f"待删除共 {len(targets)} 条（含附属 Guardian Review {reviews} 条，合计 {fmt_size(total_bytes)}）：")
-        for depth, rec in sub_pairs:
-            indent = "  " * depth
-            nick = rec.agent_nickname or "-"
-            role = rec.agent_role or "-"
-            print(
-                f"  {indent}↳ {rec.id}  [{rec.category}:{nick}/{role}]  "
-                f"{fmt_size(rec.rollout_size):>9}  {fmt_ts(rec.updated_at)}  "
-                f"{_truncate(rec.title, 40)}"
-            )
-        print(f"\n仅预览；确认后执行：codex-sessions prune-subagents {args.target} -e")
-        return 0
-
-    codex_bin = resolve_codex_bin(args.codex_bin, args.codex_home)
-    result = execute_thread_deletions(
-        args.codex_home,
-        state_db,
-        codex_bin,
-        f"prune-subagents-{parent.name or parent.id[:8]}",
-        targets,
-        json_mode=args.json,
-        before_commit=lambda: recheck_deletion(args, targets),
-    )
-    result["skipped_shared"] = args.skipped_shared
-    if args.json:
-        print(
-            json.dumps(
-                {
-                    "mode": "execute",
-                    "action": "prune-subagents",
-                    "query": args.target,
-                    "parent_id": parent.id,
-                    "parent_name": parent.name,
-                    **result,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-        return 0 if not result["failed"] else 1
-
-    print(f"已解析主会话：{parent.name or '(未命名)'}  →  {parent.id}（主会话本体已保留）")
-    if result["deleted"] == 0 and not result["failed"]:
-        print("该会话下没有可清理的关联子代理。")
-        return 0
-    print(f"已删除 {result['deleted']} 条子代理及附属记录"
-          + ("，已同步各 Home 索引。" if "shared_deleted" in result else "。"))
-    if result["failed"]:
-        for item in result["failed"]:
-            print(f"  失败 {item['id']}: {item['error']}", file=sys.stderr)
-        return 1
-    return 0
 
 
 def cmd_delete(args: argparse.Namespace) -> int:
