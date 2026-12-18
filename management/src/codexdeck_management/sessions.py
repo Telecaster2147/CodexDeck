@@ -3539,13 +3539,27 @@ def sync_goals(home: Path, goals, binary: Path | None, *, execute: bool, activat
     return len(updates)
 
 
-def spawn_index_rows(db: Path) -> tuple[dict, dict]:
+def _scoped_rows(conn, query, column, ids):
+    if ids is None:
+        yield from conn.execute(query)
+        return
+    keys = sorted(ids)
+    for start in range(0, len(keys), 500):
+        batch = keys[start:start + 500]
+        placeholders = ",".join("?" for _ in batch)
+        clause = "AND" if " WHERE " in query else "WHERE"
+        yield from conn.execute(f"{query} {clause} {column} IN ({placeholders})", batch)
+
+
+def spawn_index_rows(db: Path, ids=None) -> tuple[dict, dict]:
     with closing(open_sqlite_ro(db)) as conn:
         conn.execute("BEGIN")
-        rows = {row["id"]: dict(row) for row in conn.execute("SELECT * FROM threads")}
+        rows = {row["id"]: dict(row) for row in
+                _scoped_rows(conn, "SELECT * FROM threads", "id", ids)}
         edges = {
             child: (parent, status) for child, parent, status in
-            conn.execute("SELECT child_thread_id, parent_thread_id, status FROM thread_spawn_edges")
+            _scoped_rows(conn, "SELECT child_thread_id, parent_thread_id, status "
+                         "FROM thread_spawn_edges", "child_thread_id", ids)
         }
     return rows, edges
 
@@ -3641,7 +3655,7 @@ def repair_spawn_index(home: Path, root: str | None, *, execute: bool, plan=None
         return 0, 0
     db = find_state_db(home)
     db_identity = identity(db, version=False)
-    current_rows, current_edges = spawn_index_rows(db)
+    current_rows, current_edges = spawn_index_rows(db, files if root else None)
     missing = files.keys() - current_rows.keys()
     paths = {
         tid for tid, (path, archived) in files.items() if tid in current_rows
@@ -3664,7 +3678,7 @@ def repair_spawn_index(home: Path, root: str | None, *, execute: bool, plan=None
         peer_db = local_state_db(peer)
         if peer_db is None:
             continue
-        rows, edges = spawn_index_rows(peer_db)
+        rows, edges = spawn_index_rows(peer_db, missing | absent_edges if root else None)
         for tid in missing & rows.keys():
             path, _ = files[tid]
             if Path(rows[tid]["rollout_path"]).resolve() == path.resolve():
@@ -3807,6 +3821,8 @@ def extends_history(previous, incoming, layout):
 
 
 def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, execute: bool, plan=None):
+    if plan is not None and not plan[2]:
+        return 0, 0
     if plan is None or execute:
         plan = spawn_plan(home, root, plan)
     catalog, files, expected = plan
@@ -3823,7 +3839,10 @@ def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, e
             if not history:
                 continue
             with closing(open_sqlite_ro(state)) as conn:
-                paths = dict(conn.execute("SELECT id, rollout_path FROM threads WHERE history_mode='paginated'"))
+                paths = dict(_scoped_rows(
+                    conn, "SELECT id, rollout_path FROM threads WHERE history_mode='paginated'", "id",
+                    expected,
+                ))
             db = stack.enter_context(closing(open_sqlite_ro(history[0])))
             db.execute("BEGIN")
             donors.append((history[0].name, db, history_layout(db), paths))
@@ -3853,7 +3872,9 @@ def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, e
         layout = history_layout(db)
         state = find_state_db(home)
         with closing(open_sqlite_ro(state)) as conn:
-            paginated = {row[0] for row in conn.execute("SELECT id FROM threads WHERE history_mode='paginated'")}
+            paginated = {row[0] for row in _scoped_rows(
+                conn, "SELECT id FROM threads WHERE history_mode='paginated'", "id", expected,
+            )}
 
         for tid in sorted(expected.keys() & paginated):
             path = files[tid][0]

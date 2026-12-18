@@ -11,6 +11,21 @@ from codexdeck_management import sessions as backend
 pytestmark = pytest.mark.usefixtures("sessions")
 
 
+def test_scoped_spawn_read_limits_rows_and_keeps_external_parent(tmp_path):
+    db = tmp_path / "state_5.sqlite"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("CREATE TABLE threads(id TEXT PRIMARY KEY)")
+        conn.execute("CREATE TABLE thread_spawn_edges(child_thread_id,parent_thread_id,status)")
+        conn.executemany("INSERT INTO threads VALUES (?)", [(str(i),) for i in range(1100)])
+        conn.execute("INSERT INTO thread_spawn_edges VALUES ('502','outside','open')")
+        conn.execute("INSERT INTO thread_spawn_edges VALUES ('1000','502','closed')")
+    ids = {str(i) for i in range(1000)}
+    rows, edges = backend.spawn_index_rows(db, ids)
+    assert rows.keys() == ids
+    assert edges == {"502": ("outside", "open")}
+    assert backend.spawn_index_rows(db, set()) == ({}, {})
+
+
 def test_resume_scans_each_header_once_without_a_subagent(tmp_path, monkeypatch, capsys):
     library(tmp_path, 1, size=50)
     read = backend.read_rollout_header
