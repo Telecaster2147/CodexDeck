@@ -29,6 +29,10 @@ from .i18n import (
 )
 from .maintenance_guidance import next_steps, result_heading
 from .maintenance_history_view import HISTORY_TOOLS, RECOVERY_TOOL, history_lines, recovery_lines
+from .maintenance_summary import _app_lang as _app_lang
+from .maintenance_summary import _is_monochrome as _is_monochrome
+from .maintenance_summary import _result_homes as _result_homes
+from .maintenance_summary import _theme_colors as _theme_colors
 from .page_help import GuideDialog
 from .panel_common import MarkedCheckbox
 from .sessions import fmt_size
@@ -55,32 +59,6 @@ SINGLE_TOOLS = (
 _HISTORY_CACHE_TOOLS = frozenset({"history-stats", "prune-history", "restore-history"})
 
 
-def _theme_colors(widget) -> Mapping[str, str]:
-    try:
-        theme = widget.app.current_theme
-        return state_colors(theme.dark, theme.name)
-    except Exception:
-        return state_colors(True)
-
-
-def _is_monochrome(widget) -> bool:
-    try:
-        return widget.app.default_screen.has_class("monochrome") or bool(
-            getattr(widget.app, "no_color", False)
-        )
-    except Exception:
-        return False
-
-
-def _app_lang(widget, explicit: str | None = None) -> str:
-    if explicit is not None:
-        return normalize_lang(explicit)
-    try:
-        return normalize_lang(getattr(widget.app, "language", "zh"))
-    except LookupError:
-        return "zh"
-
-
 def _refresh_select_options(selector: Select, options: list[tuple[str, str]], target: str) -> None:
     with selector.prevent(Select.Changed):
         selector.set_options(options)
@@ -90,21 +68,6 @@ def _refresh_select_options(selector: Select, options: list[tuple[str, str]], ta
             selector.query_one("SelectCurrent").update(label)
         except NoMatches:
             pass
-
-
-def _result_homes(rows: list, checked_ok: str) -> list[str]:
-    lines = []
-    for row in rows:
-        if isinstance(row, str):
-            lines.append(f"  {row}")
-        elif isinstance(row, dict) and row.get("codex_home"):
-            counts = ", ".join(
-                f"{key} {value}"
-                for key, value in row.items()
-                if isinstance(value, int) and value and not isinstance(value, bool)
-            )
-            lines.append(f"  {row['codex_home']} · {counts or checked_ok}")
-    return lines
 
 
 def status_text(rows: list[dict], lang: str = "zh") -> str:
