@@ -37,6 +37,7 @@ _STATUS_EN = {
     "目录缺失": "Missing dir",
     "查询失败": "Probe failed",
     "查询已中断": "Query stopped",
+    "查询已停止": "Query stopped",
     "查询超时": "Query timed out",
     "查询未完成": "Query incomplete",
     "已有额度查询或 Home 操作正在进行，请稍后重试": "Another quota query or Home operation is in progress. Try again shortly.",
@@ -188,6 +189,12 @@ def quota_style(value: int | None, *, stale: bool = False, in_scope: bool = True
     return "yellow"
 
 
+def query_stopped(reason: str | None) -> bool:
+    return reason in {
+        "查询已中断", "查询已中断，沿用当前标记", "已取消，已提交的操作保留",
+    }
+
+
 def status_style(status: str, *, in_scope: bool = True) -> str:
     if status.startswith("不可用") or status in {"目录缺失", "查询失败", "唤醒失败"}:
         return "red"
@@ -197,7 +204,7 @@ def status_style(status: str, *, in_scope: bool = True) -> str:
         return "green"
     if status in {"到期待查", "唤醒候选", "待发送", "已发待核"}:
         return "yellow"
-    if status == "跳过唤醒":
+    if status in {"跳过唤醒", "查询已停止"}:
         return "dim"
     return ""
 

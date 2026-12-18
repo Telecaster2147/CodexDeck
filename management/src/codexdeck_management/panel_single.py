@@ -9,7 +9,7 @@ from codex_auto import cli, quota
 
 from .homes import home_ref, verify_home
 from .panel_common import Choice, ChoiceDialog
-from .panel_data import timestamp_label, translate_status
+from .panel_data import query_stopped, timestamp_label, translate_status
 from .tasks import Task, busy, notify_busy, submit
 
 if TYPE_CHECKING:
@@ -53,6 +53,10 @@ def wake_one(page: QuotaPage) -> None:
         if status == "confirmed" and page._batch_confirmed is not None:
             page._batch_confirmed = page._batch_confirmed.union({name})
         page.refresh_page()
+        if query_stopped(reason):
+            page._display_progress(name, RowProgress("查询已停止"))
+            page._notice(f"{name} · {translate_status('查询已停止', page._lang())}")
+            return
         label = _WAKE_LABELS[status]
         page._display_progress(name, RowProgress(label, reason or ""))
         lang = page._lang()

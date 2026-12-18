@@ -62,6 +62,7 @@ from .panel_data import (
     PanelConfig,
     norm_lang,
     percent,
+    query_stopped,
     quota_style,
     quota_summary,
     recent_rotation_events,
@@ -849,6 +850,11 @@ class QuotaPage(Vertical):
 
         def finish(error: str = "") -> None:
             self._query_running = False
+            if query_stopped(error):
+                self.refresh_page()
+                self._display_progress(name, RowProgress("查询已停止"))
+                self._notice(f"{name} · {translate_status('查询已停止', self._lang())}")
+                return
             if not error:
                 self._progress.pop(name, None)
                 if self._batch_confirmed is not None:
@@ -952,8 +958,8 @@ class QuotaPage(Vertical):
             self.refresh_page()
             en_now = self._en()
             if result.stopped:
-                label = "Query stopped" if en_now else "查询已中断"
-                sev = "warn"
+                label = translate_status("查询已停止", self._lang())
+                sev = ""
             elif len(result.confirmed) != result.total:
                 label = "Partial query complete" if en_now else "部分查询完成"
                 sev = "warn"
@@ -976,6 +982,9 @@ class QuotaPage(Vertical):
             self._query_running = False
             self._query_target = ""
             self.refresh_page()
+            if query_stopped(message):
+                self._notice(translate_status("查询已停止", self._lang()))
+                return
             prefix = "Query failed" if self._en() else "查询未完成"
             self._notice(f"{prefix} · {translate_status(message, self._lang())}", severity="error")
 
@@ -1041,7 +1050,12 @@ class QuotaPage(Vertical):
                             state, name, time.time(), entry,
                             exists=True, in_scope=False,
                         )
-                    label = result.after if result.reason is None else "查询失败"
+                    if query_stopped(result.reason):
+                        progress = RowProgress("查询已停止")
+                    elif result.reason is not None:
+                        progress = RowProgress("查询失败", result.reason)
+                    else:
+                        progress = RowProgress(result.after)
                     change = (
                         f"{result.before} → {result.after}" if result.before != result.after else ""
                     )
@@ -1053,7 +1067,7 @@ class QuotaPage(Vertical):
                     task.progress(receipt)
                     task.post(
                         self._display_progress, name,
-                        RowProgress(label, result.reason or "", change), fresh, receipt,
+                        replace(progress, changed=change), fresh, receipt,
                     )
                     if complete == len(targets):
                         record_batch()
@@ -1075,6 +1089,9 @@ class QuotaPage(Vertical):
                     )
 
             def report(name: str, status: str, reason: str | None) -> None:
+                if query_stopped(reason):
+                    task.post(self._display_progress, name, RowProgress("查询已停止"))
+                    return
                 labels = {
                     "pending": "待发送", "sent": "已发待核", "confirmed": "唤醒确认",
                     "skipped": "跳过唤醒", "failed": "唤醒失败",

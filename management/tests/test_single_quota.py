@@ -77,12 +77,13 @@ def test_detail_refresh_only_probes_original_selection(auto_state, monkeypatch, 
     assert after == saved and batch.read_bytes() == before
 
 
-def test_single_failure_keeps_previous_reading(auto_state, monkeypatch):
+@pytest.mark.parametrize("reason", ["查询超时", "查询已中断，沿用当前标记"])
+def test_single_failure_or_stop_keeps_previous_reading(auto_state, monkeypatch, reason):
     snapshot(auto_state, {"west": 20})
     saved = quota.load_snapshots(auto_state)
     monkeypatch.setattr(cli, "resolve_real_codex", lambda *_: "fixture")
     monkeypatch.setattr(quota, "_refresh_home",
-                        lambda *a, **kw: quota.QuotaRefresh("可用", "可用", "查询超时", False))
+                        lambda *a, **kw: quota.QuotaRefresh("可用", "可用", reason, False))
 
     async def run():
         app = Harness(auto_state)
@@ -90,7 +91,11 @@ def test_single_failure_keeps_previous_reading(auto_state, monkeypatch):
             await pilot.pause()
             assert await pilot.click("#quota-refresh-one")
             await wait_for(pilot, lambda: app.deck_task is None)
-            assert "west · 查询超时" in rendered(app.quota_page, "#quota-receipt")
+            if reason == "查询超时":
+                assert "west · 查询超时" in rendered(app.quota_page, "#quota-receipt")
+            else:
+                assert app.quota_page._receipt_state == ("west · 查询已停止", "")
+                assert app.quota_page.query_one(DataTable).get_row_at(0)[1].style == "dim"
             assert quota.load_snapshots(auto_state) == saved
             assert not (auto_state / "quota-query.json").exists()
 
