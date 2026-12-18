@@ -9,13 +9,14 @@ from textual import events
 from textual.app import App
 from textual.css.query import NoMatches
 from textual.timer import Timer
-from textual.widgets import Input, ListView
+from textual.widgets import Input, ListView, RichLog, Tabs
 
 from codexdeck.engine import MonitorEngine
 from codexdeck.models import MonitorSnapshot, SessionHealth
 from codexdeck.preferences import CodexDeckPreferences
 from codexdeck.presentation.tui.inspector import SessionInspector
 from codexdeck.presentation.tui.navigation import NavigationItem, navigation_rows
+from codexdeck.presentation.tui.terminal_panel import TerminalPanel
 
 
 class MonitorNavigation(App[MonitorSnapshot]):
@@ -154,3 +155,86 @@ class MonitorNavigation(App[MonitorSnapshot]):
             self.rebuilding = False
         if self.navigation_dirty:
             self.call_later(self._rebuild_navigation)
+
+    def _select_item(self, item: NavigationItem) -> None:
+        self.selected_key = item.key_value
+        if item.kind == "ancestor":
+            if self.selected_session is not None:
+                self.selected_session = None
+                self.engine.pin_session(None)
+                self.query_one(SessionInspector).show_session(None, None, follow=self.follow)
+            return
+        if item.kind != "session":
+            return
+        session = next(
+            (entry for entry in self.snapshot.sessions if entry.key == item.session_key),
+            None,
+        )
+        instance = next(
+            (entry for entry in self.snapshot.instances if entry.instance_id == item.instance_id),
+            None,
+        )
+        changed = session is not self.selected_session
+        self.selected_session = session
+        if changed:
+            self._inspector_initialized = True
+            self.engine.pin_session(session)
+            self.query_one(SessionInspector).show_session(session, instance, follow=self.follow)
+
+    def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
+        if not self.rebuilding and isinstance(event.item, NavigationItem):
+            self._select_item(event.item)
+
+    async def on_list_view_selected(self, event: ListView.Selected) -> None:
+        if not isinstance(event.item, NavigationItem):
+            return
+        if event.item.kind == "ancestor":
+            await self.action_toggle_agents()
+        elif event.item.kind == "workspace":
+            if event.item.key_value in self.collapsed:
+                self.collapsed.remove(event.item.key_value)
+            else:
+                self.collapsed.add(event.item.key_value)
+            await self._rebuild_navigation()
+        elif event.item.kind == "session" and self.compact:
+            self._open_compact_detail()
+            self._focus_detail()
+            self._schedule_detail_reflow()
+
+    def _open_compact_detail(self) -> None:
+        if not self.compact or self.compact_detail:
+            return
+        self._navigation_scroll_y = self.query_one("#session-list", ListView).scroll_y
+        self.query_one("#search", Input).add_class("settled")
+        self.compact_detail = True
+        self.screen.add_class("detail-open")
+
+    def _focus_detail(self) -> None:
+        screen = self.default_screen
+        if screen.query_one("#detail-tabs", Tabs).active == "terminal-tab":
+            screen.query_one(TerminalPanel).focus_transcript()
+        else:
+            screen.set_focus(screen.query_one("#activity-panel", RichLog), scroll_visible=False)
+        self._update_shortcut_footer()
+
+    def _schedule_detail_reflow(self) -> None:
+        if self.query_one("#detail-tabs", Tabs).active == "activity-tab":
+            self._activity_tab_reflow_attempts = 0
+            self.call_after_refresh(self._reflow_activity_after_tab_show)
+        else:
+            self._terminal_reflow_attempts = 0
+            self.call_after_refresh(self._reflow_terminal_after_layout)
+
+    async def action_toggle_agents(self) -> None:
+        list_view = self.query_one("#session-list", ListView)
+        if not list_view.has_focus:
+            return
+        item = list_view.highlighted_child
+        if not isinstance(item, NavigationItem) or not item.branch_key:
+            return
+        key = item.branch_key
+        if key in self.expanded_threads:
+            self.expanded_threads.remove(key)
+        else:
+            self.expanded_threads.add(key)
+        await self._rebuild_navigation()
