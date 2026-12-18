@@ -100,3 +100,70 @@ class FileTailTests(unittest.TestCase):
             "".join(update.output for batch in updates for update in batch),
             "好",
         )
+
+    def test_regular_file_tail_discards_descriptor_reuse_before_open(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace-a"
+            workspace.mkdir()
+            allowed = workspace / "allowed.log"
+            replacement = workspace / "replacement.log"
+            allowed.write_text("allowed\n")
+            replacement.write_text("replacement\n")
+            descriptor = root / "proc" / "42" / "fd" / "1"
+            descriptor.parent.mkdir(parents=True)
+            descriptor.symlink_to(allowed)
+            child = ChildProcessActivity(ProcessIdentity(42, 7), command="server")
+            collector = RegularFileTailCollector(root / "proc")
+            original_open = Path.open
+
+            def replace_before_open(path: Path, *args: object, **kwargs: object):
+                if path == descriptor:
+                    path.unlink()
+                    path.symlink_to(replacement)
+                return original_open(path, *args, **kwargs)
+
+            with patch.object(Path, "open", replace_before_open):
+                updates = collector.read("session", str(workspace), (child,), 1.0)
+
+        self.assertEqual(updates, ())
+        self.assertEqual(collector.cursors, {})
+        self.assertEqual(len(collector.diagnostics), 1)
+        self.assertEqual(collector.diagnostics[0].reason, "opened_identity_mismatch")
+        self.assertEqual(collector.diagnostics[0].fds, (1,))
+
+    def test_regular_file_tail_scopes_cursor_to_process_start_time(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace-a"
+            workspace.mkdir()
+            log = workspace / "server.log"
+            log.write_text("first\n")
+            descriptor = root / "proc" / "42" / "fd" / "1"
+            descriptor.parent.mkdir(parents=True)
+            descriptor.symlink_to(log)
+            collector = RegularFileTailCollector(root / "proc")
+
+            first = collector.read(
+                "session",
+                str(workspace),
+                (ChildProcessActivity(ProcessIdentity(42, 7), command="server"),),
+                1.0,
+            )
+            log.write_text("second\n")
+            second = collector.read(
+                "session",
+                str(workspace),
+                (ChildProcessActivity(ProcessIdentity(42, 8), command="server"),),
+                2.0,
+            )
+
+        first_processes = {update.process_id for update in first}
+        second_processes = {update.process_id for update in second}
+        self.assertEqual(first_processes, {"os:42:7"})
+        self.assertIn("os:42:8", second_processes)
+        self.assertIn("os:42:7", second_processes)
+        self.assertEqual(
+            "".join(update.output for update in second if update.process_id == "os:42:8"),
+            "second\n",
+        )
