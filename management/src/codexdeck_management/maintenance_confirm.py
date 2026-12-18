@@ -2,11 +2,29 @@
 
 from __future__ import annotations
 
+from rich.text import Text
+from textual.app import ComposeResult
 from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Input
+from textual.widgets import Button, Input, Static
 
-from .maintenance_summary import _app_lang, _info_only_plan, _readonly_plan, _zero_target_plan
+from . import maintenance_backend as backend
+from .i18n import MAINT, op_label
+from .maintenance_guidance import next_steps
+from .maintenance_history_view import HISTORY_TOOLS, RECOVERY_TOOL
+from .maintenance_summary import (
+    _app_lang,
+    _collect_protected,
+    _format_plan_cli,
+    _format_step_detail,
+    _info_only_plan,
+    _plan_metrics,
+    _readonly_plan,
+    _theme_colors,
+    _zero_target_plan,
+)
+from .sessions import fmt_size
 
 
 class PlanScreen(ModalScreen[str]):
@@ -44,3 +62,111 @@ class PlanScreen(ModalScreen[str]):
 
     def action_retry(self) -> None:
         self.dismiss("retry")
+
+    def compose(self) -> ComposeResult:
+        lang = self._lang()
+        strings = MAINT[lang]
+        metrics = _plan_metrics(self.plans)
+
+        if self.blocked:
+            badge_label, badge_class = strings["badge_blocked"], "badge-blocked"
+        elif self.no_targets:
+            badge_label, badge_class = strings["badge_noop"], "badge-readonly"
+        elif self.readonly:
+            badge_label, badge_class = strings["badge_readonly"], "badge-readonly"
+        elif self.phrase:
+            badge_label, badge_class = strings["badge_confirm"], "badge-confirm"
+        else:
+            badge_label, badge_class = strings["badge_ready"], "badge-ready"
+
+        summary_parts = [
+            strings["summary_steps"].format(count=metrics["steps"]),
+            strings["summary_homes"].format(count=metrics["homes"]),
+        ]
+        if all(plan["step"]["op"] not in (*HISTORY_TOOLS, RECOVERY_TOOL) for plan in self.plans):
+            summary_parts.extend([
+                strings["summary_targets"].format(count=metrics["targets"]),
+                strings["summary_files"].format(count=metrics["files"]),
+                strings["summary_reclaim"].format(size=fmt_size(metrics["bytes"])),
+            ])
+        summary_text = Text(" · ".join(summary_parts))
+
+        blockers = [
+            issue
+            for item in self.plans
+            for issue in item.get("issues", [])
+        ]
+        protected = _collect_protected(self.plans, self.readonly, lang)
+
+        colors = _theme_colors(self)
+        with Vertical(id="plan-dialog"):
+            with Horizontal(id="plan-header"):
+                yield Static(strings["plan_title"], classes="plan-title")
+                yield Static(badge_label, id="plan-badge", classes=badge_class, markup=False)
+            with VerticalScroll(id="plan-body"):
+                yield Static(summary_text, id="plan-summary")
+                tips = next_steps(self.plans, lang)
+                if self.no_targets:
+                    if all(p["step"]["op"] in backend.PRUNE | {"delete", "prune-subagents"}
+                           for p in self.plans):
+                        tips.insert(0, "No eligible sessions to delete." if lang == "en" else "本次没有可删除的会话。")
+                    elif not tips:
+                        tips.insert(0, strings["noop_note"])
+                if tips:
+                    yield Static(Text("\n".join(tips)), id="plan-next", classes="plan-protected-item")
+                if blockers:
+                    with Vertical(id="plan-blockers"):
+                        yield Static(strings["blockers_title"], id="plan-blockers-title", markup=False)
+                        for issue in dict.fromkeys(blockers):
+                            yield Static(f"✗ {issue}", classes="plan-blocker-item", markup=False)
+                if protected:
+                    with Vertical(id="plan-protected"):
+                        yield Static(strings["protected_title"], id="plan-protected-title", markup=False)
+                        for line in protected:
+                            yield Static(line, classes="plan-protected-item", markup=False)
+                if self.phrase and not self.blocked:
+                    yield Static(
+                        strings["phrase_prompt"].format(phrase=self.phrase),
+                        id="plan-phrase-prompt",
+                        markup=False,
+                    )
+                for idx, plan in enumerate(self.plans, 1):
+                    op = plan["step"]["op"]
+                    step_badge = (
+                        strings["badge_blocked"]
+                        if plan.get("issues")
+                        else (
+                            strings["badge_readonly"]
+                            if _info_only_plan(plan)
+                            else (
+                                strings["badge_noop"]
+                                if _zero_target_plan(plan)
+                                else strings["badge_ready"]
+                            )
+                        )
+                    )
+                    with Vertical(classes="plan-step-card"):
+                        yield Static(
+                            f"{idx}. {op_label(op, lang)}  {step_badge}",
+                            classes="plan-step-title",
+                            markup=False,
+                        )
+                        yield Static(_format_step_detail(plan, lang, colors=colors), classes="plan-step-detail")
+                        if cli_text := _format_plan_cli(plan, lang):
+                            yield Static(cli_text, classes="plan-cli", markup=False)
+            if self.phrase:
+                with Horizontal(id="plan-phrase-row", classes="blocked" if self.blocked else ""):
+                    yield Static(
+                        strings["phrase_input"], id="plan-phrase-label",
+                    )
+                    yield Input(placeholder=self.phrase, id="plan-phrase", disabled=self.blocked)
+                    yield Static(strings["phrase_locked"], id="plan-phrase-state", markup=False)
+            with Horizontal(classes="plan-buttons"):
+                yield Button(f"{strings['btn_cancel']} (Esc)", id="plan-cancel")
+                yield Button(f"{strings['btn_retry']} (r)", id="plan-retry")
+                yield Button(
+                    strings["btn_apply"],
+                    id="plan-apply",
+                    variant="warning",
+                    disabled=self.blocked or self.readonly or bool(self.phrase),
+                )
