@@ -5,13 +5,16 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from codexdeck.presentation.tui.theme import state_colors
+from codexdeck.presentation.tui.theme import CUSTOM_THEMES, state_colors
 from test_panel import Harness, auto_state, rendered, snapshot, wait_for
 from test_panel import auto_state as auto_state
 from textual.widgets import Button, DataTable, Static
 
 from codex_auto import cli, quota
+from codex_auto import homes as auto_homes
+from codex_auto.homes import HOME_SETTING
 from codex_auto.rotation import RotationState
+from codex_auto.storage import write_auto_config
 from codexdeck_management import panel_data
 from codexdeck_management.groups import GroupEditor, GroupPicker
 from codexdeck_management.homes import CreateHomeDialog
@@ -194,5 +197,93 @@ def test_keyboard_parity_and_bilingual_integration(auto_state, monkeypatch):
             assert panel_data.translate_blocker("轮换组不存在：work", "en") == "Group not found: work"
             assert "Check Group r" in str(page.query_one("#quota-refresh", Button).label)
             assert str(table.get_row_at(1)[1]) == "Wake skipped"
+
+    asyncio.run(run())
+
+
+def test_archive_populated_home_can_be_confirmed_on_narrow_screen(auto_state, monkeypatch):
+    monkeypatch.setattr(auto_homes, "codex_home_in_use", lambda home: None)
+    home = auto_homes.home_path("north")
+    for index in range(30):
+        (home / f".backup-{index:02}").write_text("fixture")
+    write_auto_config(auto_state / "settings.json", {HOME_SETTING: "north"})
+    state = RotationState(auto_state)
+    state.set_group("solo", ["north"], auto_join=True)
+    state.select("solo")
+
+    async def run():
+        app = Harness(auto_state)
+        async with app.run_test(size=(50, 20)) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            table = page.query_one(DataTable)
+            north = next(i for i in range(table.row_count) if "north" in str(table.get_row_at(i)))
+            table.move_cursor(row=north)
+            await pilot.press("x")
+            await wait_for(pilot, lambda: isinstance(app.screen, ChoiceDialog))
+            assert await pilot.click("#quota-archive")
+            await pilot.pause()
+            assert app.screen.has_class("tone-warning")
+            assert ".backup-29" in app.screen.explanation
+            assert "删除空组 · solo" in app.screen.explanation
+            assert "私有归档" in app.screen.explanation
+            assert app.screen.query_one("#quota-confirm-delete", Button).disabled
+            await pilot.press(*"north", "enter")
+            await wait_for(pilot, lambda: not home.exists())
+            archive = home.parent / ".retired/north/home"
+            assert (archive / ".backup-29").read_text() == "fixture"
+            await wait_for(pilot, lambda: app.deck_task is None)
+            assert cli.load_settings(auto_state)[HOME_SETTING] == ".codex"
+            reloaded = RotationState(auto_state)
+            assert reloaded.selected is None and reloaded.groups == {"work": ["west"]}
+            assert reloaded.auto_join == {"work"}
+
+    asyncio.run(run())
+
+
+def test_subcell_bar_dim_track_and_unknown_value():
+    bar_82 = panel_data.subcell_bar(82, track_width=8, style="green", track_style="dim #7c8fa8")
+    assert "82%" in str(bar_82)
+    assert panel_data.TRACK_CHAR in str(bar_82)
+    assert str(bar_82.style) == "green"
+    assert any(str(span.style) == "dim #7c8fa8" for span in bar_82.spans)
+
+    bar_zero = panel_data.subcell_bar(0, track_width=6, style="red")
+    assert str(bar_zero) == f"{panel_data.TRACK_CHAR * 6}   0%"
+    assert any(str(span.style) == "dim" for span in bar_zero.spans)
+
+    bar_full = panel_data.subcell_bar(100, track_width=6, style="green")
+    assert str(bar_full) == "██████ 100%"
+    assert bar_full.spans == []
+
+    bar_none = panel_data.subcell_bar(None, track_width=6, style="dim")
+    assert str(bar_none) == f"{panel_data.TRACK_CHAR * 6}    —"
+    assert any(str(span.style) == "dim" for span in bar_none.spans)
+
+
+def test_semantic_theme_colors_adapt_to_light_dark_and_ansi(auto_state):
+    snapshot(auto_state, {"west": 15, "north": 65, "other": 90})
+    assert panel_data.quota_style(85) == "green"
+    assert panel_data.quota_style(35) == "yellow"
+    assert panel_data.quota_style(10) == "red"
+
+    async def run():
+        app = Harness(auto_state)
+        for theme in CUSTOM_THEMES:
+            app.register_theme(theme)
+        app.theme = "textual-light"
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            table = page.query_one(DataTable)
+            light = state_colors(False, "textual-light")
+            assert str(table.get_row_at(0)[2].style) == light["success"]
+            assert str(table.get_row_at(1)[2].style) == light["warning"]
+
+            app.theme = "terminal-ansi"
+            page.refresh_page()
+            await pilot.pause()
+            assert app.has_class("-theme-terminal-ansi")
+            assert str(table.get_row_at(0)[2].style) == "green"
 
     asyncio.run(run())
