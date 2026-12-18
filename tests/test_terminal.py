@@ -2217,7 +2217,7 @@ const results = await Promise.all([
             )
             collector = RegularFileTailCollector(root / "proc")
 
-            with patch("codexdeck.codex.terminal.os.getpid", return_value=44):
+            with patch("codexdeck.codex.terminal_process.os.getpid", return_value=44):
                 updates = collector.read("session", str(workspace), children, 1.0)
 
         active = [update for update in updates if update.status == "running"]
