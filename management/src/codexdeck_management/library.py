@@ -146,32 +146,21 @@ def _tree(entries: list[Entry]) -> list[tuple[Entry, int]]:
 def _tree_prefixes(shown_desc: list[tuple[Entry, int]]) -> list[str]:
     """Compute per-parent tree connector prefixes with ancestor continuation bars."""
     prefixes: list[str] = []
-    total = len(shown_desc)
-    for idx, (_, depth) in enumerate(shown_desc):
+    next_levels: list[int] = []
+    siblings: set[int] = set()
+    for _, depth in reversed(shown_desc):
         if depth <= 0:
             prefixes.append("")
-            continue
-        parts: list[str] = []
-        for lvl in range(1, depth):
-            has_more = False
-            for nxt in range(idx + 1, total):
-                nxt_depth = shown_desc[nxt][1]
-                if nxt_depth < lvl:
-                    break
-                if nxt_depth == lvl:
-                    has_more = True
-                    break
-            parts.append("│ " if has_more else "  ")
-        is_last = True
-        for nxt in range(idx + 1, total):
-            nxt_depth = shown_desc[nxt][1]
-            if nxt_depth < depth:
-                break
-            if nxt_depth == depth:
-                is_last = False
-                break
-        parts.append("└─ " if is_last else "├─ ")
-        prefixes.append("".join(parts))
+        else:
+            parts = ["│ " if level in siblings else "  " for level in range(1, depth)]
+            parts.append("├─ " if depth in siblings else "└─ ")
+            prefixes.append("".join(parts))
+        while next_levels and next_levels[-1] > depth:
+            siblings.remove(next_levels.pop())
+        if depth not in siblings:
+            next_levels.append(depth)
+            siblings.add(depth)
+    prefixes.reverse()
     return prefixes
 
 
@@ -331,6 +320,10 @@ class LibraryPage(Container):
         self._library: Library | None = None
         self._visible: dict[str, Entry] = {}
         self._displayed_keys: list[str] = []
+        self._displayed_key_set: set[str] = set()
+        self._rendered_checked: set[str] = set()
+        self._drawn_filters: tuple[Path | None, str] | None = None
+        self._filter_refresh_pending = False
         self._checked: set[str] = set()
         self._expanded_roots: set[str] = set()
         self._branch_roots: set[str] = set()
@@ -973,6 +966,7 @@ class LibraryPage(Container):
         cat_key = category if isinstance(category, str) and category else "main"
         workspace = self.query_one("#library-workspace", Input).value.strip().casefold()
         home = self._selected_home()
+        self._drawn_filters = (home, workspace)
         all_in_home = [
             item
             for item in self._library.entries
@@ -1035,6 +1029,7 @@ class LibraryPage(Container):
 
         self._visible = visible_items
         self._displayed_keys = [item.key for item, *_ in display_rows]
+        self._displayed_key_set = set(self._displayed_keys)
         self._checked.intersection_update(self._visible)
 
         empty_reason = (
@@ -1166,6 +1161,7 @@ class LibraryPage(Container):
             else:
                 self._current = None
 
+        self._rendered_checked = self._checked.copy()
         self._marks()
         if self._is_wide() and self._current is not None and not self._details_match(self._current):
             self._schedule_auto_preview(self._current)
@@ -1198,9 +1194,11 @@ class LibraryPage(Container):
         column = next(iter(table.columns), None)
         if column is not None:
             info_color = self._table_colors()["info"]
-            for key in self._displayed_keys:
+            changed = (self._checked ^ self._rendered_checked) & self._displayed_key_set
+            for key in changed:
                 mark = self._row_mark(key in self._checked, info_color)
                 table.update_cell(key, column, mark)
+            self._rendered_checked = self._checked.copy()
 
     @on(Select.Changed, "#library-action")
     @on(Select.Changed, "#library-home")
@@ -1244,7 +1242,16 @@ class LibraryPage(Container):
     @on(Input.Changed, "#library-workspace")
     @on(Select.Changed, "#library-home")
     def filters(self) -> None:
+        if not self._filter_refresh_pending:
+            self._filter_refresh_pending = self.call_later(self._refresh_filters)
+
+    def _refresh_filters(self) -> bool:
+        self._filter_refresh_pending = False
+        workspace = self.query_one("#library-workspace", Input).value.strip().casefold()
+        if self._library is None or self._drawn_filters == (self._selected_home(), workspace):
+            return False
         self._draw()
+        return True
 
     @on(Select.Changed, "#library-category")
     def category_changed(self) -> None:
@@ -1438,14 +1445,16 @@ class LibraryPage(Container):
         self.query_one(DataTable).action_cursor_up()
 
     def action_toggle_row(self) -> None:
-        if self._current:
+        if not self._refresh_filters() and self._current:
             self._checked.symmetric_difference_update({self._current.key})
             self._marks()
 
     def action_select_visible(self) -> None:
-        self._select_visible()
+        if not self._refresh_filters():
+            self._select_visible()
 
     def action_select_all_matching(self) -> None:
+        self._refresh_filters()
         self._checked = set(self._visible)
         self._marks()
 
@@ -1641,6 +1650,8 @@ class LibraryPage(Container):
         )
 
     def _preview_empty(self) -> None:
+        if self._refresh_filters():
+            return
         entries = [
             item
             for key, item in self._visible.items()
@@ -1685,6 +1696,8 @@ class LibraryPage(Container):
         return None
 
     def _preview(self) -> None:
+        if self._refresh_filters():
+            return
         if self.has_class("empty-only"):
             self._preview_empty()
             return
