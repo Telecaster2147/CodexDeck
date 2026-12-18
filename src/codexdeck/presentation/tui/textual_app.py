@@ -20,7 +20,7 @@ from textual.filter import LineFilter, NoColor
 from textual.geometry import Size
 from textual.message import Message
 from textual.timer import Timer
-from textual.widgets import ContentSwitcher, DataTable, Input, ListView, RichLog, Static, Tabs
+from textual.widgets import DataTable, Input, ListView, RichLog, Static, Tabs
 
 from codexdeck.config import TUI_CLOCK_INTERVAL, TUI_EVENT_POLL_INTERVAL, VERSION
 from codexdeck.engine import MonitorEngine
@@ -37,7 +37,6 @@ from codexdeck.presentation.tui.activity import _timeline_line as _timeline_line
 from codexdeck.presentation.tui.activity import timeline_entries as timeline_entries
 from codexdeck.presentation.tui.controls import (
     APP_BINDINGS,
-    ControlsScreen,
     DeckCommandProvider,
     SettingsScreen,
     ShortcutFooter,
@@ -590,85 +589,6 @@ class CodexDeckApp(MonitorNavigation):
     def action_toggle_language(self) -> None:
         next_lang = "en" if self.language == "zh" else "zh"
         self._apply_live_preferences(replace(self.preferences, language=next_lang))
-
-    def on_tabs_tab_activated(self, event: Tabs.TabActivated) -> None:
-        if event.tabs.id == "detail-tabs" and not self._monitor_closing:
-            self._activate_detail(event.tab.id == "terminal-tab")
-
-    def _activate_detail(self, terminal: bool) -> None:
-        switcher = self.query_one("#detail-content", ContentSwitcher)
-        target = "terminal-panel" if terminal else "activity-panel"
-        if switcher.current == target:
-            return
-        focused = self.focused
-        if terminal:
-            self._remember_activity_scroll()
-        switcher.current = target
-        if focused is not None and focused.id in {
-            "activity-panel", "terminal-list", "terminal-output", "terminal-search",
-        }:
-            self._focus_detail()
-        if not self.compact or self.compact_detail:
-            self._schedule_detail_reflow()
-        self._update_shortcut_footer()
-
-    def _remember_activity_scroll(self) -> None:
-        log = self.query_one("#activity-panel", RichLog)
-        if log.size.width > 1 and log.is_on_screen:
-            self._activity_tab_was_at_end = log.is_vertical_scroll_end or (
-                self.follow and log.scroll_y == 0 and not log.has_focus
-            )
-            self._activity_tab_scroll_y = log.scroll_y
-
-    def _reflow_activity_after_tab_show(self) -> None:
-        if self._monitor_closing:
-            return
-        try:
-            if self.query_one("#detail-tabs", Tabs).active != "activity-tab":
-                return
-            log = self.query_one("#activity-panel", RichLog)
-        except NoMatches:
-            return
-        if not log.display or log.size.width < 24:
-            if self._activity_tab_reflow_attempts < 3:
-                self._activity_tab_reflow_attempts += 1
-                self.set_timer(0.02, self._reflow_activity_after_tab_show)
-            return
-        self._reflow_selected_activity(
-            was_at_end=self._activity_tab_was_at_end,
-            scroll_y=self._activity_tab_scroll_y,
-        )
-        if self.follow and self._activity_tab_was_at_end:
-            self.call_after_refresh(self._follow_activity_after_layout)
-
-    def _follow_activity_after_layout(self) -> None:
-        try:
-            self.query_one("#activity-panel", RichLog).scroll_end(
-                animate=False, immediate=True, x_axis=False,
-            )
-        except NoMatches:
-            return
-
-    async def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id == "search":
-            await self._rebuild_navigation()
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        if event.input.id != "search" or self._monitor_closing:
-            return
-        event.input.add_class("settled")
-        self.screen.set_focus(self.query_one("#session-list", ListView), scroll_visible=False)
-        self._update_shortcut_footer()
-
-    def action_request_quit(self) -> None:
-        self._monitor_closing = True
-        self._stop_startup()
-        if self._monitor_reflow_timer is not None:
-            self._monitor_reflow_timer.stop()
-        self.exit(self.snapshot)
-
-    def action_help(self) -> None:
-        self.push_screen(ControlsScreen(version=VERSION, language=self.language))
 
     def action_settings(self) -> None:
         self.push_screen(
