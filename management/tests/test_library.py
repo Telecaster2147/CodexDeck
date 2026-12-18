@@ -357,7 +357,7 @@ def test_all_controls_fit_supported_widths(height, tmp_path, monkeypatch):
                         if width < 96:
                             page.action_toggle_options()
                             await pilot.pause(0.05)
-                            for cb_id in ("#library-subagents", "#library-this-tree", "#library-history"):
+                            for cb_id in ("#library-subagents", "#library-this-tree"):
                                 cb = page.query_one(cb_id, Checkbox)
                                 assert cb.region.right <= width
                                 assert cb.region.bottom <= height
@@ -419,17 +419,17 @@ def test_index_status_button_labels_and_fit(tmp_path, monkeypatch):
             page = app.query_one(LibraryPage)
             page._loaded(library_data.read_library())
             await pilot.pause(0.25)
-            # 100x30 enters 2-col wide split without 2-col padding offset.
+            # 100x30 enters 2-col wide split and keeps full Per-Home Sync Status label without overflow.
             assert not page.has_class("library-compact")
             insp = page.query_one("#library-inspector")
             btn = page.query_one("#library-health-toggle", Button)
-            assert str(btn.label) == "▸ 索引"
+            assert str(btn.label) == "▸ 各 Home 同步状态"
             for bid in ("#library-health-toggle", "#library-copy-id", "#library-copy-resume"):
                 assert page.query_one(bid, Button).region.right <= insp.content_region.right
 
             page.apply_language("en")
             await pilot.pause(0.25)
-            assert str(btn.label) == "▸ Index"
+            assert str(btn.label) == "▸ Per-Home Sync Status"
             for bid in ("#library-health-toggle", "#library-copy-id", "#library-copy-resume"):
                 assert page.query_one(bid, Button).region.right <= insp.content_region.right
 
@@ -439,21 +439,21 @@ def test_index_status_button_labels_and_fit(tmp_path, monkeypatch):
             for bid in ("#library-health-toggle", "#library-copy-id", "#library-copy-resume"):
                 assert page.query_one(bid, Button).region.right <= insp.content_region.right
 
-            # 110x30 shows full labels and fits cleanly.
-            await pilot.resize_terminal(110, 30)
+            # 120x34 shows full Per-Home Sync Status labels and fits cleanly.
+            await pilot.resize_terminal(120, 34)
             await pilot.pause(0.05)
-            assert str(btn.label) == "▸ Index Status"
+            assert str(btn.label) == "▸ Per-Home Sync Status"
             for bid in ("#library-health-toggle", "#library-copy-id", "#library-copy-resume"):
                 assert page.query_one(bid, Button).region.right <= insp.content_region.right
             page.apply_language("zh")
             await pilot.pause(0.25)
-            assert str(btn.label) == "▸ 索引状态"
+            assert str(btn.label) == "▸ 各 Home 同步状态"
             assert not btn.disabled
 
             # Clicking health toggle flips arrow indicator and open class.
             await pilot.click("#library-health-toggle")
             await pilot.pause(0.05)
-            assert str(btn.label) == "▾ 索引状态"
+            assert str(btn.label) == "▾ 各 Home 同步状态"
             assert btn.has_class("health-open")
             assert page.query_one("#library-health", Static).display
 
@@ -462,12 +462,12 @@ def test_index_status_button_labels_and_fit(tmp_path, monkeypatch):
             await pilot.pause(0.05)
             page.apply_language("zh")
             await pilot.pause(0.05)
-            assert str(btn.label) in {"▸ 索引", "▾ 索引"}
+            assert str(btn.label) in {"▸ 同步", "▾ 同步"}
             assert str(page.query_one("#library-copy-resume", Button).label) == "恢复 Y"
             assert str(page.query_one("#library-options-btn", Button).label) == "选项 o"
             page.apply_language("en")
             await pilot.pause(0.05)
-            assert str(btn.label) in {"▸ Idx", "▾ Idx"}
+            assert str(btn.label) in {"▸ Sync", "▾ Sync"}
             assert str(page.query_one("#library-return", Button).label) == "Back Esc"
             assert str(page.query_one("#library-options-btn", Button).label) == "Opts o"
 
@@ -721,5 +721,122 @@ def test_multilevel_tree_prefixes_compact_badge_and_detail_format(tmp_path, monk
             assert any(c.startswith("│ ├─ ") for c in cells), cells
             assert any(c.startswith("│ └─ ") for c in cells), cells
             assert any(c.startswith("└─ ") for c in cells), cells
+
+    asyncio.run(check())
+
+
+def test_library_ux_redesign_focus_scope_labels_and_empty_dedup(tmp_path, monkeypatch):
+    from codexdeck.models import MonitorSnapshot
+
+    from codex_auto import cli, constants, quota, quota_view
+    from codexdeck_management import dashboard, panel, panel_data
+    from codexdeck_management import library as ui
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setenv("CODEX_AUTO_DIR", str(tmp_path / "state"))
+    (root,) = library(tmp_path, 1)
+    second_main = str(UUID(int=30))
+    _add_session(root, second_main, cwd="/ws/focus-test", updated_at=50)
+    for mod in (constants, cli, quota_view, tasks, quota, panel, panel_data):
+        monkeypatch.setattr(mod, "AUTO_DIR", tmp_path / "state", raising=False)
+    monkeypatch.setattr(quota, "refresh_quota", lambda *a, **kw: pytest.fail("unexpected probe"))
+
+    class Engine:
+        interval = 2.0
+
+        def pin_session(self, session):
+            pass
+
+    async def check():
+        # 1. Standalone mount focuses #library-table directly, removes #library-guide & #library-history.
+        harness = LibraryHarness()
+        async with harness.run_test(size=(120, 34)) as pilot:
+            page = harness.query_one(LibraryPage)
+            await pilot.pause(0.05)
+            assert harness.focused is page.query_one("#library-table", DataTable)
+            assert not page.query("#library-guide")
+            assert not page.query("#library-history")
+
+            # Scope purity: default op is delete, only row/tree ops present, muted F4 hint shown.
+            assert ui.OPERATIONS == ("delete", "prune-subagents", "repair-spawn-index")
+            assert page.query_one("#library-action", Select).value == "delete"
+            f4_hint = page.query_one("#library-f4-hint", Static)
+            assert "按类别全局清理与跨 Home 同步请前往 F4 维护" in str(f4_hint.content)
+            page.apply_language("en")
+            await pilot.pause(0.05)
+            assert "For global category cleanup & sync, use F4 Maintenance" in str(f4_hint.content)
+            page.apply_language("zh")
+
+            # Humanized 10 category labels.
+            zh_opts = {val: lbl for lbl, val in ui._category_options("zh")}
+            en_opts = {val: lbl for lbl, val in ui._category_options("en")}
+            assert zh_opts["main"] == "主会话（含子代理）"
+            assert zh_opts["all"] == "全部有效会话（不含空）"
+            assert zh_opts["empty"] == "空会话（可单独清理）"
+            assert zh_opts["review"] == "[诊断] 自动评审"
+            assert zh_opts["unindexed"] == "[诊断] 缺少索引"
+            assert en_opts["main"] == "Main Threads"
+            assert en_opts["all"] == "All Active (excl. empty)"
+            assert en_opts["ghost"] == "[Diag] Missing Files"
+            assert en_opts["fork_ancestor"] == "[Diag] Fork Ancestors"
+
+            # Deduplicated empty-state message: shown ONCE in #library-empty-state only.
+            page._loaded(library_data.Library([tmp_path / ".codex"], [], 0, 0))
+            await pilot.pause(0.05)
+            empty_msg = "当前范围暂无会话。在终端运行 codex 或 codex-auto 后，历史对话会出现在这里。"
+            assert str(page.query_one("#library-empty-state", Static).content) == empty_msg
+            assert empty_msg not in str(page.query_one("#library-detail", Static).content)
+            assert empty_msg not in str(page.query_one("#library-status", Static).content)
+            assert str(page.query_one("#library-status", Static).content) == ""
+
+            # Control density <= 12 visible interactive controls inside LibraryPage on 120x34.
+            page._loaded(library_data.read_library())
+            await pilot.pause(0.05)
+            controls = [
+                w
+                for w in page.query("Button, Input, Select, Checkbox")
+                if w.display and w.region.width > 0 and w.region.height > 0
+            ]
+            assert len(controls) <= 12, [(w.id, type(w).__name__) for w in controls]
+
+        # 2. Dashboard page-switch to F3 focuses #library-table so j/k browse immediately,
+        # and verifies zero clipping across themes and sizes (50x20, 80x24, 120x34).
+        app = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app.run_test(size=(120, 34)) as pilot:
+            await pilot.pause()
+            await pilot.press("f3")
+            await pilot.pause(0.25)
+            page = app.query_one(LibraryPage)
+            assert app.page == 3
+            assert app.focused is page.query_one("#library-table", DataTable)
+            assert page._current is not None and page._current.thread == second_main
+            await pilot.press("j")
+            await pilot.pause(0.05)
+            assert page._current is not None and page._current.thread == MAIN
+            await pilot.press("k")
+            await pilot.pause(0.05)
+            assert page._current is not None and page._current.thread == second_main
+
+            await pilot.press("f2")
+            await pilot.pause(0.1)
+            assert app.page == 2
+            await pilot.press("f3")
+            await pilot.pause(0.15)
+            assert app.page == 3
+            assert app.focused is page.query_one("#library-table", DataTable)
+
+            for theme_name in ("codexdeck-blue", "textual-light", "terminal-ansi"):
+                app.theme = theme_name
+                for width, height in ((50, 20), (80, 24), (120, 34)):
+                    await pilot.resize_terminal(width, height)
+                    await pilot.pause(0.05)
+                    for w in page.query("Button, Input, Select, Checkbox"):
+                        if w.display and w.region.width > 0 and w.region.height > 0:
+                            assert w.region.right <= width, f"{w.id} clipped at {width}x{height} ({theme_name})"
+                            assert w.region.bottom <= height, f"{w.id} clipped at {width}x{height} ({theme_name})"
+            app.screen.add_class("monochrome")
+            await pilot.pause(0.05)
+            assert page.query_one("#library-table", DataTable).region.height >= 4
 
     asyncio.run(check())
