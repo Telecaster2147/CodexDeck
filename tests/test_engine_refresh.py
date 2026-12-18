@@ -11,6 +11,7 @@ from pathlib import Path
 from codexdeck.codex.processes import DiscoveryResult
 from codexdeck.engine import MonitorEngine
 from codexdeck.models import LifecycleState
+from codexdeck.presentation.projection import primitive_value
 from tests.test_engine import FakeDiscovery, FakeProc, FakeSockets, create_instance
 
 
@@ -102,4 +103,91 @@ class RefreshTests(unittest.TestCase):
             )
             self.assertEqual(discovery.calls, discovery_calls)
             self.assertEqual(sockets.calls, socket_calls)
+            engine.close()
+
+    def test_unchanged_fast_refresh_preserves_published_snapshot_value(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            instance, process = create_instance(Path(temp) / "one", 144, "session-unchanged", False)
+            engine = MonitorEngine(
+                2.0,
+                30,
+                900,
+                discovery=FakeDiscovery(
+                    DiscoveryResult([process], {instance.instance_id: instance})
+                ),
+                sockets=FakeSockets([{}, {}]),
+                proc=FakeProc(),
+            )
+            engine.baseline()
+            snapshot = engine.sample()
+            published = primitive_value(snapshot)
+
+            refreshed = engine.refresh_events(snapshot)
+
+            self.assertIs(refreshed, snapshot)
+            self.assertEqual(primitive_value(snapshot), published)
+            engine.close()
+
+    def test_changed_fast_refresh_does_not_mutate_previous_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            instance, process = create_instance(Path(temp) / "one", 145, "session-changed", False)
+            engine = MonitorEngine(
+                2.0,
+                30,
+                900,
+                discovery=FakeDiscovery(
+                    DiscoveryResult([process], {instance.instance_id: instance})
+                ),
+                sockets=FakeSockets([{}, {}]),
+                proc=FakeProc(),
+            )
+            engine.baseline()
+            snapshot = engine.sample()
+            published = primitive_value(snapshot)
+            rollout = Path(snapshot.sessions[0].process.rollout_path)
+            with rollout.open("a") as handle:
+                handle.write(
+                    json.dumps(
+                        {
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "type": "event_msg",
+                            "payload": {"type": "thread_goal_updated"},
+                        }
+                    )
+                    + "\n"
+                )
+
+            refreshed = engine.refresh_events(snapshot)
+
+            self.assertIsNot(refreshed, snapshot)
+            self.assertGreater(
+                refreshed.sessions[0].observation.rollout_bytes_delta,
+                0,
+            )
+            self.assertEqual(primitive_value(snapshot), published)
+            engine.close()
+
+    def test_full_sample_does_not_mutate_previous_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            instance, process = create_instance(
+                Path(temp) / "one", 245, "session-full-sample", False
+            )
+            engine = MonitorEngine(
+                2.0,
+                30,
+                900,
+                discovery=FakeDiscovery(
+                    DiscoveryResult([process], {instance.instance_id: instance})
+                ),
+                sockets=FakeSockets([{}, {}, {}]),
+                proc=FakeProc(),
+            )
+            engine.baseline()
+            snapshot = engine.sample()
+            published = primitive_value(snapshot)
+
+            refreshed = engine.sample()
+
+            self.assertIsNot(refreshed, snapshot)
+            self.assertEqual(primitive_value(snapshot), published)
             engine.close()
