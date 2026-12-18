@@ -862,67 +862,130 @@ class MaintenancePage(Vertical):
                                 id="maintenance-home",
                             )
                             yield Button(strings["rescan"], id="maintenance-rescan")
-                            yield Button("Guide" if self._lang == "en" else "用法", id="maintenance-guide")
-                    with Vertical(id="maintenance-single-card", classes="maintenance-card"):
-                        yield Static(strings["single_title"], id="maintenance-single-title", classes="card-title")
-                        with Horizontal(classes="maintenance-controls"):
+                    with Vertical(id="maintenance-tasks-card", classes="maintenance-card"):
+                        yield Static(strings["tasks_title"], id="maintenance-combo-title", classes="card-title")
+                        yield Static(strings["combo_hint"], id="maintenance-combo-hint", classes="card-hint")
+
+                        # Group 1: Cleanup & Space
+                        yield Static(strings["group_cleanup"], id="maint-group-cleanup", classes="maint-group-title")
+                        with Horizontal(classes="maint-task-row"):
+                            yield MarkedCheckbox(
+                                op_label("clean", self._lang),
+                                compact=True,
+                                id="maintenance-step-clean",
+                            )
+                            yield Button(preview_btn, id="maint-preview-clean", classes="maint-row-preview")
+                        with Horizontal(classes="maint-task-row maint-prune-row"):
                             yield Select(
-                                [(op_label(name, self._lang), name) for name in SINGLE_TOOLS],
-                                value="clean",
+                                [(op_label(name, self._lang), name) for name in PRUNE_TOOLS],
+                                value="prune",
                                 allow_blank=False,
                                 compact=True,
-                                id="maintenance-single",
+                                id="maint-prune-mode",
                             )
-                            yield Button(strings["preview_single"], id="maintenance-preview")
-                        yield Static(
-                            op_description("clean", self._lang),
-                            id="maintenance-single-desc",
-                            classes="step-desc",
-                        )
-                        yield Static(
-                            strings["history_thread"],
-                            id="maintenance-history-label",
-                            classes="card-hint",
-                        )
-                        yield Input(
-                            placeholder=strings["history_thread"],
-                            id="maintenance-history-thread",
-                        )
-                    with Vertical(id="maintenance-combo-card", classes="maintenance-card"):
-                        yield Static(strings["combo_title"], id="maintenance-combo-title", classes="card-title")
-                        yield Static(strings["combo_hint"], id="maintenance-combo-hint", classes="card-hint")
-                        for name in backend.COMBINATION:
-                            with Vertical(classes="maintenance-step-row"):
-                                yield MarkedCheckbox(
-                                    op_label(name, self._lang),
-                                    compact=True,
-                                    id=f"maintenance-step-{name}",
-                                )
-                                yield Static(
-                                    op_description(name, self._lang),
-                                    id=f"maintenance-desc-{name}",
-                                    classes="step-desc",
-                                )
-                        with Vertical(classes="maintenance-step-row"):
+                            yield Button(preview_btn, id="maint-preview-prune", classes="maint-row-preview")
+                        with Horizontal(classes="maint-task-row"):
+                            yield MarkedCheckbox(
+                                op_label("vacuum", self._lang),
+                                compact=True,
+                                id="maintenance-step-vacuum",
+                            )
+                            yield Button(preview_btn, id="maint-preview-vacuum", classes="maint-row-preview")
+                        with Horizontal(classes="maint-task-row"):
+                            yield Static(
+                                op_label("dedup-installs", self._lang),
+                                id="maint-label-dedup-installs",
+                                classes="maint-task-label",
+                            )
+                            yield Button(preview_btn, id="maint-preview-dedup-installs", classes="maint-row-preview")
+                        with Horizontal(classes="maint-task-row maint-history-row"):
+                            yield Static(
+                                op_label("prune-history", self._lang),
+                                id="maint-label-prune-history",
+                                classes="maint-task-label",
+                            )
+                            yield Button(
+                                strings["history_stats_btn"],
+                                id="maint-history-stats",
+                                classes="maint-row-action",
+                            )
+                            yield Button(
+                                preview_btn,
+                                id="maint-preview-prune-history",
+                                classes="maint-row-preview",
+                            )
+
+                        # Group 2: Cross-Home Sync & Index
+                        yield Static(strings["group_sync"], id="maint-group-sync", classes="maint-group-title")
+                        with Horizontal(classes="maint-task-row"):
+                            yield MarkedCheckbox(
+                                op_label("sync", self._lang),
+                                compact=True,
+                                id="maintenance-step-sync",
+                            )
+                            yield Button(preview_btn, id="maint-preview-sync", classes="maint-row-preview")
+                        with Horizontal(classes="maint-task-row"):
+                            yield MarkedCheckbox(
+                                op_label("align", self._lang),
+                                compact=True,
+                                id="maintenance-step-align",
+                            )
+                            yield Button(preview_btn, id="maint-preview-align", classes="maint-row-preview")
+                        with Vertical(id="maint-full-history-row", classes="maint-sub-row"):
                             yield MarkedCheckbox(
                                 strings["history_label"],
                                 compact=True,
-                                id="maintenance-history",
+                                disabled=True,
+                                id="maint-full-history",
                             )
+
+                        # Group 3: Recovery
+                        yield Static(strings["group_recovery"], id="maint-group-recovery", classes="maint-group-title")
+                        with Horizontal(classes="maint-task-row"):
                             yield Static(
-                                op_description("history", self._lang),
-                                id="maintenance-desc-history",
-                                classes="step-desc",
+                                op_label("recover", self._lang),
+                                id="maint-label-recover",
+                                classes="maint-task-label",
                             )
+                            yield Button(preview_btn, id="maint-preview-recover", classes="maint-row-preview")
+                        with Vertical(classes="maint-restore-block"):
+                            yield Static(
+                                op_label("restore-history", self._lang),
+                                id="maint-label-restore-history",
+                                classes="maint-task-label",
+                            )
+                            with Horizontal(classes="maint-task-row maint-restore-row"):
+                                yield Input(
+                                    placeholder=strings["history_thread_placeholder"],
+                                    id="maintenance-history-thread",
+                                )
+                                yield Button(
+                                    preview_btn,
+                                    id="maint-preview-restore-history",
+                                    classes="maint-row-preview",
+                                )
+
                         with Horizontal(classes="maintenance-card-actions"):
-                            yield Button(strings["preview_combo"], id="maintenance-combine", variant="primary")
+                            yield Button(
+                                strings["preview_combo"].format(count=0),
+                                id="maintenance-combine",
+                                variant="primary",
+                                disabled=True,
+                            )
+                            yield Button(strings["preview_single"], id="maintenance-preview")
                 with Vertical(id="maintenance-right"):
+                    with Vertical(id="maintenance-guide-card", classes="maintenance-card"):
+                        yield Static(
+                            strings["step_guide_title"],
+                            id="maintenance-step-guide-title",
+                            classes="card-title",
+                        )
+                        yield Static("", id="maintenance-step-guide-name", classes="step-guide-name", markup=False)
+                        yield Static("", id="maintenance-step-guide-body", classes="step-desc", markup=False)
+                        yield Static("", id="maintenance-step-guide-cli", classes="plan-cli", markup=False)
                     with Vertical(id="maintenance-summary-card", classes="maintenance-card"):
                         yield Static(strings["summary_title"], id="maintenance-summary-title", classes="card-title")
                         yield Static(strings["summary_empty"], id="maintenance-status")
-                    with Vertical(id="maintenance-env-card", classes="maintenance-card"):
-                        yield Static(strings["env_title"], id="maintenance-env-title", classes="card-title")
-                        yield Static(strings["env_loading"], id="maintenance-integrations")
         yield ConfigPanel(lang=self._lang, id="maintenance-config-panel")
 
     def on_mount(self) -> None:
