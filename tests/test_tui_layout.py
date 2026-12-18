@@ -461,3 +461,67 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
             first_match_scroll = log.scroll_y
             await pilot.press("n")
             self.assertGreaterEqual(log.scroll_y, first_match_scroll)
+
+    async def test_terminal_tab_only_shows_current_background_processes(self) -> None:
+        snapshot = make_snapshot(1)
+        running = TerminalSessionSummary(
+            "running-terminal",
+            process_id="777",
+            command="npm run dev",
+            cwd="/workspace-a",
+            status="running",
+            process_active=True,
+            capability=TerminalCapability.POLL_TRANSCRIPT,
+            chunks=(TerminalChunk("running", 1.0, text="ready\n"),),
+        )
+        completed = TerminalSessionSummary(
+            "completed-terminal",
+            process_id="778",
+            command="pytest",
+            status="completed",
+            capability=TerminalCapability.FINAL_TRANSCRIPT,
+            chunks=(TerminalChunk("completed", 1.0, text="passed\n"),),
+        )
+        stale = replace(running, terminal_id="stale-terminal", process_id="779", stale=True)
+        unconfirmed = replace(
+            running,
+            terminal_id="unconfirmed-terminal",
+            process_id="780",
+            process_active=False,
+        )
+        snapshot.sessions[0].terminal_sessions = [completed, running, stale, unconfirmed]
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.press("3")
+            await pilot.pause()
+
+            table = app.query_one("#terminal-list", DataTable)
+            self.assertEqual(table.row_count, 1)
+            header = str(app.query_one("#terminal-header", Static).render())
+            self.assertIn("正在执行", header)
+            self.assertNotIn("npm run dev", header)
+            self.assertNotIn("pytest", header)
+            rendered = "\n".join(
+                line.text for line in app.query_one("#terminal-output", RichLog).lines
+            )
+            self.assertIn("/workspace-a $ npm run dev", rendered)
+            self.assertIn("TTY │ ready", rendered)
+            self.assertNotIn("passed", rendered)
+
+            refreshed = make_snapshot(1)
+            refreshed.sessions[0].terminal_sessions = [
+                replace(running, status="completed", exit_code=0)
+            ]
+            app._apply_snapshot(refreshed)
+            await pilot.pause()
+
+            self.assertEqual(table.row_count, 0)
+            self.assertIn(
+                "当前没有运行中的后台进程",
+                str(app.query_one("#terminal-header", Static).render()),
+            )
+            self.assertIn(
+                "当前没有运行中的后台进程",
+                "\n".join(line.text for line in app.query_one("#terminal-output", RichLog).lines),
+            )
