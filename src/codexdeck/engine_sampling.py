@@ -13,8 +13,7 @@ from codexdeck.codex.config_reader import CodexConfigSnapshot
 from codexdeck.codex.events import normalize_log
 from codexdeck.codex.paths import ResolvedInstance
 from codexdeck.codex.rollout import RolloutActivity
-from codexdeck.codex.state_store import StateStore, ThreadRecord
-from codexdeck.codex.thread_relations import ThreadAncestor
+from codexdeck.codex.state_store import StateStore
 from codexdeck.diagnostics import make_diagnostic
 from codexdeck.engine_collectors import DiscoveryStage, SocketStage
 from codexdeck.engine_identity import (
@@ -98,46 +97,6 @@ class InstanceSamplingMixin(InstanceIdentityMixin):
     _attach_ingress_diagnosis: Any
     _merge_protocol_capabilities: Any
     proc: Any
-
-    @staticmethod
-    def _thread_ancestors(
-        processes: list[ProcessInfo],
-        store: StateStore,
-        adapter_results: list[AdapterResult],
-        names: dict[str, str],
-        previous: InstanceSnapshot | None,
-    ) -> dict[str, ThreadAncestor]:
-        seen = {process.session_id for process in processes}
-        relations = [process.thread_relation for process in processes]
-        ancestors: dict[str, ThreadAncestor] = {}
-        # Resolve only ancestors of live candidates, even with an extensive history database.
-        remaining = 256
-        while remaining:
-            pending = sorted({
-                relation.parent_id
-                for relation in relations
-                if relation.parent_id and not relation.conflicting and relation.parent_id not in seen
-            })[:remaining]
-            if not pending:
-                break
-            seen.update(pending)
-            remaining -= len(pending)
-            result = store.threads_result(pending)
-            adapter_results.append(result)
-            records: dict[str, ThreadRecord] = result.value or {}
-            ancestors.update({
-                key: ThreadAncestor(record.relation, names.get(key) or record.title, record.cwd)
-                for key, record in records.items()
-            })
-            if previous and result.status in {
-                AdapterStatus.FAILED, AdapterStatus.INCOMPLETE, AdapterStatus.UNSUPPORTED,
-            }:
-                ancestors.update({
-                    key: previous.thread_ancestors[key]
-                    for key in pending if key not in records and key in previous.thread_ancestors
-                })
-            relations = [ancestors[key].relation for key in pending if key in ancestors]
-        return ancestors
 
     def _prepare_instance_processes(
         self,
