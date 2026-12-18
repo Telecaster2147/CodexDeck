@@ -15,7 +15,7 @@ from codexdeck.models import (
     NormalizedEvent,
     RecoveryState,
 )
-from codexdeck.state_machine import SessionStateMachine
+from codexdeck.state_machine import BoundedDedupeFilter, SessionStateMachine
 from tests.test_core import event, process
 
 
@@ -240,3 +240,61 @@ class TurnTransitionTests(unittest.TestCase):
 
         self.assertEqual(sum(item.kind == "COMPACTING" for item in retained), 1)
         self.assertEqual(sum(item.kind == "COMPACT_COMPLETED" for item in retained), 1)
+
+    def test_compaction_summary_survives_event_retention_trim(self) -> None:
+        machine = SessionStateMachine(10_000)
+        now = time.time()
+        compact_start = NormalizedEvent(
+            now - 900,
+            "COMPACTING",
+            "正在压缩上下文",
+            source_id="compact-start",
+            turn_id="compact-turn",
+            metadata={
+                "trigger": "manual",
+                "context_tokens": 216_402,
+                "context_window": 353_400,
+            },
+        )
+        compact_done = NormalizedEvent(
+            now - 840,
+            "COMPACT_COMPLETED",
+            "上下文压缩完成",
+            source_id="compact-done",
+            turn_id="compact-turn",
+            metadata={"trigger": "manual"},
+        )
+        noise = [
+            event(now - 800 + index, "MODEL_PROGRESS", f"noise-{index}") for index in range(501)
+        ]
+
+        machine.ingest("key", [compact_start, compact_done, *noise])
+        state = machine.derive("key", process(), NetworkEvidence(NetworkState.IDLE), now)
+
+        self.assertFalse(
+            any(item.kind.startswith("COMPACT") for item in machine.retained_events("key"))
+        )
+        self.assertEqual(len(state.compactions), 1)
+        self.assertEqual(state.compactions[0].trigger, "manual")
+        self.assertEqual(state.compactions[0].started_at, now - 900)
+        self.assertEqual(state.compactions[0].completed_at, now - 840)
+        self.assertEqual(state.compactions[0].context_tokens, 216_402)
+
+    def test_event_retention_is_exactly_500(self) -> None:
+        machine = SessionStateMachine(900)
+        machine.ingest(
+            "key",
+            [event(float(index), "MODEL_PROGRESS", str(index)) for index in range(550)],
+        )
+        self.assertEqual(len(machine.events["key"]), 500)
+        self.assertEqual(machine.events["key"][0].source_id, "50")
+
+    def test_bounded_dedupe_filter_never_forgets_inserted_identity(self) -> None:
+        dedupe = BoundedDedupeFilter(bit_count=64)
+        dedupe.add("old-source")
+        for index in range(10_000):
+            dedupe.add(f"source-{index}")
+
+        self.assertIn("old-source", dedupe)
+        self.assertLessEqual(len(dedupe), 64)
+        self.assertTrue(dedupe.degraded)
