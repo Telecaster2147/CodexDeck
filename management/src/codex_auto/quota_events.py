@@ -9,10 +9,11 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING
 
 from .goal_handoff import QuotaPause
-from .storage import latest_log_db
+from .storage import latest_log_db, log_sequence
 
 if TYPE_CHECKING:
     from .child_review import Review
@@ -87,6 +88,38 @@ class LoggedQuota:
     workspace: bool
 
 
+def _read_quota(
+    db: sqlite3.Connection, started_ns: int, thread_id: str | None, turn_id: str | None,
+    *, after: int | None = None,
+) -> LoggedQuota | None:
+    seconds, nanos = divmod(started_ns, 1_000_000_000)
+    # AUTOINCREMENT ids are an efficient lower bound for ordinary appends.
+    table = "logs" if after is None else "logs NOT INDEXED"
+    sql = (
+        f"SELECT ts, feedback_log_body FROM {table} "
+        "WHERE (ts, ts_nanos) >= (?, ?) AND target = 'codex_core::session::turn' "
+        "AND feedback_log_body LIKE '%: Turn error: %'"
+    )
+    params = (seconds, nanos)
+    if thread_id is not None:
+        sql += " AND thread_id = ?"
+        params += (thread_id,)
+    if after is not None:
+        sql += " AND id > ?"
+        params += (after,)
+    for stamp, body in db.execute(sql + " ORDER BY ts DESC, id DESC", params):
+        context, _, message = body.partition(": Turn error: ")
+        if turn_id is not None and not re.search(
+            r'\bturn\.id="?' + re.escape(turn_id) + r'(?=["}\s])', context,
+        ):
+            continue
+        message = message.split("\n", 1)[0]
+        workspace = _WORKSPACE_ERROR.match(message) is not None
+        if workspace or _USAGE_ERROR.match(message):
+            return LoggedQuota(recovery_time(message, datetime.fromtimestamp(stamp)), workspace)
+    return None
+
+
 def read_exit_quota(
     home: Path, started_ns: int, *, thread_id: str | None = None, turn_id: str | None = None
 ) -> LoggedQuota | None:
@@ -94,33 +127,64 @@ def read_exit_quota(
     path = latest_log_db(home)
     if path is None:
         return None
-    seconds, nanos = divmod(started_ns, 1_000_000_000)
     try:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
-            sql = (
-                "SELECT ts, feedback_log_body FROM logs "
-                "WHERE (ts, ts_nanos) >= (?, ?) AND target = 'codex_core::session::turn' "
-                "AND feedback_log_body LIKE '%: Turn error: %'"
-            )
-            params = (seconds, nanos)
-            if thread_id is not None:
-                sql += " AND thread_id = ?"
-                params += (thread_id,)
-            for stamp, body in db.execute(sql + " ORDER BY ts DESC, id DESC", params):
-                context, _, message = body.partition(": Turn error: ")
-                if turn_id is not None and not re.search(
-                    r'\bturn\.id="?' + re.escape(turn_id) + r'(?=["}\s])', context,
-                ):
-                    continue
-                message = message.split("\n", 1)[0]
-                workspace = _WORKSPACE_ERROR.match(message) is not None
-                if workspace or _USAGE_ERROR.match(message):
-                    return LoggedQuota(
-                        recovery_time(message, datetime.fromtimestamp(stamp)), workspace
-                    )
+            return _read_quota(db, started_ns, thread_id, turn_id)
     except sqlite3.Error:
-        pass
-    return None
+        return None
+
+
+def _log_version(path: Path) -> tuple:
+    def version(file: Path) -> tuple:
+        info = file.stat()
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    database = version(path)
+    try:
+        wal = version(path.with_name(path.name + "-wal"))
+    except FileNotFoundError:
+        wal = ()
+    return database, wal
+
+
+class QuotaLogReader:
+    """Remember only a negative scan for the current window and turn."""
+
+    def __init__(self, home: Path, started_ns: int):
+        self.home = home
+        self.started_ns = started_ns
+        self.lock = Lock()
+        self.key = None
+        self.version = None
+        self.sequence = None
+
+    def read(self, thread_id: str, turn_id: str) -> LoggedQuota | None:
+        with self.lock:
+            path = latest_log_db(self.home)
+            if path is None:
+                self.key = None
+                return None
+            try:
+                before = _log_version(path)
+                key = (path, before[0][:2], thread_id, turn_id)
+                if self.key == key and self.version == before:
+                    return None
+                with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+                    db.execute("BEGIN")
+                    sequence = log_sequence(db)
+                    after = None
+                    if (self.key == key and self.sequence is not None and sequence is not None
+                            and sequence > self.sequence):
+                        after = self.sequence
+                    result = _read_quota(db, self.started_ns, thread_id, turn_id, after=after)
+                if result is None and before == _log_version(path):
+                    self.key, self.version, self.sequence = key, before, sequence
+                else:
+                    self.key = None
+                return result
+            except (OSError, sqlite3.Error):
+                self.key = None
+                return None
 
 
 def _quota_error(value: object) -> bool:

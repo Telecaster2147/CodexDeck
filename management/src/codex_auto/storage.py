@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import re
+import sqlite3
 import stat
 import tempfile
 import time
@@ -26,6 +27,17 @@ def latest_log_db(home: Path) -> Path | None:
         if match:
             versions.append((int(match[1]), path))
     return max(versions, default=(0, None))[1]
+
+
+def log_sequence(db: sqlite3.Connection) -> int | None:
+    """Return the native append-only id watermark inside an existing read transaction."""
+    try:
+        row = db.execute("SELECT seq FROM sqlite_sequence WHERE name='logs'").fetchone()
+        columns = db.execute("PRAGMA table_info(logs)").fetchall()
+    except sqlite3.Error:
+        return None
+    id_primary = any(c[1] == "id" and c[2].upper() == "INTEGER" and c[5] == 1 for c in columns)
+    return row[0] if id_primary and row and type(row[0]) is int else None
 
 
 def write_auto_config(path: Path, values: dict[str, Any]) -> None:

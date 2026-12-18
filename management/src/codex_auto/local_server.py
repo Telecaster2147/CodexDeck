@@ -35,7 +35,7 @@ from .child_rpc import ChildRPC
 from .constants import SESSIONS_MODULE
 from .goal_handoff import RunningGoal
 from .handoff import Handoff
-from .quota_events import QuotaFailure, TurnEvents, read_exit_quota, status_reset
+from .quota_events import QuotaFailure, QuotaLogReader, TurnEvents, status_reset
 from .reconnect_replay import ReconnectReplay
 from .rotation_window import RotationWindow, supports_input_recovery
 from .runtime import temporary_runtime
@@ -659,10 +659,8 @@ class LocalServer:
     ) -> None:
         started_ns = time.time_ns()
 
-        def logged_failure(thread_id: str, turn_id: str):
-            return read_exit_quota(
-                Path(self.env["CODEX_HOME"]), started_ns, thread_id=thread_id, turn_id=turn_id,
-            )
+        reader = QuotaLogReader(Path(self.env.get("CODEX_HOME") or Path.home() / ".codex"), started_ns)
+        logged_failure = reader.read
 
         events = TurnEvents(
             observe_only=not self.rotate,
