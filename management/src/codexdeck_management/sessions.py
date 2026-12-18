@@ -1318,6 +1318,20 @@ def execute_thread_deletions(
 
     progress.update("[2/2 收尾] 校验数据库残留并更新 session_index.jsonl...", force=True)
 
+    return _reconcile_deletions(
+        codex_home, state_db, progress, rpc_deleted, cascaded_deleted, rpc_failed, aborted_reason,
+    )
+
+
+def _reconcile_deletions(
+    codex_home: Path,
+    state_db: Path,
+    progress: ProgressReporter,
+    rpc_deleted: list[str],
+    cascaded_deleted: list[str],
+    rpc_failed: list[tuple[ThreadRecord, str]],
+    aborted_reason: str | None,
+) -> dict[str, Any]:
     # Check which targeted IDs still remain in state_*.sqlite after official RPC
     conn = open_sqlite_ro(state_db)
     try:
