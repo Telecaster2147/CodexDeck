@@ -19,7 +19,7 @@ from pathlib import Path
 from queue import Empty
 from threading import Thread
 
-from . import terminal_guard
+from . import session_sync, terminal_guard
 from .child_review import Review, review_now
 from .cli import (
     load_settings,
@@ -156,6 +156,8 @@ def _run_session(
     )
     prepared_model = None
     warnings: list[str] = []
+    if resume_goal is None and manual_thread is None:
+        session_sync.refresh(home)
     if manual_thread:
         prepared_model = _prepare_manual_resume(
             real_codex, home, manual_thread, explicit_model, warnings=warnings,
@@ -399,6 +401,7 @@ def _ensure_resume(binary: str, destination: Path, failure: QuotaFailure) -> boo
 
 def _prepare_resume(binary: str, home: Path, failure: QuotaFailure, *, strict: bool) -> bool:
     sync_project_trust(binary)
+    session_sync.refresh(home, thread_id=failure.thread_id)
     indexed = _ensure_resume(binary, home, failure)
     synced = _sync_resume_goal(binary, home, failure.thread_id) if indexed or not strict else False
     if indexed or not strict:
@@ -501,6 +504,7 @@ def _report_exhausted(state: RotationState, members: list[str]) -> int:
 def _save_rotated_home(name: str, home: Path) -> None:
     try:
         save_settings({HOME_SETTING: name})
+        session_sync.request(home)
     except (OSError, ValueError) as error:
         log_note(home, f"无法保存自动切换后的默认 Home：{error}")
 
@@ -704,6 +708,10 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args[:1] == ["dedup-installs"]:
         return run_dedup(args[1:])
+    if args[:1] == ["session-sync"]:
+        from .sync_settings import cli
+
+        return cli(args[1:])
     if args[:1] == ["config-sync"]:
         from .config_sync_cli import run_config_sync
 
