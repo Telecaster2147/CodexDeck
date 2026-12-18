@@ -15,7 +15,11 @@ from codexdeck.presentation.tui import controller
 class ComponentBoundaryTests(unittest.TestCase):
     def test_cli_import_does_not_load_interactive_widgets(self):
         subprocess.run(
-            [sys.executable, "-c", "import sys, codexdeck.cli; assert 'textual' not in sys.modules"],
+            [
+                sys.executable, "-c",
+                "import sys, codexdeck.cli; "
+                "assert not {'textual', 'codexdeck.engine'}.intersection(sys.modules)",
+            ],
             check=True,
         )
 

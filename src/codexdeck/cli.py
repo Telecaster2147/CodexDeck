@@ -9,7 +9,6 @@ from collections.abc import Iterable
 from importlib import import_module
 from pathlib import Path
 
-from codexdeck.app import AppOptions, run_application
 from codexdeck.config import DEFAULT_EVENT_LOOKBACK, DEFAULT_IDLE_THRESHOLD, VERSION
 
 MANAGEMENT_COMMANDS = {
@@ -191,6 +190,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     args = _normalize_args(parser, args)
     required_commands_available()
     command = args.command or "monitor"
+    from codexdeck.app import AppOptions, run_application
+
     options = AppOptions(
         idle_threshold=getattr(args, "idle_threshold", DEFAULT_IDLE_THRESHOLD),
         event_lookback=int(getattr(args, "event_lookback", DEFAULT_EVENT_LOOKBACK)),
