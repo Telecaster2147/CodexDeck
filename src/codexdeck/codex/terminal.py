@@ -283,6 +283,8 @@ class TerminalStore:
         session_key: str | SessionIdentity,
         updates: tuple[TerminalUpdate, ...],
     ) -> bool:
+        if not updates:
+            return False
         changed = False
         for update in updates:
             dropped_before = self.private_state_dropped.get(session_key, 0)

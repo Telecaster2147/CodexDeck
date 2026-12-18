@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from codexdeck.codex.ingress import MAX_INGRESS_PARSE_SECONDS
 from codexdeck.codex.rollout import RolloutActivity
 from codexdeck.immutable import freeze_value
 from codexdeck.models import (
@@ -40,9 +41,23 @@ class FastRefreshMixin:
         """Refresh active rollout events without resampling processes or sockets."""
 
         started = time.monotonic()
+        # Give every stream a slice, including a newly active one behind a
+        # backlogged session. Unused time is available to later streams.
+        remaining = MAX_INGRESS_PARSE_SECONDS
+        streams = sum(
+            len({(p.session_id, p.rollout_path) for p in instance.processes if p.rollout_path})
+            for instance in snapshot.instances
+        )
         refreshed_instances: list[InstanceSnapshot] = []
         changed = False
         for instance in snapshot.instances:
+            paths_by_session: dict[str, set[str]] = {}
+            for candidate in instance.processes:
+                if candidate.rollout_path:
+                    paths_by_session.setdefault(candidate.session_id, set()).add(
+                        candidate.rollout_path
+                    )
+            instance_changed = False
             refreshed_sessions: list[SessionHealth] = []
             refreshed_processes: dict[tuple[str, str], ProcessInfo] = {}
             rollout_paths: set[str] = set()
@@ -56,11 +71,7 @@ class FastRefreshMixin:
                 rollout_events: tuple[NormalizedEvent, ...] = ()
                 terminal_changed = False
                 key = session.session_identity
-                source_paths = {
-                    candidate.rollout_path
-                    for candidate in instance.processes
-                    if candidate.session_id == session.session_id and candidate.rollout_path
-                }
+                source_paths = paths_by_session.get(session.session_id, set())
                 if process.rollout_path:
                     source_paths.add(process.rollout_path)
                 activities = []
@@ -69,7 +80,10 @@ class FastRefreshMixin:
                     rollout_result = self.rollouts.read_with_activity(
                         Path(source_path),
                         allow_terminal_metadata_backfill=False,
+                        parse_budget_seconds=remaining / max(1, streams),
                     )
+                    streams -= 1
+                    remaining = max(0.0, remaining - rollout_result.activity.parse_duration_seconds)
                     activities.append(rollout_result.activity)
                     rollout_events += rollout_result.events
                     terminal_changed |= self.terminals.apply(key, rollout_result.terminal_updates)
@@ -84,6 +98,7 @@ class FastRefreshMixin:
                 incoming = list(rollout_events)
                 if incoming or rollout_activity.changed or terminal_changed:
                     changed = True
+                    instance_changed = True
                     incoming = self._with_compact_config(
                         incoming,
                         instance.auto_compact_token_limit,
@@ -138,6 +153,9 @@ class FastRefreshMixin:
                 refreshed_sessions.append(session)
                 refreshed_processes[(process.stable_key, process.session_id)] = session.process
 
+            if not instance_changed:
+                refreshed_instances.append(instance)
+                continue
             processes = [
                 replace(
                     refreshed_processes[(process.stable_key, process.session_id)],

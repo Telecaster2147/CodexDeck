@@ -290,6 +290,7 @@ class RolloutReader:
         read_start: int,
         previous_partial: bytes,
         observed_at: float,
+        parse_budget_seconds: float | None = None,
     ) -> ParsedRecordBatch:
         events: list[NormalizedEvent] = []
         terminal_updates: list[TerminalUpdate] = []
@@ -300,10 +301,17 @@ class RolloutReader:
         parse_started = time.monotonic()
         budget_exceeded = False
         record_count = 0
+        parse_limit = (
+            MAX_INGRESS_PARSE_SECONDS if parse_budget_seconds is None
+            else min(MAX_INGRESS_PARSE_SECONDS, parse_budget_seconds)
+        )
         for raw_line in complete.splitlines(keepends=True):
             if (
                 record_count >= MAX_INGRESS_RECORDS_PER_TICK
-                or time.monotonic() - parse_started >= MAX_INGRESS_PARSE_SECONDS
+                or (
+                    (record_count or parse_budget_seconds is None)
+                    and time.monotonic() - parse_started >= parse_limit
+                )
             ):
                 budget_exceeded = True
                 break
@@ -606,6 +614,7 @@ class RolloutReader:
         path: Path,
         *,
         allow_terminal_metadata_backfill: bool = True,
+        parse_budget_seconds: float | None = None,
     ) -> RolloutReadResult:
         observed_at = time.time()
         key = str(path)
@@ -764,6 +773,7 @@ class RolloutReader:
             read_start=read_start,
             previous_partial=previous_partial,
             observed_at=observed_at,
+            parse_budget_seconds=parse_budget_seconds,
         )
         events = list(batch.events)
         terminal_updates = list(batch.terminal_updates)
