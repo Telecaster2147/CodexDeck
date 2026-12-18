@@ -141,6 +141,14 @@ class Dashboard(CodexDeckApp):
         self.set_interval(0.15, self._show_progress)
         self.call_after_refresh(self._show_progress)
 
+    async def _rebuild_navigation(self) -> None:
+        if self.page == 1:
+            await super()._rebuild_navigation()
+
+    async def _clock_tick(self) -> None:
+        if self.page == 1:
+            await super()._clock_tick()
+
     def on_resize(self, event: events.Resize) -> None:
         super().on_resize(event)
         if self._is_mounted and not self._monitor_closing:
@@ -552,17 +560,25 @@ class Dashboard(CodexDeckApp):
         if old in self.pages:
             self.pages[old].display = False
         if number == 1:
-            self.call_later(self._rebuild_navigation)
+            await self._rebuild_navigation()
+            self._schedule_detail_reflow()
         else:
             lang = self._current_language()
-            if number not in self.pages:
+            newly_mounted = number not in self.pages
+            if newly_mounted:
                 page = self.pages[number] = PAGES[number]()
                 await self.query_one("#deck-zone").mount(page)
             page = self.pages[number]
             page.display = True
-            if hasattr(page, "apply_language"):
-                page.apply_language(lang)
-            page.refresh_page()
+            if number == 2:
+                # HomePanel refreshes once after mounting. Existing pages already
+                # received any language changes and just need fresh local data.
+                if not newly_mounted:
+                    page.refresh_page()
+            else:
+                if hasattr(page, "apply_language"):
+                    page.apply_language(lang)
+                page.refresh_page()
         self._summary_at = 0
         self._show_progress()
         self._update_shortcut_footer()
