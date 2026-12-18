@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from codexdeck.codex.paths import ResolvedInstance
 from codexdeck.codex.state_store import StateStore, ThreadRecord
 from codexdeck.codex.thread_relations import ThreadAncestor, ThreadRelation
 from codexdeck.models import (
     AdapterResult,
+    AdapterStatus,
+    Diagnostic,
     InstanceIdentity,
     InstanceSnapshot,
     ProcessInfo,
@@ -133,3 +137,84 @@ class InstanceIdentityMixin:
                     thread_relation=roots[0].thread_relation, shared_thread_owner=True,
                 )
         return expanded
+
+    def _resolve_instance_identity(
+        self,
+        *,
+        instance_identity: InstanceIdentity,
+        instance_id: str,
+        processes: list[ProcessInfo],
+        resolved: ResolvedInstance,
+        instance_diagnostics: list[Diagnostic | str],
+    ) -> InstanceIdentityStage:
+        state_started = time.monotonic()
+        store = self._store_for(instance_identity, resolved.paths)
+        adapter_results: list[AdapterResult] = list(store.initialization_results)
+        process_keys = {process.stable_key for process in processes}
+        if self.log_process_keys.get(instance_identity) != process_keys:
+            self.log_cursors[instance_identity] = 0
+            self.log_process_keys[instance_identity] = process_keys
+        if not store.capabilities.threads:
+            instance_diagnostics.append("state DB 不可用或缺少 threads 表")
+        if not store.capabilities.logs:
+            instance_diagnostics.append("logs DB 不可用，重试诊断可能不完整")
+
+        sessions_by_pid: dict[int, str] = {}
+        rollout_by_pid: dict[int, Path | None] = {}
+        for process in processes:
+            if process.role != "session" or process.rollout_path:
+                continue
+            rollout_path, session_id = self._fallback_rollout(process, resolved.paths.sessions_dir)
+            rollout_by_pid[process.pid] = rollout_path
+            if session_id:
+                sessions_by_pid[process.pid] = session_id
+        unresolved = [
+            process.pid
+            for process in processes
+            if process.role == "session" and not process.session_id
+            and process.pid not in sessions_by_pid
+        ]
+        active_threads_result = store.active_threads_result(
+            unresolved,
+            cutoff=int(time.time()) - 21600,
+        )
+        adapter_results.append(active_threads_result)
+        if active_threads_result.status in {
+            AdapterStatus.PRESENT,
+            AdapterStatus.INCOMPLETE,
+        }:
+            sessions_by_pid.update(dict(active_threads_result.value or {}))
+        threads_result = store.threads_result(
+            {*sessions_by_pid.values(), *(process.session_id for process in processes)}
+        )
+        adapter_results.append(threads_result)
+        records = (
+            dict(threads_result.value or {})
+            if threads_result.status
+            in {
+                AdapterStatus.PRESENT,
+                AdapterStatus.ABSENT,
+                AdapterStatus.INCOMPLETE,
+            }
+            else {}
+        )
+        self.collectors.record(
+            f"state_db:{instance_id}",
+            state_started,
+            (
+                threads_result.error_code
+                if threads_result.status in {AdapterStatus.FAILED, AdapterStatus.INCOMPLETE}
+                else None
+                if store.capabilities.threads
+                else "sqlite_unsupported"
+            ),
+        )
+        names = self._session_names(instance_identity, resolved.paths.session_index)
+        return InstanceIdentityStage(
+            store=store,
+            adapter_results=adapter_results,
+            sessions_by_pid=sessions_by_pid,
+            rollout_by_pid=rollout_by_pid,
+            records=records,
+            names=names,
+        )
