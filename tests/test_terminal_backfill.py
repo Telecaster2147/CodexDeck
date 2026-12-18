@@ -8,8 +8,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from codexdeck.codex.rollout import RolloutReader
-from codexdeck.codex.terminal import TerminalStore
+from codexdeck.codex.rollout import RolloutReader, TerminalMetadataBackfillCursor
+from codexdeck.codex.terminal import TerminalStore, TerminalUpdate
+from codexdeck.models import RolloutIdentity
 
 
 class BackfillTests(unittest.TestCase):
@@ -211,3 +212,89 @@ class BackfillTests(unittest.TestCase):
         self.assertEqual(terminal.command, "python worker.py")
         self.assertEqual(terminal.cwd, "/workspace-a")
         self.assertEqual("".join(chunk.text for chunk in terminal.chunks), "recent output\n")
+
+    def test_metadata_backfill_skips_invalid_utf8_and_keeps_valid_record(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rollout.jsonl"
+            valid = json.dumps(
+                {
+                    "timestamp": "2026-07-17T00:00:01Z",
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call_output",
+                        "call_id": "call-start",
+                        "output": "Script running with cell ID 321\nWall time 1 seconds\nOutput:\n",
+                    },
+                }
+            ).encode()
+            path.write_bytes(b'{"output":"Script completed \xff"}\n' + valid + b"\n")
+            stat = path.stat()
+            state = TerminalMetadataBackfillCursor(
+                inode=stat.st_ino,
+                next_end=stat.st_size,
+                floor=0,
+                process_ids={"321"},
+                process_call_ids={"321": set()},
+            )
+
+            updates, _finished = RolloutReader()._terminal_metadata_backfill_step(
+                path,
+                state,
+                512 * 1024,
+            )
+
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0].process_id, "321")
+
+    def test_metadata_backfill_private_identity_state_is_bounded_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rollout.jsonl"
+            path.write_text("{}\n")
+            stat = path.stat()
+            reader = RolloutReader()
+            reader.bootstrap_truncated.add(str(path))
+            updates = tuple(
+                TerminalUpdate(
+                    f"source-{index}",
+                    float(index),
+                    process_id=f"PROCESS_{index}",
+                    terminal_candidate=True,
+                    scope=RolloutIdentity(path, stat.st_dev, stat.st_ino, 0),
+                )
+                for index in range(6)
+            )
+
+            with patch("codexdeck.codex.rollout_backfill.MAX_TERMINAL_METADATA_PROCESS_IDS", 2):
+                reader._advance_terminal_metadata_backfill(
+                    path,
+                    stat.st_size,
+                    updates,
+                    inode=stat.st_ino,
+                    generation=0,
+                    allow=False,
+                    max_bytes=0,
+                )
+                state = reader.terminal_metadata_backfills[str(path)]
+                first_dropped = reader.terminal_metadata_dropped[str(path)]
+                reader._advance_terminal_metadata_backfill(
+                    path,
+                    stat.st_size,
+                    (
+                        TerminalUpdate(
+                            "later-source",
+                            10.0,
+                            process_id="LATER_PROCESS",
+                            terminal_candidate=True,
+                            scope=RolloutIdentity(path, stat.st_dev, stat.st_ino, 0),
+                        ),
+                    ),
+                    inode=stat.st_ino,
+                    generation=0,
+                    allow=False,
+                    max_bytes=0,
+                )
+
+            self.assertEqual(len(state.process_ids), 2)
+            self.assertIn(str(path), reader.terminal_metadata_saturated)
+            self.assertGreaterEqual(first_dropped, 4)
+            self.assertGreater(reader.terminal_metadata_dropped[str(path)], first_dropped)
