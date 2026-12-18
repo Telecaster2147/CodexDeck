@@ -26,7 +26,7 @@ from codex_auto.rotation import RotationState
 
 from .page_help import show_quota_help
 from .panel_actions import HomeActionsMixin
-from .panel_common import CSS_PATH, Choice, ChoiceDialog
+from .panel_common import CSS_PATH, ChoiceDialog
 from .panel_data import (
     PanelConfig,
     norm_lang,
@@ -524,54 +524,6 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, QuotaQueryMixin, Vertical):
         if receipt:
             self._notice(receipt)
         self._show_detail()
-
-    def _confirm_wake(self) -> None:
-        en = self._en()
-        if busy(self, lane="quota"):
-            notify_busy(self)
-            return
-        if self._view is None:
-            self._notice("Loading Homes" if en else "正在加载 Home", severity="warn")
-            return
-        if en:
-            title = "Confirm query and wake"
-            detail = (
-                'Waking sends a "hi" message to eligible Homes to start a new 5h quota window '
-                "and may consume a small amount of quota.\n\n"
-                "Use Refresh (r) to check quota without sending messages."
-            )
-            label = "Confirm wake"
-        else:
-            title = "确认查询并唤醒"
-            detail = (
-                "唤醒会向符合条件的 Home 发送一条 hi 消息，以提前开启新的 5h 额度窗口，"
-                "这可能会消耗少量额度。\n\n"
-                "若只需查看剩余额度，请使用「只查额度」(r)。"
-            )
-            label = "确认唤醒"
-        expected = _view_scope(self._view)
-        target = self._view.group or ("All Homes" if en else "全部 Home")
-        count = sum(r.exists and r.in_scope for r in self._view.rows)
-        detail = f"{target} · {count} Home\n{detail}"
-
-        def confirm(choice):
-            if choice != "quota-confirm-wake":
-                return
-            self.refresh_page()
-            if not self._view or _view_scope(self._view) != expected:
-                self._notice("Scope changed. Retry." if en else "查询范围已变化，请重新确认", severity="warn")
-                return
-            self._start_query(True)
-
-        self.app.push_screen(
-            ChoiceDialog(
-                title,
-                detail,
-                (Choice("quota-confirm-wake", label, "warning"),),
-                tone="warning",
-            ),
-            confirm,
-        )
 
     def _start_query(self, wake: bool) -> None:
         en = self._en()
