@@ -7,6 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from codexdeck.codex.ingress import (
+    MAX_INGRESS_BYTES_PER_TICK,
+    MAX_INGRESS_RECORDS_PER_TICK,
+    MAX_JSONL_RECORD_BYTES,
+)
 from codexdeck.codex.rollout import RolloutReader
 
 
@@ -84,3 +89,94 @@ class RolloutTests(unittest.TestCase):
             self.assertNotEqual(first.events[0].source_id, second.events[0].source_id)
             self.assertEqual(second.events[0].metadata["stream_generation"], 1)
             self.assertEqual(second.events[0].metadata["stream_offset"], 0)
+
+    def test_burst_is_consumed_in_bounded_ordered_quanta(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "rollout.jsonl"
+            records = [
+                {
+                    "timestamp": float(index + 1),
+                    "type": "event_msg",
+                    "payload": {"type": "token_count", "info": {"context_tokens": index}},
+                }
+                for index in range(MAX_INGRESS_RECORDS_PER_TICK + 40)
+            ]
+            path.write_text("".join(json.dumps(record) + "\n" for record in records))
+            reader = RolloutReader()
+            timestamps: list[float] = []
+            activities = []
+
+            while True:
+                result = reader.read_with_activity(path)
+                activities.append(result.activity)
+                timestamps.extend(event.source_timestamp for event in result.events)
+                if not result.activity.backlog_bytes:
+                    break
+
+            self.assertTrue(activities[0].budget_exceeded)
+            self.assertGreater(activities[0].backlog_bytes, 0)
+            self.assertTrue(
+                all(item.bytes_read <= MAX_INGRESS_BYTES_PER_TICK for item in activities)
+            )
+            self.assertTrue(
+                all(item.record_count <= MAX_INGRESS_RECORDS_PER_TICK for item in activities)
+            )
+            self.assertEqual(timestamps, sorted(timestamps))
+            self.assertEqual(len(timestamps), len(records))
+            self.assertEqual(activities[-1].backlog_bytes, 0)
+
+    def test_oversize_unterminated_record_enters_bounded_skip_and_recovers(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "rollout.jsonl"
+            path.write_bytes(b"x" * (MAX_JSONL_RECORD_BYTES + 1))
+            reader = RolloutReader()
+
+            oversized = reader.read_with_activity(path)
+            self.assertEqual(len(reader.cursors[str(path)].partial), 0)
+            self.assertEqual(oversized.activity.oversize_record_count, 1)
+            self.assertEqual(oversized.activity.gap_count, 1)
+            self.assertGreater(oversized.activity.skipped_bytes, MAX_JSONL_RECORD_BYTES)
+            self.assertTrue(oversized.activity.gap_hash)
+
+            with path.open("ab") as handle:
+                handle.write(
+                    b"\n"
+                    + json.dumps(
+                        {
+                            "timestamp": 10.0,
+                            "type": "event_msg",
+                            "payload": {"type": "task_started", "turn_id": "turn"},
+                        }
+                    ).encode()
+                    + b"\n"
+                )
+            recovered = reader.read_with_activity(path)
+
+            self.assertEqual([item.kind for item in recovered.events], ["TURN_STARTED"])
+            self.assertEqual(recovered.activity.backlog_bytes, 0)
+            self.assertFalse(reader.cursors[str(path)].skipping_oversize)
+
+    def test_hot_rollout_quantum_does_not_block_another_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            hot = root / "hot.jsonl"
+            ready = root / "ready.jsonl"
+            hot.write_bytes(b"x" * (MAX_INGRESS_BYTES_PER_TICK * 2))
+            ready.write_text(
+                json.dumps(
+                    {
+                        "timestamp": 20.0,
+                        "type": "event_msg",
+                        "payload": {"type": "task_started", "turn_id": "ready"},
+                    }
+                )
+                + "\n"
+            )
+            reader = RolloutReader()
+
+            hot_result = reader.read_with_activity(hot)
+            ready_result = reader.read_with_activity(ready)
+
+            self.assertLessEqual(hot_result.activity.bytes_read, MAX_INGRESS_BYTES_PER_TICK)
+            self.assertGreater(hot_result.activity.backlog_bytes, 0)
+            self.assertEqual([item.kind for item in ready_result.events], ["TURN_STARTED"])
