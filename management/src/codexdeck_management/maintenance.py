@@ -24,24 +24,24 @@ from .i18n import (
     op_label,
     prune_hint,
 )
-from .maintenance_confirm import PlanScreen as PlanScreen
-from .maintenance_guidance import next_steps, result_heading
-from .maintenance_summary import _app_lang as _app_lang
-from .maintenance_summary import _collect_protected as _collect_protected
-from .maintenance_summary import _format_plan_cli as _format_plan_cli
-from .maintenance_summary import _format_step_detail as _format_step_detail
-from .maintenance_summary import _info_only_plan as _info_only_plan
-from .maintenance_summary import _is_monochrome as _is_monochrome
-from .maintenance_summary import _plan_metrics as _plan_metrics
-from .maintenance_summary import _readonly_plan as _readonly_plan
-from .maintenance_summary import _result_homes as _result_homes
-from .maintenance_summary import _theme_colors as _theme_colors
-from .maintenance_summary import _zero_target_plan as _zero_target_plan
-from .maintenance_summary import describe as describe
-from .maintenance_summary import status_text as status_text
 from .page_help import GuideDialog
 from .panel_common import MarkedCheckbox
 from .tasks import busy, submit
+from .views.maintenance_confirm import PlanScreen as PlanScreen
+from .views.maintenance_guidance import next_steps, result_heading
+from .views.maintenance_summary import _app_lang as _app_lang
+from .views.maintenance_summary import _collect_protected as _collect_protected
+from .views.maintenance_summary import _format_plan_cli as _format_plan_cli
+from .views.maintenance_summary import _format_step_detail as _format_step_detail
+from .views.maintenance_summary import _info_only_plan as _info_only_plan
+from .views.maintenance_summary import _is_monochrome as _is_monochrome
+from .views.maintenance_summary import _plan_metrics as _plan_metrics
+from .views.maintenance_summary import _readonly_plan as _readonly_plan
+from .views.maintenance_summary import _result_homes as _result_homes
+from .views.maintenance_summary import _theme_colors as _theme_colors
+from .views.maintenance_summary import _zero_target_plan as _zero_target_plan
+from .views.maintenance_summary import describe as describe
+from .views.maintenance_summary import status_text as status_text
 
 LABELS = OP_LABELS["zh"]
 PRUNE_TOOLS = ("prune", "prune-reviews", "prune-sidechats", "prune-archived", "prune-ghosts")

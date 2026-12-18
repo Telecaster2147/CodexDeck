@@ -1,6 +1,6 @@
 """Format pagination and deletion recovery details returned by maintenance."""
 
-from .sessions import fmt_size
+from ..sessions import fmt_size
 
 HISTORY_TOOLS = ("history-stats", "prune-history", "restore-history")
 RECOVERY_TOOL = "recover"

@@ -1,4 +1,4 @@
-from codexdeck_management.maintenance_history_view import history_lines, recovery_lines
+from codexdeck_management.views.maintenance_history_view import history_lines, recovery_lines
 
 
 def test_pagination_preview_distinguishes_readable_sizes_and_free_pages():

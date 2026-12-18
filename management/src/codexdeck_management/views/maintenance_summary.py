@@ -7,10 +7,10 @@ from collections.abc import Mapping
 from codexdeck.presentation.tui.theme import state_colors
 from rich.text import Text
 
-from . import maintenance_backend as backend
-from .i18n import MAINT, normalize_lang, op_description, op_label, prune_hint, state_label
+from .. import maintenance_backend as backend
+from ..i18n import MAINT, normalize_lang, op_description, op_label, prune_hint, state_label
+from ..sessions import fmt_size
 from .maintenance_history_view import HISTORY_TOOLS, RECOVERY_TOOL, history_lines, recovery_lines
-from .sessions import fmt_size
 
 
 def _theme_colors(widget) -> Mapping[str, str]:

@@ -7,9 +7,9 @@ from textual.widgets import Button, Static
 from codexdeck_management import maintenance as ui
 from codexdeck_management import tasks
 from codexdeck_management.library import LibraryPage
-from codexdeck_management.maintenance_guidance import next_steps, result_heading
 from codexdeck_management.page_help import GuideDialog, show_page_help
 from codexdeck_management.panel_common import ChoiceDialog
+from codexdeck_management.views.maintenance_guidance import next_steps, result_heading
 
 
 def plan(count=0):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from rich.text import Text
 from textual import events, on
 from textual.app import ComposeResult
@@ -10,8 +12,9 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Static
 
-from . import maintenance_backend as backend
-from .i18n import MAINT, op_label
+from .. import maintenance_backend as backend
+from ..i18n import MAINT, op_label
+from ..sessions import fmt_size
 from .maintenance_guidance import next_steps
 from .maintenance_history_view import HISTORY_TOOLS, RECOVERY_TOOL
 from .maintenance_summary import (
@@ -26,12 +29,11 @@ from .maintenance_summary import (
     _theme_colors,
     _zero_target_plan,
 )
-from .sessions import fmt_size
 
 
 class PlanScreen(ModalScreen[str]):
 
-    CSS_PATH = "maintenance.tcss"
+    CSS_PATH = Path(__file__).parents[1] / "maintenance.tcss"
 
     BINDINGS = [
         Binding("escape", "cancel", "返回", show=False),
