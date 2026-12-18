@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import pytest
 from codexdeck.presentation.tui.theme import CUSTOM_THEMES, state_colors
@@ -285,5 +286,69 @@ def test_semantic_theme_colors_adapt_to_light_dark_and_ansi(auto_state):
             await pilot.pause()
             assert app.has_class("-theme-terminal-ansi")
             assert str(table.get_row_at(0)[2].style) == "green"
+
+    asyncio.run(run())
+
+
+def test_exhausted_marker_stays_red_when_previous_quota_is_stale(auto_state):
+    from dataclasses import replace
+
+    snapshot(auto_state, {"north": 10})
+    RotationState(auto_state).mark_blocked("north", int(time.time()) + 3600)
+    row = next(r for r in quota.read_quota(directory=auto_state).rows if r.name == "north")
+    assert row.stale and not row.available and row.previous_week == 90
+
+    async def run():
+        app = Harness(auto_state)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            red = page._semantic_style("red")
+            for bars in (True, False):
+                page._show_bars = bars
+                name, status, short, week = page._cells(row)
+                assert not name.style and status.style == red
+                assert short.style == week.style == "dim"
+                assert "90%" in str(week)
+                partial = replace(row, week=90)
+                assert page._cells(partial)[3].style == page._semantic_style("green")
+            detail = page._detail_renderable(row, full=True)
+            assert any(span.style == red and "不可用" in detail.plain[span.start:span.end]
+                       for span in detail.spans)
+
+    asyncio.run(run())
+
+
+def test_f2_scope_hierarchy_and_control_budget(auto_state):
+    async def run():
+        app = Harness(auto_state)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            assert not page.query("#quota-guide")
+            global_ids = {b.id for b in page.query("#quota-global-bar Button")}
+            assert "quota-history" in global_ids
+            assert not page.query("#quota-card-actions #quota-history")
+            assert "当前 Home: west" in rendered(page, "#quota-detail-title")
+
+            for size in ((50, 20), (80, 24), (100, 30), (120, 34)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                primary = [
+                    b for b in page.query(Button).exclude(".quota-tab, .quota-membership-tag")
+                    if b.display
+                ]
+                assert len(primary) <= 16, (size, [b.id for b in primary])
+                assert all(str(b.label).strip() != "+" for b in page.query(Button) if b.display)
+                if size[0] >= 80:
+                    assert page.query_one("#quota-detail-title").display
+
+            app.language = "en"
+            page.apply_language("en")
+            await pilot.pause()
+            assert "Current Home: west" in rendered(page, "#quota-detail-title")
+            assert str(page.query_one("#quota-create-group", Button).label) == "+ Group"
+            assert str(page.query_one("#quota-history", Button).label) == "History h"
+            assert str(page.query_one("#quota-settings", Button).label) == "Auto Info i"
 
     asyncio.run(run())
