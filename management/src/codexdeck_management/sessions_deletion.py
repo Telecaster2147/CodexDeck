@@ -7,11 +7,22 @@ import os
 import re
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 from typing import Any
 
-from .sessions_scope import check_local_databases, scan_codex_processes
+from . import sessions_delete_journal
+from .sessions_catalog import session_catalogs
+from .sessions_delete_guard import raw_pointers, verified_paths
+from .sessions_guards import identity
+from .sessions_scope import (
+    check_local_databases,
+    lock_thread_writer,
+    related_homes,
+    require_idle_homes,
+    scan_codex_processes,
+    session_roots,
+)
 from .sessions_store import ThreadRecord, find_history_dbs, open_sqlite_ro
 
 
@@ -303,4 +314,49 @@ def _reconcile_deletions(
         "cascaded_skipped": len(set(cascaded_deleted) - set(residual_after_rpc)),
         "fallback_deleted": len(fallback_deleted),
         "failed": still_failed,
+    }
+
+
+def execute_shared_deletions(home: Path, targets: list[ThreadRecord], *, before_commit=None) -> dict[str, Any]:
+    affected = {}
+    if targets:
+        homes = related_homes(home)
+        sessions_delete_journal.require_no_pending(homes)
+        require_idle_homes(homes)
+        with ExitStack() as locks:
+            for item in sorted(homes):
+                for tid in sorted({row.id for row in targets}):
+                    locks.enter_context(lock_thread_writer(item, tid))
+            if before_commit is not None:
+                before_commit()
+            if homes != related_homes(home):
+                raise RuntimeError("关联 Home 已变化，请重新预览。")
+            catalogs = session_catalogs(homes)
+            paths, skipped, raw = verified_paths(homes, catalogs, targets)
+            if skipped:
+                raise ValueError("无法核实将删除的会话：" + "、".join(skipped.values()))
+            # A peer without a local threads row can still have related metadata.
+            for item in homes:
+                roots = session_roots(item)
+                affected[item] = [row.id for row in targets if row.id in raw[item] or (
+                    row.rollout_exists and any(paths[row.id].is_relative_to(root) for root in roots)
+                )]
+            originals = {row.id: identity(paths[row.id]) for row in targets if row.rollout_exists}
+            require_idle_homes(homes)
+            journal = sessions_delete_journal.prepare(home, homes, paths, affected)
+            require_idle_homes(homes)
+            if homes != related_homes(home) or any(raw_pointers(item, paths) != raw[item] for item in homes):
+                raise RuntimeError("关联 Home 或原始索引已变化，请重新预览。")
+            for rec in order_targets_for_deletion(targets):
+                path = paths[rec.id]
+                if rec.rollout_exists:
+                    if originals[rec.id] != identity(path):
+                        raise RuntimeError(f"会话正文已变化，请重新预览：{rec.id}")
+                    path.unlink()
+                    sessions_delete_journal.sync_directory(path.parent)
+            sessions_delete_journal.finish_new(home, related_homes(home), journal)
+    return {
+        "deleted": len(targets), "failed": [], "rpc_deleted": 0,
+        "cascaded_skipped": 0, "fallback_deleted": 0, "shared_deleted": len(targets),
+        "affected_homes": [str(item) for item, ids in affected.items() if ids],
     }
