@@ -62,6 +62,7 @@ from .sessions_index import scoped_thread_names as scoped_thread_names
 from .sessions_list import cmd_list
 from .sessions_metadata import (
     build_patched_session_meta_line,
+    patch_rollout_line1_inplace,
 )
 from .sessions_prune import (
     cmd_delete,
@@ -149,39 +150,6 @@ def detect_current_account_id(codex_home: Path) -> str | None:
     if isinstance(acct, str) and acct.strip():
         return acct.strip()
     return None
-
-
-def patch_rollout_line1_inplace(rollout_path: Path) -> dict[str, Any]:
-    """Patch line 1 (session_meta) of a rollout JSONL file in-place with zero byte-offset shift."""
-    orig_size = rollout_path.stat().st_size
-    with rollout_path.open("rb") as fh:
-        line1 = fh.readline()
-        line2 = fh.readline()
-
-    patched_line1, info = build_patched_session_meta_line(line1)
-    if patched_line1 is None:
-        return {"changed": False}
-
-    with rollout_path.open("r+b") as fh:
-        fh.seek(0)
-        fh.write(patched_line1)
-        fh.flush()
-        os.fsync(fh.fileno())
-
-    new_size = rollout_path.stat().st_size
-    if new_size != orig_size:
-        raise RuntimeError(
-            f"原地写回后文件大小变化（{orig_size} -> {new_size}）：{rollout_path}"
-        )
-    with rollout_path.open("rb") as fh:
-        check1 = fh.readline()
-        check2 = fh.readline()
-    if len(check1) != len(line1) or check2 != line2:
-        raise RuntimeError(f"原地写回后第 1/2 行偏移发生变化：{rollout_path}")
-    json.loads(check1.decode("utf-8"))
-    if check2.strip():
-        json.loads(check2.decode("utf-8"))
-    return {"changed": True, **info}
 
 
 def scan_session_index_issues(codex_home: Path) -> dict[str, Any]:
