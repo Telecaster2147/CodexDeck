@@ -8,7 +8,12 @@ import unittest
 from pathlib import Path
 
 from codexdeck.codex.rollout import RolloutReader
-from codexdeck.codex.terminal import TerminalProtocolParser, TerminalStore, extract_terminal_updates
+from codexdeck.codex.terminal import (
+    TerminalProtocolParser,
+    TerminalStore,
+    TerminalUpdate,
+    extract_terminal_updates,
+)
 from codexdeck.models import ChildProcessActivity, ProcessIdentity, TerminalCapability
 
 
@@ -542,3 +547,83 @@ const results = await Promise.all([
 
         self.assertEqual(updates[0].process_id, "")
         self.assertEqual(updates[0].status, "completed")
+
+    def test_direct_command_completion_marks_final_transcript(self) -> None:
+        store = TerminalStore()
+        updates = (
+            TerminalUpdate(
+                "begin",
+                1.0,
+                call_id="call-1",
+                command="printf done",
+                status="running",
+                terminal_candidate=True,
+            ),
+            TerminalUpdate(
+                "end",
+                2.0,
+                call_id="call-1",
+                command="printf done",
+                status="completed",
+                exit_code=0,
+                output="done\n",
+                capability=TerminalCapability.FINAL_TRANSCRIPT,
+                terminal_candidate=True,
+                cumulative=True,
+            ),
+        )
+
+        store.apply("session", updates)
+        terminal = store.summaries("session")[0]
+
+        self.assertEqual(terminal.status, "completed")
+        self.assertEqual(terminal.exit_code, 0)
+        self.assertEqual(terminal.capability, TerminalCapability.FINAL_TRANSCRIPT)
+        self.assertEqual(terminal.chunks[0].text, "done\n")
+
+    def test_paginated_command_item_is_extracted_with_process_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rollout.jsonl"
+            path.write_text(
+                json.dumps(
+                    {
+                        "timestamp": "2026-07-17T00:00:00Z",
+                        "type": "event_msg",
+                        "payload": {
+                            "type": "item_completed",
+                            "turn_id": "turn-1",
+                            "item": {
+                                "type": "command_execution",
+                                "id": "item-1",
+                                "process_id": "901",
+                                "command": ["printf", "done"],
+                                "cwd": "/workspace-a",
+                                "source": "unified_exec_startup",
+                                "status": "completed",
+                                "stdout": "done\n",
+                                "stderr": "warning\n",
+                                "aggregated_output": "done\nwarning\n",
+                                "exit_code": 0,
+                                "duration": 1.25,
+                            },
+                        },
+                    }
+                )
+                + "\n"
+            )
+            result = RolloutReader().read_with_activity(path)
+
+        store = TerminalStore()
+        store.apply("session", result.terminal_updates)
+        terminal = store.summaries("session")[0]
+        self.assertEqual(terminal.process_id, "901")
+        self.assertEqual(terminal.command, "printf done")
+        self.assertEqual(terminal.exit_code, 0)
+        self.assertEqual(
+            [(chunk.stream, chunk.text) for chunk in terminal.chunks],
+            [("stdout", "done\n"), ("stderr", "warning\n")],
+        )
+        self.assertEqual([event.kind for event in result.events], ["TOOL_COMPLETED"])
+        self.assertEqual(result.events[0].metadata["command"], "printf done")
+        self.assertEqual(result.events[0].metadata["command_source"], "unified_exec_startup")
+        self.assertEqual(result.events[0].metadata["duration_seconds"], 1.25)
