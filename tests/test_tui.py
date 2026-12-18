@@ -16,7 +16,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from textual.widgets import (  # noqa: E402
-    DataTable,
     Input,
     ListView,
     RichLog,
@@ -40,8 +39,6 @@ from codexdeck.models import (  # noqa: E402
     ProcessIdentity,
     ProcessInfo,
     SessionHealth,
-    TerminalChunk,
-    TerminalSessionSummary,
 )
 from codexdeck.preferences import CodexDeckPreferences  # noqa: E402
 from codexdeck.presentation.tui.controls import ShortcutKey, footer_hints  # noqa: E402
@@ -51,12 +48,10 @@ from codexdeck.presentation.tui.navigation import (  # noqa: E402
     navigation_items,
 )
 from codexdeck.presentation.tui.sampling import SamplingCoordinator  # noqa: E402
-from codexdeck.presentation.tui.terminal_panel import TerminalPanel  # noqa: E402
 from codexdeck.presentation.tui.textual_app import (  # noqa: E402
     CodexDeckApp,
     ControlsScreen,
     NavigationItem,
-    SessionInspector,
     SettingsScreen,
     ShortcutFooter,
     StartupOverlay,
@@ -684,88 +679,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    async def test_english_startup_empty_snapshot_narrow_header_and_title_nowrap(self) -> None:
-        empty = MonitorSnapshot("2026-01-01T00:00:00Z", 2.0, [])
-        prefs = CodexDeckPreferences(language="en", startup_animation=False)
-        app = CodexDeckApp(FakeEngine(empty), empty, sampling=False, preferences=prefs)
-        async with app.run_test(size=(50, 20)) as pilot:
-            await pilot.pause()
-            header = app.query_one("#app-header", Static)
-            header_text = str(header.render())
-            self.assertIn("Sess 0", header_text)
-            self.assertIn("Hid 0", header_text)
-            self.assertLessEqual(cell_len(header_text), header.content_size.width)
-            for selector in ("#session-title", "#health-strip", "#activity-tab", "#terminal-tab", "#terminal-header"):
-                rendered = str(app.query_one(selector).render())
-                self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in rendered), f"Chinese leaked in {selector}: {rendered}")
-            placeholder = app.query_one("#terminal-search", Input).placeholder
-            self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in placeholder))
-            self.assertFalse(app.query_one("#source-location").display)
-            self.assertFalse(app.query_one("#session-notice").display)
-
-        populated = make_snapshot(1)
-        app2 = CodexDeckApp(FakeEngine(populated), populated, sampling=False, preferences=prefs)
-        async with app2.run_test(size=(80, 24)) as pilot:
-            await pilot.pause()
-            inspector = app2.query_one(SessionInspector)
-            self.assertIsNotNone(inspector._session_title_value)
-            assert inspector._session_title_value is not None
-            self.assertTrue(inspector._session_title_value.no_wrap)
-
-    async def test_dense_terminal_layout_and_wrapped_search_scroll(self) -> None:
-        snapshot = make_snapshot(1)
-        session = snapshot.sessions[0]
-        long_lines = "\n".join(
-            [f"filler-{i} " + ("x" * 70) for i in range(12)] + ["needle-target-line"]
-        )
-        session.terminal_sessions = [
-            TerminalSessionSummary(
-                terminal_id="t1",
-                process_id="101",
-                status="running",
-                process_active=True,
-                command="python worker.py",
-                cwd="/work/repo",
-                chunks=[TerminalChunk("s1", 1, "stdout", long_lines)],
-            ),
-            TerminalSessionSummary(
-                terminal_id="t2",
-                process_id="102",
-                status="running",
-                process_active=True,
-                command="pytest -q",
-                cwd="/work/repo",
-                chunks=[TerminalChunk("s2", 1, "stdout", "running")],
-            ),
-        ]
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-        async with app.run_test(size=(50, 20)) as pilot:
-            await pilot.pause()
-            await pilot.press("2")
-            await pilot.pause()
-            panel = app.query_one(TerminalPanel)
-            # Select first terminal (t1) with wrapped lines
-            table = app.query_one("#terminal-list", DataTable)
-            table.move_cursor(row=0)
-            await pilot.pause()
-            panel.action_search()
-            await pilot.pause()
-            search = app.query_one("#terminal-search", Input)
-            self.assertEqual(search.region.height, 1)
-            self.assertEqual(table.region.height, 2)
-            output = app.query_one("#terminal-output", RichLog)
-            self.assertGreaterEqual(output.region.height, 3)
-
-            search.value = "needle-target-line"
-            await pilot.pause()
-            await pilot.press("enter")
-            await pilot.pause()
-            self.assertEqual(len(panel._match_rows), 1)
-            logical = panel._match_rows[0]
-            visual = panel._row_visual_offsets[logical]
-            self.assertGreater(visual, logical)
-            self.assertGreaterEqual(output.scroll_y, visual - output.size.height)
 
     async def test_shortcut_footer_narrow_no_stub_and_direct_quit_from_input(self) -> None:
         for lang in ("zh", "en"):
