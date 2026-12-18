@@ -28,7 +28,7 @@ import tempfile
 import time as time
 import tomllib
 import uuid
-from contextlib import ExitStack, closing, contextmanager, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stdout
 from pathlib import Path
 
 from codexdeck.xdg import private_directory
@@ -47,9 +47,7 @@ from .sessions_catalog import session_files as session_files
 from .sessions_deletion import cleanup_sqlite_fallback as cleanup_sqlite_fallback
 from .sessions_deletion import execute_shared_deletions as execute_shared_deletions
 from .sessions_goals import (
-    GoalClear,
     cmd_sync_goal,
-    goal_revision,
 )
 from .sessions_goals import collect_goals as collect_goals
 from .sessions_goals import read_goals as read_goals
@@ -58,9 +56,7 @@ from .sessions_goals import sync_goals as sync_goals
 from .sessions_guards import MaintenanceBusy
 from .sessions_history import HISTORY_TABLES as HISTORY_TABLES
 from .sessions_history import (
-    TURN_COMPLETION_FIELDS,
-    history_snapshot,
-    projection_position,
+    cmd_preserve_home,
     repair_spawn_history,
 )
 from .sessions_history import cmd_repair_spawn_index as cmd_repair_spawn_index
@@ -217,115 +213,6 @@ def _install_session_links(plans: list[tuple[Path, Path, list[Path]]]) -> list[P
                 saved.rmdir()
                 saved.parent.rmdir()
     return backups
-
-
-def cmd_preserve_home(args: argparse.Namespace) -> int:
-    source = args.codex_home
-    target = (Path.home() / ".codex").resolve()
-    if source == target or source.is_symlink() or not source.is_dir():
-        raise ValueError("请选择独立的子 Home")
-    for home in (source, target):
-        check_local_databases(home)
-    require_idle_homes([source])
-    src_files, dst_files = session_files(source), session_files(target)
-    for tid, entries in src_files.items():
-        if len(entries) != 1 or len(dst_files.get(tid, [])) != 1:
-            raise ValueError(f"会话未共享或不唯一，请先同步：{tid}")
-        if entries[0][0].resolve() != dst_files[tid][0][0].resolve():
-            raise ValueError(f"会话未共享，请先同步：{tid}")
-    target_db = local_state_db(target)
-    if target_db is None and not read_goals(source) and not find_history_dbs(source):
-        return 0
-    if target_db is None:
-        raise ValueError("主 Home 缺少会话数据库")
-    with closing(open_sqlite_ro(target_db)) as conn:
-        target_ids = {row[0] for row in conn.execute("SELECT id FROM threads")}
-    src_goals = read_goals(source)
-    for tid in src_goals:
-        if tid not in src_files:
-            raise ValueError(f"Goal 缺少共享会话正文：{tid}")
-        if tid not in target_ids:
-            raise ValueError(f"主 Home 缺少 Goal 会话索引，请先同步：{tid}")
-    goals = collect_goals([target, source]) if src_goals else {}
-    binary = resolve_codex_bin(args.codex_bin, target)
-    history = find_history_dbs(source)
-    if history:
-        target_history = find_history_dbs(target)
-        if not target_history or target_history[0].name != history[0].name:
-            raise ValueError("主 Home 历史数据库版本不一致")
-        with closing(open_sqlite_ro(history[0])) as donor, closing(
-            sqlite3.connect(target_history[0].as_uri() + "?mode=rw", uri=True, timeout=5)
-        ) as dest:
-            donor.execute("BEGIN")
-            source_layout, target_layout = history_layout(donor), history_layout(dest)
-            if source_layout != target_layout or any(not cols for cols in source_layout.values()):
-                raise ValueError("分页历史结构不一致")
-            ids = set()
-            for table in HISTORY_TABLES:
-                ids.update(row[0] for row in donor.execute(f"SELECT DISTINCT thread_id FROM {table}"))
-            plans = []
-            for tid in ids:
-                if tid not in src_files or tid not in dst_files:
-                    raise ValueError(f"分页历史缺少共享会话正文：{tid}")
-                if tid not in target_ids:
-                    raise ValueError(f"主 Home 缺少会话索引，请先同步：{tid}")
-                old = history_snapshot(dest, tid, target_layout)
-                new = history_snapshot(donor, tid, source_layout)
-                old_pos = projection_position(old, target_layout) or (0, 0)
-                new_pos = projection_position(new, source_layout) or (0, 0)
-                if extends_history(new, old, source_layout) and all(
-                    before >= after for before, after in zip(old_pos, new_pos)
-                ):
-                    continue
-                if not extends_history(old, new, source_layout) or any(
-                    after < before for before, after in zip(old_pos, new_pos)
-                ):
-                    raise ValueError(f"分页历史存在冲突：{tid}")
-                if new_pos[0] > src_files[tid][0][0].stat().st_size:
-                    raise ValueError(f"分页历史偏移超过会话文件：{tid}")
-                plans.append((tid, old, new))
-            with ExitStack() as locks:
-                for tid, _, _ in sorted(plans):
-                    locks.enter_context(lock_thread_writer(target, tid))
-                with dest:
-                    dest.execute("BEGIN IMMEDIATE")
-                    for tid, old, new in plans:
-                        if history_snapshot(dest, tid, target_layout) != old:
-                            raise ValueError(f"主 Home 历史发生变化：{tid}")
-                        for table, rows in new.items():
-                            fields = target_layout[table]
-                            if table == "thread_history_projection_state":
-                                dest.execute(f"DELETE FROM {table} WHERE thread_id=?", (tid,))
-                            if table == "thread_turns":
-                                for key, row in rows.items():
-                                    if key in old[table] and old[table][key] != row:
-                                        positions = [fields.index(name) for name in
-                                                     ("status", *TURN_COMPLETION_FIELDS, "error_json")
-                                                     if name in fields]
-                                        dest.execute(
-                                            "UPDATE thread_turns SET " +
-                                            ", ".join(f"{fields[pos]}=?" for pos in positions) +
-                                            " WHERE thread_id=? AND turn_id=?",
-                                            tuple(row[pos] for pos in positions) + (tid, key[0]),
-                                        )
-                            additions = [row for key, row in rows.items()
-                                         if table == "thread_history_projection_state" or key not in old[table]]
-                            if additions:
-                                dest.executemany(f"INSERT INTO {table} ({', '.join(fields)}) VALUES "
-                                                 f"({', '.join('?' for _ in fields)})", additions)
-                        if history_snapshot(dest, tid, target_layout) != new:
-                            raise ValueError(f"分页历史校验失败：{tid}")
-    count = sync_goals(target, goals, binary, execute=True, lock_target_thread=True)
-    protected_goals = read_goals(target)
-    for tid in src_goals:
-        expected = goals.get(src_files[tid][0][0].resolve())
-        if isinstance(expected, GoalClear):
-            continue
-        saved = protected_goals.get(tid)
-        if not expected or not saved or goal_revision(saved[0]) < goal_revision(expected[0]):
-            raise ValueError(f"主 Home 的 Goal 校验失败：{tid}")
-    print(f"已保护分页历史和 Goal，Goal 更新 {count} 条")
-    return 0
 
 
 def cmd_align_homes(args: argparse.Namespace) -> int:
