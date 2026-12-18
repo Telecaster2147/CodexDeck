@@ -29,7 +29,6 @@ import time as time
 import tomllib
 import uuid
 from contextlib import ExitStack, closing, contextmanager, nullcontext, redirect_stdout
-from datetime import datetime
 from pathlib import Path
 
 from codexdeck.xdg import cache_home, private_directory
@@ -47,7 +46,13 @@ from .sessions_catalog import session_catalogs as session_catalogs
 from .sessions_catalog import session_files as session_files
 from .sessions_deletion import cleanup_sqlite_fallback as cleanup_sqlite_fallback
 from .sessions_deletion import execute_shared_deletions as execute_shared_deletions
-from .sessions_goals import GOAL_FIELDS, GoalClear, goal_clear_time, goal_lines, goal_revision
+from .sessions_goals import (
+    GOAL_FIELDS,
+    GoalClear,
+    goal_clear_time,
+    goal_revision,
+)
+from .sessions_goals import collect_goals as collect_goals
 from .sessions_goals import read_goals as read_goals
 from .sessions_guards import MaintenanceBusy
 from .sessions_index import align_thread_names as align_thread_names
@@ -203,99 +208,6 @@ def _install_session_links(plans: list[tuple[Path, Path, list[Path]]]) -> list[P
                 saved.rmdir()
                 saved.parent.rmdir()
     return backups
-
-
-def rollout_goal(path: Path, tid: str, existing: tuple[tuple, bool] | None, *, cleared_at: int = -1,
-                 cache=None):
-    """Recover a newer persisted Goal event if the original Home database is absent."""
-    snapshot = existing if existing and existing[0][-2] > cleared_at else None
-    from_rollout = False
-    with path.open("rb") as stream:
-        for line in goal_lines(stream, path, cache):
-            if b"thread_goal_updated" not in line and b"thread_goal_cleared" not in line:
-                continue
-            try:
-                event = json.loads(line)
-                payload = event["payload"]
-                if event["type"] != "event_msg" or payload.get("threadId") != tid:
-                    continue
-                kind = payload.get("type")
-                if kind == "thread_goal_cleared":
-                    timestamp = datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00"))
-                    stamp = int(timestamp.timestamp() * 1000)
-                    if timestamp.tzinfo:
-                        cleared_at = max(cleared_at, stamp)
-                        if snapshot is not None and snapshot[0][-2] <= cleared_at:
-                            snapshot, from_rollout = None, False
-                    continue
-                if kind != "thread_goal_updated":
-                    continue
-                goal = payload["goal"]
-                if not isinstance(goal, dict) or goal.get("threadId") != tid:
-                    continue
-                objective, status = goal["objective"], goal["status"]
-                created, updated = goal["createdAt"], goal["updatedAt"]
-                budget, tokens, seconds = goal.get("tokenBudget"), goal["tokensUsed"], goal["timeUsedSeconds"]
-                if not isinstance(objective, str) or status not in {
-                    "active", "paused", "blocked", "usage_limited", "budget_limited", "complete"
-                } or any(type(value) is not int or value < 0 for value in (created, updated, tokens, seconds)):
-                    continue
-                if budget is not None and (type(budget) is not int or budget < 0):
-                    continue
-                stamp = updated * 1000
-                revision = (created, stamp)
-                baseline = (snapshot[0][-2] // 1000, snapshot[0][-1]) if snapshot else (-1, -1)
-                if updated < created or (created * 1000 <= cleared_at and (
-                    snapshot is None or snapshot[0][-2] // 1000 != created
-                )):
-                    continue
-                if revision < baseline or (revision == baseline and not from_rollout):
-                    continue
-                same_goal = snapshot is not None and snapshot[0][-2] // 1000 == created
-                goal_id = snapshot[0][1] if same_goal else str(uuid.uuid5(uuid.NAMESPACE_URL, f"codex-goal/{tid}/{created}"))
-                created_ms = snapshot[0][-2] if same_goal else created * 1000
-                deferred = snapshot[1] if same_goal else False
-                snapshot = (tid, goal_id, objective, status, budget, tokens, seconds, created_ms, stamp), deferred
-                from_rollout = True
-            except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
-                continue
-    return snapshot if snapshot is not None or cleared_at < 0 else GoalClear(cleared_at)
-
-
-def collect_goals(homes: list[Path], thread_id: str | None = None, *, catalog=None, cache=None, catalogs=None):
-    goals: dict[Path, tuple[tuple, bool]] = {}
-    files_by_path = {}
-    clears: dict[Path, int] = {}
-    scanned = set()
-    for home, rows in home_map(homes, read_goals).items():
-        entries = catalogs[home] if catalogs is not None else (
-            session_files(home) if catalog is None else catalog
-        )
-        # A reused catalog has the same active root, hence the same clear markers.
-        shared = catalog is not None or catalogs is not None
-        repeat = shared and id(entries) in scanned
-        if shared:
-            scanned.add(id(entries))
-        for tid in rows if repeat else entries:
-            files = entries.get(tid, ())
-            if (thread_id is not None and tid != thread_id) or len(files) != 1:
-                continue
-            key = files[0][0].resolve() if catalog is None and catalogs is None else files[0][0]
-            files_by_path[key] = tid
-            if not repeat:
-                clears[key] = max(clears.get(key, -1), goal_clear_time(home, tid))
-            if tid not in rows:
-                continue
-            row, deferred = rows[tid]
-            previous = goals.get(key)
-            if previous is None or goal_revision(row) > goal_revision(previous[0]):
-                goals[key] = row, deferred
-            elif goal_revision(row) == goal_revision(previous[0]):
-                if row != previous[0]:
-                    raise ValueError(f"Goal 存在同时间的冲突记录：{tid}")
-                goals[key] = row, deferred or previous[1]
-    return {path: goal for path, tid in files_by_path.items()
-            if (goal := rollout_goal(path, tid, goals.get(path), cleared_at=clears[path], cache=cache)) is not None}
 
 
 def sync_goals(home: Path, goals, binary: Path | None, *, execute: bool, activate: bool = False,
