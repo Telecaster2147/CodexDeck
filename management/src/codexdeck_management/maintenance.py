@@ -26,17 +26,33 @@ from .i18n import (
     op_label,
     prune_hint,
     state_label,
-    translate_integrations,
 )
 from .maintenance_guidance import next_steps, result_heading
 from .maintenance_history_view import HISTORY_TOOLS, RECOVERY_TOOL, history_lines, recovery_lines
-from .page_help import GuideDialog, show_page_help
+from .page_help import GuideDialog
 from .panel_common import MarkedCheckbox
 from .sessions import fmt_size
 from .tasks import busy, submit
 
 LABELS = OP_LABELS["zh"]
-SINGLE_TOOLS = (*backend.COMBINATION, "prune", "dedup-installs", *HISTORY_TOOLS, RECOVERY_TOOL)
+PRUNE_TOOLS = ("prune", "prune-reviews", "prune-sidechats", "prune-archived", "prune-ghosts")
+SINGLE_TOOLS = (
+    "clean",
+    "prune",
+    "vacuum",
+    "dedup-installs",
+    "history-stats",
+    "prune-history",
+    "sync",
+    "align",
+    "recover",
+    "restore-history",
+    "prune-reviews",
+    "prune-sidechats",
+    "prune-archived",
+    "prune-ghosts",
+)
+_HISTORY_CACHE_TOOLS = frozenset({"history-stats", "prune-history", "restore-history"})
 
 
 def _theme_colors(widget) -> Mapping[str, str]:
@@ -814,8 +830,8 @@ class MaintenancePage(Vertical):
         self._known: list[Path] | None = None
         self._lang = "zh"
         self._active_tab = "tools"
+        self._active_tool = "clean"
         self._last_previous: dict | None = None
-        self._last_integrations = ""
         self._last_rows: list[dict] | None = None
         self._status_key: str | None = None
         self._status_raw: str | None = None
@@ -827,6 +843,7 @@ class MaintenancePage(Vertical):
     def compose(self) -> ComposeResult:
         self._lang = _app_lang(self)
         strings = MAINT[self._lang]
+        preview_btn = strings["preview_step_btn"]
         with Horizontal(id="maintenance-subtabs"):
             yield Button(strings["tab_tools"], id="maint-tab-tools", classes="maint-subtab active")
             yield Button(strings["tab_config"], id="maint-tab-config", classes="maint-subtab")
