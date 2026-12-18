@@ -456,3 +456,64 @@ def cmd_prune_subagents(args: argparse.Namespace) -> int:
             print(f"  失败 {item['id']}: {item['error']}", file=sys.stderr)
         return 1
     return 0
+
+
+def cmd_delete(args: argparse.Namespace) -> int:
+    state_db, records, children_map, _parents = load_sessions(args.codex_home)
+    by_id = {r.id: r for r in records}
+
+    selected: dict[str, ThreadRecord] = {}
+    for q in args.targets:
+        rec, _ = resolve_session_target(q, records, prefer_active_main=False)
+        if rec.category == "main" and not args.allow_main:
+            raise PermissionError(
+                f"拒绝删除在用主会话 '{rec.name or rec.id[:12]}' ({rec.id})；"
+                "若确实要删除，请显式加上 --allow-main。"
+            )
+        selected[rec.id] = rec
+        if args.with_subagents:
+            for _depth, sub in collect_descendant_subagents(rec.id, by_id, children_map):
+                selected[sub.id] = sub
+
+    targets = filter_shared_targets(args, list(selected.values()))
+    check_approval(args, args.codex_home, targets)
+    total_bytes = sum(r.rollout_size for r in targets)
+
+    if not args.execute:
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "mode": "dry-run",
+                        "action": "delete",
+                        "target_count": len(targets),
+                        "affected_homes": args.affected_homes,
+                        "skipped_shared": args.skipped_shared,
+                        "target_bytes": total_bytes,
+                        "targets": [r.to_dict() for r in targets],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
+        print(f"模式：预览（零修改）  |  定向删除 {len(targets)} 条会话（{fmt_size(total_bytes)}）")
+        for rec in targets:
+            print(
+                f"  [{rec.category:<8}] {rec.id}  name={rec.name or '-':<12}  "
+                f"{fmt_size(rec.rollout_size):>9}  {_truncate(rec.title, 40)}"
+            )
+        print("\n仅预览；确认后加上 -e 执行。")
+        return 0
+
+    codex_bin = resolve_codex_bin(args.codex_bin, args.codex_home)
+    result = execute_thread_deletions(
+        args.codex_home, state_db, codex_bin, "delete", targets, json_mode=args.json,
+        before_commit=lambda: recheck_deletion(args, targets),
+    )
+    result["skipped_shared"] = args.skipped_shared
+    if args.json:
+        print(json.dumps({"mode": "execute", "action": "delete", **result}, ensure_ascii=False, indent=2))
+        return 0 if not result["failed"] else 1
+    print(f"已定向删除 {result['deleted']} 条会话。")
+    return 0 if not result["failed"] else 1

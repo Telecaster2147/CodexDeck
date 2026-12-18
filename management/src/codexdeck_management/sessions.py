@@ -41,7 +41,6 @@ from . import sessions_delete_journal, sessions_delete_recovery
 from .sessions_catalog import _rollout_metadata as _rollout_metadata
 from .sessions_catalog import classified_libraries as classified_libraries
 from .sessions_catalog import (
-    collect_descendant_subagents,
     home_map,
     indexed_rollout,
 )
@@ -50,12 +49,8 @@ from .sessions_catalog import load_sessions as load_sessions
 from .sessions_catalog import read_libraries as read_libraries
 from .sessions_catalog import session_catalogs as session_catalogs
 from .sessions_catalog import session_files as session_files
-from .sessions_delete_guard import check_approval
 from .sessions_deletion import cleanup_sqlite_fallback as cleanup_sqlite_fallback
 from .sessions_deletion import execute_shared_deletions as execute_shared_deletions
-from .sessions_deletion import (
-    execute_thread_deletions,
-)
 from .sessions_guards import MaintenanceBusy
 from .sessions_index import align_thread_names as align_thread_names
 from .sessions_index import collect_thread_names as collect_thread_names
@@ -67,6 +62,7 @@ from .sessions_index import rebuild_session_index as rebuild_session_index
 from .sessions_index import scoped_thread_names as scoped_thread_names
 from .sessions_list import cmd_list
 from .sessions_prune import (
+    cmd_delete,
     cmd_prune_atomic,
     cmd_prune_default,
     cmd_prune_subagents,
@@ -107,68 +103,6 @@ from .sessions_store import open_sqlite_ro as open_sqlite_ro
 from .sessions_store import resolve_codex_bin as resolve_codex_bin
 from .sessions_targets import filter_shared_targets as filter_shared_targets
 from .sessions_targets import recheck_deletion as recheck_deletion
-from .sessions_targets import resolve_session_target
-
-
-def cmd_delete(args: argparse.Namespace) -> int:
-    state_db, records, children_map, _parents = load_sessions(args.codex_home)
-    by_id = {r.id: r for r in records}
-
-    selected: dict[str, ThreadRecord] = {}
-    for q in args.targets:
-        rec, _ = resolve_session_target(q, records, prefer_active_main=False)
-        if rec.category == "main" and not args.allow_main:
-            raise PermissionError(
-                f"拒绝删除在用主会话 '{rec.name or rec.id[:12]}' ({rec.id})；"
-                "若确实要删除，请显式加上 --allow-main。"
-            )
-        selected[rec.id] = rec
-        if args.with_subagents:
-            for _depth, sub in collect_descendant_subagents(rec.id, by_id, children_map):
-                selected[sub.id] = sub
-
-    targets = filter_shared_targets(args, list(selected.values()))
-    check_approval(args, args.codex_home, targets)
-    total_bytes = sum(r.rollout_size for r in targets)
-
-    if not args.execute:
-        if args.json:
-            print(
-                json.dumps(
-                    {
-                        "mode": "dry-run",
-                        "action": "delete",
-                        "target_count": len(targets),
-                        "affected_homes": args.affected_homes,
-                        "skipped_shared": args.skipped_shared,
-                        "target_bytes": total_bytes,
-                        "targets": [r.to_dict() for r in targets],
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
-            )
-            return 0
-        print(f"模式：预览（零修改）  |  定向删除 {len(targets)} 条会话（{fmt_size(total_bytes)}）")
-        for rec in targets:
-            print(
-                f"  [{rec.category:<8}] {rec.id}  name={rec.name or '-':<12}  "
-                f"{fmt_size(rec.rollout_size):>9}  {_truncate(rec.title, 40)}"
-            )
-        print("\n仅预览；确认后加上 -e 执行。")
-        return 0
-
-    codex_bin = resolve_codex_bin(args.codex_bin, args.codex_home)
-    result = execute_thread_deletions(
-        args.codex_home, state_db, codex_bin, "delete", targets, json_mode=args.json,
-        before_commit=lambda: recheck_deletion(args, targets),
-    )
-    result["skipped_shared"] = args.skipped_shared
-    if args.json:
-        print(json.dumps({"mode": "execute", "action": "delete", **result}, ensure_ascii=False, indent=2))
-        return 0 if not result["failed"] else 1
-    print(f"已定向删除 {result['deleted']} 条会话。")
-    return 0 if not result["failed"] else 1
 
 
 def cmd_vacuum(args: argparse.Namespace) -> int:
