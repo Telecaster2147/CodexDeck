@@ -912,48 +912,6 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, Container):
         elif self._is_wide():
             area.remove_class("show-details")
 
-    def action_toggle_all_branches(self) -> None:
-        if not self._in_main_tree() or not self._branch_roots:
-            return
-        if self._all_branches_expanded():
-            self._expanded_roots.clear()
-            if self._current and self._current.key in self._parent_by_key:
-                parent_key = self._parent_by_key[self._current.key]
-                self._current = self._visible.get(parent_key, self._current)
-        else:
-            self._expanded_roots.update(self._branch_roots)
-        self._draw()
-
-    def on_resize(self) -> None:
-        self._apply_pending_table_focus()
-        old_tight = self.has_class("library-tight")
-        self._sync_responsive_classes()
-        if not self.has_class("library-narrow-bar"):
-            self.remove_class("show-options")
-        if self._is_wide():
-            self.query_one("#library-area").remove_class("show-details")
-            if self._current is not None and not self._details_match(self._current):
-                self._schedule_auto_preview(self._current)
-        if old_tight != self.has_class("library-tight"):
-            self.apply_language(self._lang)
-        self.call_after_refresh(self._sync_table_layout)
-
-    def _sync_table_layout(self) -> None:
-        if not self.is_mounted:
-            return
-        if self._table_col_spec() != self._col_spec:
-            if self._library is not None:
-                self._draw()
-            else:
-                self._ensure_table_columns()
-
-    def _select_visible(self) -> None:
-        table = self.query_one(DataTable)
-        count = max(0, table.scrollable_content_region.height - table.header_height)
-        start = table.scroll_offset.y
-        self._checked.update(self._displayed_keys[start:start + count])
-        self._marks()
-
     def _delete(self, selected: Path | None) -> None:
         entries = [self._visible[key] for key in self._visible if key in self._checked]
         if not entries and self._current:
