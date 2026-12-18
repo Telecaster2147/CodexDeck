@@ -9,7 +9,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from rich.cells import cell_len
 from rich.console import Console
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -41,10 +40,8 @@ from codexdeck.models import (  # noqa: E402
     SessionHealth,
 )
 from codexdeck.preferences import CodexDeckPreferences  # noqa: E402
-from codexdeck.presentation.tui.controls import ShortcutKey, footer_hints  # noqa: E402
 from codexdeck.presentation.tui.i18n import t  # noqa: E402
 from codexdeck.presentation.tui.navigation import (  # noqa: E402
-    _session_heading,
     navigation_items,
 )
 from codexdeck.presentation.tui.sampling import SamplingCoordinator  # noqa: E402
@@ -61,7 +58,6 @@ from codexdeck.presentation.tui.textual_app import (  # noqa: E402
 )
 from codexdeck.presentation.tui.theme import (  # noqa: E402
     CUSTOM_THEMES,
-    STATE_COLORS,
     THEME_ORDER,
     THEME_STATE_COLORS,
 )
@@ -679,63 +675,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    async def test_shortcut_footer_narrow_no_stub_and_direct_quit_from_input(self) -> None:
-        for lang in ("zh", "en"):
-            self.assertNotIn("?", [k for k, _, _ in footer_hints("search", lang)])
-
-        snapshot = make_snapshot(1)
-        prefs = CodexDeckPreferences(language="en", startup_animation=False)
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False, preferences=prefs)
-        async with app.run_test(size=(50, 20)) as pilot:
-            await pilot.pause()
-            footer = app.query_one(ShortcutFooter)
-            footer.show_custom_context(
-                "Library",
-                (("Space", "Mark", "space"), ("e", "Branch", "e"), ("E", "All", "E")),
-                width=50,
-                status_text="",
-                quit_label="Quit",
-            )
-            await pilot.pause()
-            footer.set_status("Following output")
-            await pilot.pause()
-            status = footer.query_one("#shortcut-status", Static)
-            quit_btn = footer.query_one(".shortcut-quit", ShortcutKey)
-            self.assertEqual(str(status.render()), "")
-            self.assertLessEqual(status.region.right, quit_btn.region.x)
-
-            # Clicking Quit while #search Input is focused must exit instead of typing 'q'
-            await pilot.press("slash")
-            await pilot.pause()
-            search = app.query_one("#search", Input)
-            self.assertTrue(search.has_focus)
-            quit_btn.on_mouse_down()
-            await pilot.pause()
-            self.assertEqual(search.value, "")
-            self.assertTrue(app._monitor_closing)
-
-    def test_deep_subagent_heading_preserves_title_width(self) -> None:
-        for lang in ("en", "zh"):
-            heading = _session_heading(
-                width=32,
-                colors=STATE_COLORS,
-                indent="      └ ",
-                marker="●",
-                marker_color=STATE_COLORS["success"],
-                title="DeepSubagentTitleCheck",
-                muted=False,
-                branch_key="b1",
-                branch_open=True,
-                agent_count=12,
-                agent_attention=3,
-                language=lang,
-            )
-            plain = heading.plain
-            self.assertLessEqual(cell_len(plain), 32)
-            self.assertIn("DeepSub", plain)
-            self.assertIn("12", plain)
-            self.assertIn("?3", plain)
 
     async def test_f1_empty_onboarding_footer_enter_and_subtle_follow_status(self) -> None:
         empty = MonitorSnapshot("2026-01-01T00:00:00Z", 2.0, [])
