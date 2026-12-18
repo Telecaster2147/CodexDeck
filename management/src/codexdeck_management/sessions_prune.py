@@ -8,7 +8,13 @@ import json
 import sys
 from contextlib import redirect_stdout
 
-from .sessions_catalog import load_sessions, read_libraries, session_catalogs, session_files
+from .sessions_catalog import (
+    collect_descendant_subagents,
+    load_sessions,
+    read_libraries,
+    session_catalogs,
+    session_files,
+)
 from .sessions_delete_guard import check_approval
 from .sessions_deletion import execute_thread_deletions
 from .sessions_scope import prune_scopes, related_homes, require_idle_homes
@@ -18,6 +24,7 @@ from .sessions_store import (
     DEFAULT_PRUNE_CATEGORIES,
     ThreadRecord,
     _truncate,
+    find_state_db,
     fmt_size,
     fmt_ts,
     resolve_codex_bin,
@@ -243,3 +250,93 @@ def cmd_prune_default(args: argparse.Namespace) -> int:
         else "Guardian Review + Side Chat + Archived + 缺文件幽灵会话"
     )
     return _run_prune(args, "prune", cats, desc)
+
+
+def cmd_prune_subagents_all(args: argparse.Namespace) -> int:
+    scopes = prune_scopes(args.codex_home) if args.all_libraries else [args.codex_home]
+    if args.execute and (approved := getattr(args, "approved_targets", None)) is not None:
+        if approved.keys() != {str(home) for home in scopes}:
+            raise RuntimeError("清理的 Home 范围已变化，请重新预览。")
+    plans = []
+    for scope in scopes:
+        scoped = argparse.Namespace(**{**vars(args), "codex_home": scope})
+        homes = related_homes(scope)
+        catalogs = session_catalogs(homes)
+        libraries = read_libraries(homes, catalogs)
+        candidates: dict[str, ThreadRecord] = {}
+        parents: dict[str, ThreadRecord] = {}
+        descendants: dict[str, set[str]] = {}
+        for _, records, children, _ in libraries.values():
+            by_id = {row.id: row for row in records}
+            for parent in records:
+                if parent.category != "main":
+                    continue
+                for _, child in collect_descendant_subagents(
+                    parent.id, by_id, children, include_sidechats=args.include_sidechats,
+                ):
+                    parents.setdefault(parent.id, parent)
+                    descendants.setdefault(parent.id, set()).add(child.id)
+                    previous = candidates.get(child.id)
+                    if previous is None or (not previous.rollout_exists and child.rollout_exists):
+                        candidates[child.id] = child
+        targets = filter_shared_targets(scoped, list(candidates.values()), scope=(homes, catalogs, libraries))
+        check_approval(scoped, scope, targets)
+        allowed = {row.id for row in targets}
+        for ids in descendants.values():
+            ids.update(tid for tid, owner in scoped.review_owners.items() if owner in ids)
+        summaries = [
+            {"id": parent_id, "name": parents[parent_id].name,
+             "target_ids": sorted(ids & allowed), "skipped_ids": sorted(ids - allowed),
+             "review_count": len(ids & allowed & scoped.review_owners.keys())}
+            for parent_id, ids in descendants.items()
+        ]
+        plans.append((scoped, targets, summaries))
+
+    if args.execute:
+        require_idle_homes(list(dict.fromkeys(
+            home for scoped, targets, _ in plans if targets
+            for home in related_homes(scoped.codex_home)
+        )))
+    results = []
+    for scoped, targets, summaries in plans:
+        result = {
+            "codex_home": str(scoped.codex_home),
+            "affected_homes": scoped.affected_homes,
+            "parents": summaries,
+            "target_count": len(targets),
+            "review_count": sum(row.category == "review" for row in targets),
+            "target_bytes": sum(row.rollout_size for row in targets),
+            "skipped_shared": scoped.skipped_shared,
+            "targets": [row.to_dict() for row in targets],
+        }
+        if not args.json:
+            print(f"{scoped.codex_home} · {len(targets)} 条待清理 · {fmt_size(result['target_bytes'])}")
+            print(f"  含附属 Guardian Review {result['review_count']} 条，保留主会话")
+            for parent in summaries:
+                print(f"  {parent['name'] or '(未命名)'} · {parent['id'][:12]}"
+                      f" · 待清理 {len(parent['target_ids'])}（含审查 {parent['review_count']}）"
+                      f" · 跳过 {len(parent['skipped_ids'])}")
+        if args.execute:
+            result.update(deleted=0, failed=[])
+            if targets:
+                result.update(execute_thread_deletions(
+                    scoped.codex_home, find_state_db(scoped.codex_home),
+                    resolve_codex_bin(scoped.codex_bin, scoped.codex_home),
+                    "prune-subagents-all", targets, json_mode=args.json,
+                    before_commit=lambda: recheck_deletion(scoped, targets),
+                ))
+            if not args.json:
+                print(f"已删除 {result['deleted']} 条，失败 {len(result['failed'])} 条。")
+                for item in result["failed"]:
+                    print(f"  失败 {item['id']}: {item['error']}", file=sys.stderr)
+        results.append(result)
+    if args.json:
+        print(json.dumps({
+            "mode": "execute" if args.execute else "dry-run",
+            "action": "prune-subagents",
+            "target_count": sum(item["target_count"] for item in results),
+            "libraries": results,
+        }, ensure_ascii=False, indent=2))
+    elif not args.execute:
+        print("仅预览；加 -e 执行相同范围的清理。")
+    return int(any(item.get("failed") for item in results))
