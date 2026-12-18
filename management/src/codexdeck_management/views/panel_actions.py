@@ -6,7 +6,7 @@ import os
 from collections.abc import Callable
 from dataclasses import replace
 
-from codex_auto import cli
+from codex_auto import cli, sync_settings
 from codex_auto.constants import config_directory
 from codex_auto.home_archive import archive_path
 from codex_auto.homes import DEFAULT_HOME
@@ -444,6 +444,16 @@ class HomeActionsMixin:
             line = f"新建 Home 自动补索引 · {'开' if enabled else '关（手动）'}\n{explanation}"
 
         def toggle(choice: str | None) -> None:
+            if choice == "quota-toggle-session-sync":
+                def save_sync(_: Task) -> str:
+                    active = sync_settings.toggle(self.directory)
+                    if en:
+                        return "Auto session sync enabled" if active else "Auto session sync disabled"
+                    return "已开启自动会话同步" if active else "已关闭自动会话同步"
+
+                title = "Auto session sync" if en else "自动会话同步"
+                self._run(title, save_sync, lane="config")
+                return
             if choice != "quota-toggle-align":
                 return
 
@@ -455,6 +465,11 @@ class HomeActionsMixin:
 
             self._run("Auto-align new Homes" if en else "新建 Home 自动补索引", save, lane="config")
 
+        sync_line = sync_settings.status_label(self.directory, en=en)
+        sync_label = "Auto session sync" if en else "自动会话同步"
+        sync_toggle = "Toggle session sync" if en else "切换会话同步"
         self.app.push_screen(ChoiceDialog(
-            title, f"{line}\n{body}", (Choice("quota-toggle-align", label, "primary"),),
+            title,
+            f"{sync_label} · {sync_line}\n{line}\n{body}",
+            (Choice("quota-toggle-align", label, "primary"), Choice("quota-toggle-session-sync", sync_toggle)),
         ), toggle)

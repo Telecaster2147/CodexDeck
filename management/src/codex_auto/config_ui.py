@@ -10,6 +10,7 @@ import time
 import unicodedata
 from pathlib import Path
 
+from . import sync_settings
 from .cli import (
     align_new_home,
     edit_settings,
@@ -154,6 +155,10 @@ def _delete_sub_home(panel: Panel, current: Path, state: RotationState, name: st
         state.forget_home(name, remove=remove)
         if is_default:
             settings[HOME_SETTING] = DEFAULT_HOME
+    if is_default:
+        from .session_sync import request
+
+        request(home_path(DEFAULT_HOME))
     receipt = f"已归档子 Home · {name} · {archived}" if archived else f"已删除子 Home · {name}"
     return home_path(DEFAULT_HOME) if current == plan.path else current, receipt
 
@@ -211,6 +216,9 @@ def select_home(panel: Panel, current: Path, state: RotationState) -> tuple[Path
         name = names[int(choice) - 1]
         target = home_path(name)
     save_settings({HOME_SETTING: name})
+    from .session_sync import request
+
+    request(target)
     if choice.lower() != "n":
         from .config_sync import automatic
 
@@ -408,6 +416,7 @@ def run_config(home: Path, *, initial_notice: str | None = None) -> int:
                 panel.home(f"  6  {home_title}{home_pad}{home_label(home)}", state, current_name, time.time())
                 align = align_new_home(AUTO_DIR)
                 panel.row("7", "新建 Home 自动对齐", "开启" if align else "关闭（手动对齐）")
+                panel.row("8", "自动会话同步", sync_settings.status_label(AUTO_DIR))
                 if notice.startswith("已切换 Home"):
                     panel.home(notice, state, current_name, time.time())
                 else:
@@ -450,6 +459,9 @@ def run_config(home: Path, *, initial_notice: str | None = None) -> int:
                 elif choice == "7":
                     set_new_home_alignment(AUTO_DIR, not align)
                     notice = "已关闭新建时自动对齐" if align else "已开启新建时自动对齐"
+                elif choice == "8":
+                    enabled = sync_settings.toggle(AUTO_DIR)
+                    notice = "已开启自动会话同步" if enabled else "已关闭自动会话同步"
                 elif choice:
                     notice = "请输入菜单编号或 q"
             except (OSError, ValueError) as error:

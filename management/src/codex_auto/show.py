@@ -16,6 +16,7 @@ from .home_wake import load_snapshots
 from .homes import DEFAULT_HOME, active_home, home_label, home_path
 from .quota_view import QuotaRow, QuotaView, quota_batch, quota_row, read_quota
 from .rotation import ROTATION_OVERRIDES, RotationState, rotation_blocker
+from .sync_settings import status_label
 
 _OVERRIDES = {
     "CODEX_HOME",
@@ -166,6 +167,7 @@ def show_config(home: Path, state: RotationState | None = None) -> None:
         ("状态目录", AUTO_DIR),
         ("原生 Codex", binary),
         ("新建 Home 自动对齐", "开启" if align_new_home(state.path.parent) else "关闭（手动对齐）"),
+        ("自动会话同步", status_label(state.path.parent)),
         ("自动配置同步", "开启" if sync_enabled else "关闭"),
         ("同步配置组", ", ".join(sync_groups)),
         ("自动切号开关", "开启" if cfg["account_switch"] else "关闭"),

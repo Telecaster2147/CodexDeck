@@ -94,7 +94,9 @@ def set_default(directory: Path, plan: DefaultPlan, *, en: bool = False) -> str 
                     state.groups[plan.group].append(plan.home.name)
         settings[HOME_SETTING] = plan.home.name
     from codex_auto.config_sync import automatic
+    from codex_auto.session_sync import request
 
+    request(plan.home.path)
     automatic(directory)
     if en:
         suffix = f" · joined {plan.group}" if plan.group else ""
@@ -139,7 +141,12 @@ def create_managed_home(
         joined = state.register_home(name, create=create)
         if expected_default is not None:
             settings[HOME_SETTING] = name
-    return CreatedHome(name, home_ref(name).path, tuple(joined), expected_default is not None, align)
+    target = home_ref(name).path
+    if expected_default is not None:
+        from codex_auto.session_sync import request
+
+        request(target)
+    return CreatedHome(name, target, tuple(joined), expected_default is not None, align)
 
 
 @dataclass(frozen=True)
@@ -185,8 +192,13 @@ def remove_managed_home(directory: Path, plan: DeletePlan, *, retire: bool, en: 
 
     with edit_settings(directory) as settings:
         state.forget_home(name, remove=remove)
-        if saved_default(settings) == name:
+        reset_default = saved_default(settings) == name
+        if reset_default:
             settings[HOME_SETTING] = DEFAULT_HOME
+    if reset_default:
+        from codex_auto.session_sync import request
+
+        request(home_path(DEFAULT_HOME))
     if en:
         return f"Archived Home · {name} · {archived}" if archived else f"Deleted Home · {name}"
     return f"已归档 Home · {name} · {archived}" if archived else f"已删除 Home · {name}"

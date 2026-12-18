@@ -46,6 +46,7 @@ def print_help() -> None:
   codex-auto quota               刷新所有 Home 的额度，后台唤醒符合条件的 Home
   codex-a dedup-installs         预览各 Home 的安装文件去重；加 -e 执行
   codex-a config-sync            预览各 Home 的配置同步；加 -e 执行
+  codex-a session-sync [status|on|off|check]  查看、开关或执行共享会话索引同步
   codex-auto home-path           输出当前 Home 的绝对路径
   codex-auto show
   codex-auto --watch | -w
@@ -57,7 +58,7 @@ def print_help() -> None:
   --auto-codex-bin <路径>    指定原生 Codex
   --auto-help
   --auto-codex-help
--ac 第 1 项开关自动轮换，第 2 项选择组，第 3 项编辑组，第 4 项清除额度标记，第 5 项查看配置，第 6 项管理 Home，第 7 项切换新建时自动对齐。
+-ac 第 1 项开关自动轮换，第 2 项选择组，第 3 项编辑组，第 4 项清除额度标记，第 5 项查看配置，第 6 项管理 Home，第 7 项切换新建时自动对齐，第 8 项切换自动会话同步。
 默认 ~/.codex。显式 CODEX_HOME 优先。
 只有已选轮换组且当前 Home 在组内时才自动轮换。
 CODEX_AUTO_ACCOUNT_SWITCH、CODEX_AUTO_HOME_GROUP 可覆盖保存值。
