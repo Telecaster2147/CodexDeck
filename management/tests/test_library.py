@@ -247,14 +247,34 @@ def test_wide_auto_preview_debounce_stale_and_bilingual_hooks(tmp_path, monkeypa
             calls.clear()
             table = page.query_one(DataTable)
             table.focus()
-            # Rapid cursor movements cancel earlier debounce and load only final row.
-            await pilot.press("j")
-            await pilot.pause(0.04)
-            await pilot.press("k")
-            await pilot.pause(0.04)
-            await pilot.press("j")
+            # Advance only the preview timers explicitly. Pilot key dispatch can
+            # exceed the debounce interval under concurrent test workloads.
+            from unittest.mock import Mock
+
+            timers = []
+            schedule = page.set_timer
+
+            def capture(delay, callback, **kwargs):
+                if delay != 0.15:
+                    return schedule(delay, callback, **kwargs)
+                timer = Mock()
+                timers.append((timer, callback))
+                return timer
+
+            with monkeypatch.context() as patch:
+                patch.setattr(page, "set_timer", capture)
+                for key in ("j", "k", "j"):
+                    await pilot.press(key)
+                    await pilot.pause()
+            assert len(timers) == 2  # Returning to the already visible row needs no timer.
+            assert all(timer.stop.called for timer, _ in timers[:-1])
+            assert not timers[-1][0].stop.called
             assert calls == []
-            await pilot.pause(0.25)
+            timers[-1][1]()
+            for _ in range(50):
+                if page._details and page._details.thread == MAIN:
+                    break
+                await pilot.pause(0.02)
             assert calls == [MAIN]
             assert MAIN in str(page.query_one("#library-detail", Static).content)
 
