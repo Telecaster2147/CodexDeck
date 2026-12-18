@@ -6,13 +6,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from rich.segment import Segment
+from rich.style import Style
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import Button, Checkbox, Input, OptionList, SelectionList, Static
-from textual.widgets.option_list import Option
+from textual.strip import Strip
+from textual.widgets import Button, Checkbox, Input, OptionList, Select, SelectionList, Static
+from textual.widgets.option_list import Option, OptionDoesNotExist
 
-from codex_auto.group_sort import SORT_MODES, sort_members
+from codex_auto.group_sort import sort_members
 from codex_auto.homes import HOME_NAME, list_homes
 from codex_auto.quota_view import QuotaView
 from codex_auto.rotation import RotationState
@@ -341,6 +344,49 @@ class GroupNameDialog(QuotaDialog):
             self.dismiss(None)
 
 
+_SORT_LABELS = (
+    ("w-", "周剩余 高→低", "Week left: High → Low"),
+    ("w+", "周剩余 低→高", "Week left: Low → High"),
+    ("h-", "5h 剩余 高→低", "5h left: High → Low"),
+    ("h+", "5h 剩余 低→高", "5h left: Low → High"),
+    ("r+", "周重置 最早优先", "Week reset: Soonest"),
+    ("r-", "周重置 最晚优先", "Week reset: Latest"),
+)
+
+
+class MarkedSelectionList(SelectionList[str]):
+    """Render clean [ ] / [x] markers instead of Textual's default ▐X▌ toggle block."""
+
+    def _get_left_gutter_width(self) -> int:
+        return 4
+
+    def render_line(self, y: int) -> Strip:
+        line = OptionList.render_line(self, y)
+        _, scroll_y = self.scroll_offset
+        selection_index = scroll_y + y
+        try:
+            selection = self.get_option_at_index(selection_index)
+        except OptionDoesNotExist:
+            return line
+        checked = selection.value in self._selected
+        component_style = "selection-list--button"
+        if checked:
+            component_style += "-selected"
+        if self.highlighted == selection_index:
+            component_style += "-highlighted"
+        underlying_style = next(iter(line)).style or self.rich_style
+        assert underlying_style is not None
+        button_style = self.get_component_rich_style(component_style) + Style(
+            meta={"option": selection_index},
+        )
+        marker = "[x]" if checked else "[ ]"
+        return Strip([
+            Segment(marker, style=button_style),
+            Segment(" ", style=underlying_style),
+            *line,
+        ])
+
+
 class GroupEditor(QuotaDialog):
     def __init__(self, name: str | None, state: RotationState) -> None:
         super().__init__(autofocus="#quota-group-members" if name else "#quota-group-name")
@@ -377,28 +423,26 @@ class GroupEditor(QuotaDialog):
                 with Horizontal(id="quota-group-columns"):
                     with Vertical(classes="quota-group-column"):
                         yield Static("In group · order" if en else "组内 · 轮换顺序")
-                        yield SelectionList[str](id="quota-group-members")
+                        yield MarkedSelectionList(id="quota-group-members")
                     with Vertical(classes="quota-group-column"):
                         yield Static("Available" if en else "未加入")
-                        yield SelectionList[str](id="quota-group-unjoined")
+                        yield MarkedSelectionList(id="quota-group-unjoined")
                 with Horizontal(classes="quota-dialog-actions"):
                     yield Button("Add" if en else "加入", id="quota-add")
                     yield Button("Remove" if en else "移除", id="quota-remove")
                     yield Button("Up" if en else "上移", id="quota-up")
                     yield Button("Down" if en else "下移", id="quota-down")
                     yield Button("Undo" if en else "撤销", id="quota-undo", disabled=True)
-                with Horizontal(classes="quota-dialog-actions"):
-                    yield Input(
-                        placeholder="Index" if en else "目标序号",
-                        compact=True,
-                        id="quota-position",
-                    )
-                    yield Button("Move" if en else "移至", id="quota-move")
-                    yield Button("Swap" if en else "交换", id="quota-swap")
+                sort_options = [(english if en else zh, mode) for mode, zh, english in _SORT_LABELS]
                 with Horizontal(id="quota-sort", classes="quota-dialog-actions"):
-                    for mode, (_, _, zh, english) in SORT_MODES.items():
-                        direction = "asc" if mode.endswith("+") else "desc"
-                        yield Button(english if en else zh, id=f"quota-sort-{mode[0]}-{direction}")
+                    yield Select(
+                        sort_options,
+                        value="w-",
+                        allow_blank=False,
+                        compact=True,
+                        id="quota-sort-mode",
+                    )
+                    yield Button("Apply Sort" if en else "应用排序", id="quota-sort-apply")
                 yield MarkedCheckbox(
                     "Auto-join new Homes" if en else "自动加入新 Home",
                     value=self.automatic,
@@ -448,22 +492,11 @@ class GroupEditor(QuotaDialog):
         en = self._lang() == "en"
         if index is None:
             raise ValueError("Select a group member to move" if en else "选择要移动的组内成员")
-        if action in {"quota-up", "quota-down"}:
-            target = index - 1 if action == "quota-up" else index + 1
-            if not 0 <= target < len(self.members):
-                return
-        else:
-            raw = self.query_one("#quota-position", Input).value.strip()
-            if not raw.isascii() or not raw.isdecimal() or len(raw) > 9:
-                raise ValueError("Enter a valid target index" if en else "请输入有效的目标序号")
-            target = int(raw) - 1
-            if not 0 <= target < len(self.members):
-                raise ValueError("Target index out of range" if en else "目标序号超出组内范围")
+        target = index - 1 if action == "quota-up" else index + 1
+        if not 0 <= target < len(self.members):
+            return
         result = self.members.copy()
-        if action == "quota-swap":
-            result[index], result[target] = result[target], result[index]
-        else:
-            result.insert(target, result.pop(index))
+        result.insert(target, result.pop(index))
         self._update(result, target)
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
@@ -472,28 +505,21 @@ class GroupEditor(QuotaDialog):
             self.automatic = event.value
             self._sync_undo()
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        if event.input.id == "quota-position":
-            joined = self.query_one("#quota-group-members", SelectionList)
-            index = self.members.index(joined.selected[0]) if joined.selected else joined.highlighted
-            try:
-                self._reorder(index, "quota-move")
-            except (OSError, ValueError) as error:
-                self.query_one("#quota-edit-status", Static).update(Text(str(error)))
-
     def on_button_pressed(self, event: Button.Pressed) -> None:
         action = event.button.id
         joined = self.query_one("#quota-group-members", SelectionList)
         others = self.query_one("#quota-group-unjoined", SelectionList)
         try:
-            if action and action.startswith("quota-sort-"):
-                field, direction = action.removeprefix("quota-sort-").split("-")
-                mode = field + ("+" if direction == "asc" else "-")
+            if action == "quota-sort-apply":
+                mode = str(self.query_one("#quota-sort-mode", Select).value)
                 ordered, missing = sort_members(self.state.path.parent, self.members, mode)
                 current = self.members[joined.highlighted] if joined.highlighted is not None else None
                 self._update(ordered, ordered.index(current) if current else None)
                 en = self._lang() == "en"
-                label = SORT_MODES[mode][3 if en else 2]
+                label = next(
+                    (english if en else zh for key, zh, english in _SORT_LABELS if key == mode),
+                    mode,
+                )
                 note = " · Save to apply" if en else " · 保存后生效"
                 if missing:
                     note += f" · {missing} unknown last" if en else f" · {missing} 项未知置后"
@@ -517,7 +543,7 @@ class GroupEditor(QuotaDialog):
                     [name for name in self.members if name not in selected],
                     joined.highlighted,
                 )
-            elif action in {"quota-up", "quota-down", "quota-swap", "quota-move"}:
+            elif action in {"quota-up", "quota-down"}:
                 index = self.members.index(joined.selected[0]) if joined.selected else joined.highlighted
                 self._reorder(index, action)
             elif action == "quota-undo" and self.history:

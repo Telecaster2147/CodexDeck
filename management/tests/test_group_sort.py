@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 from test_panel import Harness, wait_for
 from test_panel import auto_state as auto_state
-from textual.widgets import Button
+from textual.widgets import Button, Select, SelectionList
 
 from codex_auto.config_ui import edit_group
 from codex_auto.group_sort import sort_members
@@ -73,21 +73,28 @@ def test_sort_buttons_undo_cancel_save(auto_state, size):
                 return app.screen
 
             editor = await edit()
-            buttons = editor.query("#quota-sort Button")
-            assert len(buttons) == 6
-            for key, first in [
-                ("w-asc", "north"), ("w-desc", "west"), ("h-desc", "north"),
-                ("h-asc", "west"), ("r-desc", "north"), ("r-asc", "west"),
+            joined = editor.query_one("#quota-group-members", SelectionList)
+            first_line = joined.render_line(0).text
+            assert "[ ]" in first_line and "▐" not in first_line and "▌" not in first_line
+            mode_select = editor.query_one("#quota-sort-mode", Select)
+            apply_btn = editor.query_one("#quota-sort-apply", Button)
+            for mode, first in [
+                ("w+", "north"), ("w-", "west"), ("h-", "north"),
+                ("h+", "west"), ("r-", "north"), ("r+", "west"),
             ]:
-                assert await pilot.click("#quota-sort-" + key)
+                mode_select.value = mode
+                apply_btn.press()
+                await pilot.pause()
                 assert editor.members[0] == first
             assert await pilot.click("#quota-undo")
             assert editor.members == ["north", "west"]
             assert all(b.region.bottom <= size[1] for b in editor.query(Button))
             await pilot.press("escape")
             assert RotationState(auto_state).groups["work"] == ["west", "north"]
-            await edit()
-            assert await pilot.click("#quota-sort-w-asc")
+            editor = await edit()
+            editor.query_one("#quota-sort-mode", Select).value = "w+"
+            await pilot.pause()
+            assert await pilot.click("#quota-sort-apply")
             assert await pilot.click("#quota-group-save")
             await wait_for(pilot, lambda: app.deck_task is None)
             assert RotationState(auto_state).groups["work"] == ["north", "west"]
