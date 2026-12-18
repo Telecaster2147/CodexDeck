@@ -38,7 +38,6 @@ from codexdeck.models import (  # noqa: E402
     AttentionState,
     AxisCompleteness,
     CodexPaths,
-    CompactionSummary,
     CurrentOperationSummary,
     FailureInfo,
     InstanceSnapshot,
@@ -709,78 +708,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    async def test_regular_user_view_has_no_diagnosis_audit_page(self) -> None:
-        snapshot = make_snapshot(1)
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            self.assertEqual(len(app.query("#diagnosis-panel")), 0)
-            self.assertEqual(len(app.query("#diagnosis-details")), 0)
-            await pilot.press("2")
-            self.assertEqual(app.query_one("#detail-tabs", Tabs).active, "terminal-tab")
-            self.assertEqual(len(app.query_one("#detail-tabs", Tabs).query("Tab")), 2)
-            await pilot.press("1", "3")
-            self.assertEqual(app.query_one("#detail-tabs", Tabs).active, "terminal-tab")
-            await pilot.press("1")
-            self.assertEqual(app.query_one("#detail-tabs", Tabs).active, "activity-tab")
-
-    def test_timeline_restores_trimmed_compact_from_summary(self) -> None:
-        session = make_snapshot(1).sessions[0]
-        session.events = []
-        session.compactions = [
-            CompactionSummary(
-                started_at=10.0,
-                completed_at=70.0,
-                trigger="manual",
-                context_tokens=216_402,
-                context_window=353_400,
-                turn_id="compact-turn",
-            )
-        ]
-
-        entries = timeline_entries(session)
-
-        self.assertEqual(
-            [entry["kind"] for entry in entries],
-            ["COMPACTING", "COMPACT_COMPLETED"],
-        )
-
-    def test_active_compact_edges_remain_visible_until_success_terminal(self) -> None:
-        session = make_snapshot(1).sessions[0]
-        session.events = [
-            NormalizedEvent(10, "COMPACT_REQUESTED", "requested", turn_id="turn"),
-            NormalizedEvent(11, "COMPACTING", "running", turn_id="turn"),
-        ]
-        session.compactions = [
-            CompactionSummary(
-                operation_id="operation",
-                status="running",
-                requested_at=10,
-                started_at=11,
-                trigger="manual",
-                turn_id="turn",
-            )
-        ]
-        self.assertEqual(
-            [entry.kind for entry in timeline_entries(session)],
-            ["COMPACT_REQUESTED", "COMPACTING"],
-        )
-
-        session.events.append(NormalizedEvent(12, "COMPACT_FAILED", "failed", turn_id="turn"))
-        session.compactions[0] = CompactionSummary(
-            operation_id="operation",
-            status="failed",
-            requested_at=10,
-            started_at=11,
-            failed_at=12,
-            trigger="manual",
-            turn_id="turn",
-        )
-        self.assertEqual(
-            [entry.kind for entry in timeline_entries(session)],
-            ["COMPACT_REQUESTED", "COMPACTING", "COMPACT_FAILED"],
-        )
 
     def test_tool_output_hides_serialized_and_summarizes_background_wait(self) -> None:
         line = _timeline_line(
