@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 from codexdeck.presentation.tui.theme import CUSTOM_THEMES, state_colors
 from test_panel import Harness, auto_state, rendered, snapshot, wait_for
 from test_panel import auto_state as auto_state
+from textual.app import App
 from textual.widgets import Button, DataTable, Static
 
 from codex_auto import cli, quota
@@ -20,6 +22,7 @@ from codex_auto.storage import write_auto_config
 from codexdeck_management import panel_data
 from codexdeck_management.groups import GroupEditor, GroupPicker
 from codexdeck_management.homes import CreateHomeDialog
+from codexdeck_management.panel import QuotaPage
 from codexdeck_management.panel_common import ChoiceDialog
 
 
@@ -417,5 +420,70 @@ def test_outside_group_highlight(auto_state, size, lang, label):
                 page._view = view
                 assert not page._cells(other)[0].style
                 assert label not in page._detail_renderable(other, full=True).plain
+
+    asyncio.run(run())
+
+
+def test_narrow_50x20_with_task_bar_and_empty_memberships(auto_state):
+    class ShellHarness(App):
+        CSS_PATH = QuotaPage.CSS_PATH
+        CSS = ".bar { height: 1; }"
+
+        def __init__(self, directory: Path) -> None:
+            super().__init__()
+            self.quota_page = QuotaPage(directory)
+            self.deck_active_homes = set()
+
+        def compose(self):
+            yield Static("Nav", classes="bar")
+            yield Static("Task running…", classes="bar")
+            yield self.quota_page
+            yield Static("Footer", classes="bar")
+
+    async def run():
+        app = ShellHarness(auto_state)
+        async with app.run_test(size=(50, 20)) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            detail_panel = page.query_one("#quota-detail-panel")
+            assert detail_panel.region.height >= 4
+            assert detail_panel.region.bottom <= 19
+            for button in page.query(Button):
+                if button.display:
+                    assert button.region.bottom <= 19, button.id
+                    assert button.region.right <= 50, button.id
+            # Select .codex (no group memberships) -> strip hidden when no other groups exist
+            RotationState(auto_state).delete_group("work")
+            page.refresh_page()
+            await pilot.pause()
+            assert not page.query_one("#quota-memberships").display
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("size", [(50, 20), (60, 22), (80, 24), (100, 30), (120, 36)])
+def test_table_no_horizontal_scroll_scope_bounded_and_compact_headers(auto_state, size):
+    for i in range(8):
+        (Path(os.environ["HOME"]) / ".multicodex" / f"extra-{i}").mkdir(parents=True)
+    state = RotationState(auto_state)
+    state.set_group("work", ["west", "north", *(f"extra-{i}" for i in range(6))], auto_join=True)
+    state.select("work")
+
+    async def run():
+        app = Harness(auto_state)
+        app.language = "en"
+        async with app.run_test(size=size) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            table = page.query_one(DataTable)
+            for target_group in ("work", None):
+                page.browse_group(target_group)
+                await pilot.pause()
+                assert table.max_scroll_x == 0, (size, target_group, table.max_scroll_x)
+                scope = page.query_one("#quota-batch-scope", Static)
+                assert scope.region.right <= scope.parent.content_region.right
+                headers = [str(col.label) for col in table.ordered_columns]
+                if size[0] < 80:
+                    assert headers[2] == "5h" and headers[3] == "Week"
 
     asyncio.run(run())
