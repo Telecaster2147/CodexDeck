@@ -25,3 +25,26 @@ class EventReuseTests(unittest.TestCase):
         published = freeze_value(machine.events["session"])
         self.assertIs(first, published[0])
         self.assertEqual(published[1].metadata["files"], ("a", "b"))
+
+    def test_frozen_records_share_only_recursively_immutable_values(self):
+        from dataclasses import dataclass
+
+        from codexdeck.models import Confidence, Provenance
+
+        @dataclass(frozen=True)
+        class Record:
+            evidence: tuple[object, ...]
+
+        stable = Provenance("fixture", Confidence.HIGH)
+        safe = Record((stable, ("read", "only")))
+        self.assertIs(freeze_value(safe), safe)
+        pending = ["first"]
+        other = {"value": [1]}
+        raw = Record((stable, pending, other))
+        published = freeze_value(raw)
+        self.assertIsNot(published, raw)
+        self.assertIs(published.evidence[0], stable)
+        pending.append("second")
+        other["value"].append(2)
+        self.assertEqual(published.evidence[1:], (("first",), {"value": (1,)}))
+        self.assertIs(freeze_value(published), published)
