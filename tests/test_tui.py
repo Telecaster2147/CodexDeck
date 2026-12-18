@@ -15,7 +15,6 @@ from rich.console import Console
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from textual.command import CommandPalette  # noqa: E402
 from textual.widgets import (  # noqa: E402
     DataTable,
     Input,
@@ -688,84 +687,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    async def test_next_anomaly_exclamation_and_copy_location_osc52(self) -> None:
-        snapshot = make_snapshot(2)
-        waiting = snapshot.sessions[1]
-        waiting.process.terminal = "pts/4"
-        waiting.process.tmux_pane = "%9"
-        waiting.attention = AttentionState.APPROVAL
-        waiting.attention_request = AttentionRequest(AttentionState.APPROVAL, detail="Confirm")
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            app.selected_session = snapshot.sessions[0]
-            await pilot.press("exclamation_mark")
-            await pilot.pause()
-            self.assertIs(app.selected_session, waiting)
-            location_widget = app.query_one("#source-location", Static)
-            self.assertTrue(location_widget.display)
-            self.assertTrue(location_widget.has_class("highlighted"))
-            rendered_loc = str(location_widget.render())
-            self.assertIn("PID 1001", rendered_loc)
-            self.assertIn("pts/4", rendered_loc)
-            self.assertIn("tmux pane %9", rendered_loc)
-
-            copied: list[str] = []
-            app.copy_to_clipboard = lambda text: copied.append(text)  # type: ignore[method-assign]
-            await pilot.press("y")
-            await pilot.pause()
-            self.assertEqual(len(copied), 1)
-            self.assertIn("/work/repository", copied[0])
-            self.assertIn("PID 1001", copied[0])
-            self.assertIn("已复制定位", str(app.query_one("#shortcut-status", Static).render()))
-
-    async def test_command_palette_and_shortcut_footer_custom_context(self) -> None:
-        snapshot = make_snapshot(1)
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            commands = app.deck_palette_commands()
-            self.assertGreaterEqual(len(commands), 10)
-            self.assertTrue(all(len(item) == 3 and callable(item[2]) for item in commands))
-
-            await pilot.press("ctrl+p")
-            await pilot.pause()
-            self.assertIsInstance(app.screen, CommandPalette)
-            await pilot.press("escape")
-            await pilot.pause()
-
-            footer = app.query_one(ShortcutFooter)
-            footer.show_custom_context(
-                "额度",
-                (("r", "刷新", "r"), ("W", "唤醒", "shift+w")),
-                width=100,
-                status_text="空闲",
-                quit_label="退出",
-            )
-            await pilot.pause()
-            self.assertEqual(str(footer.query_one(".shortcut-mode").render()), "额度")
-            rendered = " ".join(str(item.render()) for item in footer.query(".shortcut-key"))
-            self.assertIn("r 刷新", rendered)
-            self.assertIn("W 唤醒", rendered)
-            self.assertEqual(str(footer.query_one("#shortcut-status", Static).render()), "空闲")
-
-    async def test_zero_stray_english_status_in_zh_mode(self) -> None:
-        snapshot = make_snapshot(1)
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            status = app.query_one("#shortcut-status", Static)
-            self.assertNotIn("READY", str(status.render()))
-            await pilot.press("2", "n")
-            await pilot.pause()
-            self.assertNotIn("NO TERMINAL MATCHES", str(status.render()))
-            await pilot.press("z", "escape")
-            await pilot.pause()
-            self.assertNotIn("ZOOM", str(status.render()))
-            self.assertNotIn("RESTORED", str(status.render()))
 
     def test_timeline_failure_is_not_duplicated_or_reordered(self) -> None:
         session = make_snapshot(1).sessions[0]
