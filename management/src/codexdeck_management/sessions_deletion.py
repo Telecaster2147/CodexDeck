@@ -9,9 +9,10 @@ import sqlite3
 import time
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
-from .sessions_scope import check_local_databases
-from .sessions_store import ThreadRecord, find_history_dbs
+from .sessions_scope import check_local_databases, scan_codex_processes
+from .sessions_store import ThreadRecord, find_history_dbs, open_sqlite_ro
 
 
 class ProgressReporter:
@@ -220,3 +221,86 @@ def order_targets_for_deletion(targets: list[ThreadRecord]) -> list[ThreadRecord
         return (6, -_fork_depth(rec.id, set()), -rec.updated_at, rec.id)
 
     return sorted(targets, key=_sort_key)
+
+
+def _reconcile_deletions(
+    codex_home: Path,
+    state_db: Path,
+    progress: ProgressReporter,
+    rpc_deleted: list[str],
+    cascaded_deleted: list[str],
+    rpc_failed: list[tuple[ThreadRecord, str]],
+    aborted_reason: str | None,
+) -> dict[str, Any]:
+    # Check which targeted IDs still remain in state_*.sqlite after official RPC
+    conn = open_sqlite_ro(state_db)
+    try:
+        remaining_ids = {
+            r[0]
+            for r in conn.execute("SELECT id FROM threads")
+        }
+    finally:
+        conn.close()
+
+    # Handle missing-file ghost threads or residual rows that official RPC couldn't remove
+    fallback_candidates: list[str] = []
+    still_failed: list[dict[str, str]] = []
+    for rec, err_msg in rpc_failed:
+        if rec.id not in remaining_ids:
+            cascaded_deleted.append(rec.id)
+        elif not rec.rollout_exists and not aborted_reason:
+            fallback_candidates.append(rec.id)
+        else:
+            still_failed.append({"id": rec.id, "error": err_msg})
+
+    # Also clean up residual spawn edges / session_index entries for rpc_deleted IDs if any remain
+    all_rpc_and_cascaded = list(dict.fromkeys(rpc_deleted + cascaded_deleted))
+    residual_after_rpc = [tid for tid in all_rpc_and_cascaded if tid in remaining_ids]
+    fallback_all = list(dict.fromkeys(fallback_candidates + residual_after_rpc))
+
+    fallback_deleted: list[str] = []
+    if fallback_all:
+        running = scan_codex_processes(codex_home)
+        if running and fallback_candidates:
+            for tid in fallback_candidates:
+                still_failed.append(
+                    {
+                        "id": tid,
+                        "error": f"官方 RPC 无法删除缺文件幽灵会话，且检测到运行中的 Codex 进程 {running}，已跳过本地 SQLite 清理。",
+                    }
+                )
+        else:
+            cleanup_sqlite_fallback(codex_home, state_db, fallback_all)
+            fallback_deleted = fallback_all
+
+    # Also strip deleted IDs from session_index.jsonl if official RPC left them behind
+    all_deleted = set(all_rpc_and_cascaded) | set(fallback_deleted)
+    idx_path = codex_home / "session_index.jsonl"
+    if idx_path.is_file() and all_deleted:
+        kept: list[str] = []
+        changed = False
+        for line in idx_path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True):
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                kept.append(line)
+                continue
+            if obj.get("id") in all_deleted:
+                changed = True
+                continue
+            kept.append(line)
+        if changed:
+            tmp = idx_path.with_suffix(".jsonl.tmp")
+            tmp.write_text("".join(kept), encoding="utf-8")
+            os.replace(tmp, idx_path)
+
+    progress.finish_line()
+    progress.note("[2/2 收尾] 校验完成。")
+
+    return {
+        "deleted": len(all_deleted),
+        "rpc_deleted": len(set(rpc_deleted) - set(residual_after_rpc)),
+        "cascaded_skipped": len(set(cascaded_deleted) - set(residual_after_rpc)),
+        "fallback_deleted": len(fallback_deleted),
+        "failed": still_failed,
+    }
