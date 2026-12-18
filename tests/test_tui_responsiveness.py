@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 import unittest
 from dataclasses import replace
@@ -53,17 +54,26 @@ class ResponsivenessEvidenceTests(unittest.IsolatedAsyncioTestCase):
         app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
         samples: list[ResponsivenessSample] = []
 
+        def measure_lag():
+            # Schedule before dispatch to capture synchronous work delaying the next loop turn.
+            loop = asyncio.get_running_loop()
+            ready = loop.create_future()
+            start = loop.time()
+            loop.call_soon(lambda: ready.set_result(loop.time() - start))
+            return ready
+
         async with app.run_test(size=(120, 30)) as pilot:
             await pilot.pause()
             navigation = app.query_one("#session-list", ListView)
 
             refreshed = make_snapshot(20)
             refreshed.sessions[0].events = [
-                NormalizedEvent(float(index), "MODEL_PROGRESS", f"burst {index}")
+                NormalizedEvent(float(index), "WARNING", "warning", detail=f"burst {index}")
                 for index in range(100)
             ]
             focused = app.focused
             scroll_y = navigation.scroll_y
+            lag = measure_lag()
             started = time.perf_counter()
             app._apply_snapshot(refreshed)
             await pilot.pause()
@@ -72,15 +82,20 @@ class ResponsivenessEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 ResponsivenessSample(
                     "rollout_burst",
                     elapsed,
-                    0.0,
+                    await lag,
                     elapsed,
                     focus_stable=app.focused is focused,
                     scroll_stable=navigation.scroll_y == scroll_y,
                     follow_stable=app.follow,
+                    visible_update=any(
+                        "burst 99" in line.text
+                        for line in app.query_one("#activity-panel", RichLog).lines
+                    ),
                 )
             )
 
             before_key = app.selected_key
+            lag = measure_lag()
             started = time.perf_counter()
             await pilot.press("down")
             await pilot.pause()
@@ -89,7 +104,7 @@ class ResponsivenessEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 ResponsivenessSample(
                     "navigation_update",
                     key_elapsed,
-                    0.0,
+                    await lag,
                     key_elapsed,
                     key_to_visible_seconds=key_elapsed,
                     visible_update=app.selected_key != before_key,
@@ -106,13 +121,18 @@ class ResponsivenessEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 chunks=(TerminalChunk("chunk-1", 1.0, text="ready\n"),),
             )
             terminal_snapshot = make_snapshot(20)
-            terminal_snapshot.sessions[0].terminal_sessions = [terminal]
+            selected = next(
+                i for i, session in enumerate(terminal_snapshot.sessions)
+                if session.key == app.selected_session.key
+            )
+            terminal_snapshot.sessions[selected].terminal_sessions = [terminal]
+            lag = measure_lag()
             started = time.perf_counter()
             app._apply_snapshot(terminal_snapshot)
             await pilot.press("3")
             await pilot.pause()
             terminal_snapshot_2 = make_snapshot(20)
-            terminal_snapshot_2.sessions[0].terminal_sessions = [
+            terminal_snapshot_2.sessions[selected].terminal_sessions = [
                 replace(
                     terminal,
                     chunks=terminal.chunks
@@ -127,13 +147,14 @@ class ResponsivenessEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 ResponsivenessSample(
                     "terminal_append",
                     terminal_elapsed,
-                    0.0,
+                    await lag,
                     terminal_elapsed,
                     visible_update=any("appended" in line.text for line in output.lines),
                 )
             )
 
             focused = app.focused
+            lag = measure_lag()
             started = time.perf_counter()
             await pilot.resize_terminal(80, 24)
             await pilot.pause()
@@ -144,7 +165,7 @@ class ResponsivenessEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 ResponsivenessSample(
                     "narrow_resize",
                     resize_elapsed,
-                    0.0,
+                    await lag,
                     resize_elapsed,
                     focus_stable=app.focused is focused,
                     visible_update=app.size.width == 120,
@@ -155,12 +176,15 @@ class ResponsivenessEvidenceTests(unittest.IsolatedAsyncioTestCase):
         # overhead while still failing a visible two-second freeze.
         report = ResponsivenessReport(
             0.1,
-            correctness_passed=True,
+            correctness_passed=all(
+                sample.visible_update and sample.focus_stable and sample.scroll_stable
+                and sample.follow_stable for sample in samples
+            ),
             samples=tuple(samples),
             failure_multiplier=20.0,
         )
         payload = report.as_dict()
-        self.assertEqual(payload["correctness"], "PASS")
+        self.assertEqual(payload["correctness"], "PASS", samples)
         self.assertEqual(
             {sample["scenario"] for sample in payload["samples"]},
             {"rollout_burst", "navigation_update", "terminal_append", "narrow_resize"},
