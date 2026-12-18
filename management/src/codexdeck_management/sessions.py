@@ -44,12 +44,15 @@ from codexdeck_management import thread_names
 
 from . import sessions_delete_journal, sessions_delete_recovery
 from .sessions_catalog import _rollout_metadata as _rollout_metadata
+from .sessions_catalog import classified_libraries as classified_libraries
 from .sessions_catalog import (
+    collect_descendant_subagents,
     home_map,
     indexed_rollout,
 )
 from .sessions_catalog import library_key as library_key
 from .sessions_catalog import load_sessions as load_sessions
+from .sessions_catalog import read_libraries as read_libraries
 from .sessions_catalog import session_catalogs as session_catalogs
 from .sessions_catalog import session_files as session_files
 from .sessions_delete_guard import check_approval, raw_pointers, verified_paths
@@ -85,61 +88,6 @@ from .sessions_store import fmt_ts as fmt_ts
 from .sessions_store import local_state_db as local_state_db
 from .sessions_store import open_sqlite_ro as open_sqlite_ro
 from .sessions_store import resolve_codex_bin as resolve_codex_bin
-
-
-def read_libraries(homes, catalogs):
-    # Each Home retains its own SQLite classification and original path spelling.
-    return {home: load_sessions(home, catalog=catalogs[home])
-            for home in homes if local_state_db(home) is not None}
-
-
-def collect_descendant_subagents(
-    root_id: str,
-    records_by_id: dict[str, ThreadRecord],
-    children_map: dict[str, list[str]],
-    *,
-    include_sidechats: bool = False,
-) -> list[tuple[int, ThreadRecord]]:
-    """Return list of (depth, ThreadRecord) for active descendant subagents of root_id."""
-    results: list[tuple[int, ThreadRecord]] = []
-    visited: set[str] = {root_id}
-    queue: deque[tuple[str, int]] = deque()
-    for cid in children_map.get(root_id, ()):
-        queue.append((cid, 1))
-
-    # Optionally include sidechats attached to root_id or any of its descendants
-    attached_by_parent: dict[str, list[str]] = {}
-    if include_sidechats:
-        for rec in records_by_id.values():
-            if rec.attached_thread_parent_id and rec.archived == 0:
-                attached_by_parent.setdefault(rec.attached_thread_parent_id, []).append(rec.id)
-        for sid in attached_by_parent.get(root_id, ()):
-            queue.append((sid, 1))
-
-    while queue:
-        cid, depth = queue.popleft()
-        if cid in visited:
-            continue
-        visited.add(cid)
-        rec = records_by_id.get(cid)
-        if rec is None:
-            continue
-        if rec.archived == 0 and (
-            rec.category == "subagent"
-            or (rec.category == "ghost" and rec.thread_source == "subagent")
-            or (include_sidechats and rec.category == "sidechat")
-        ):
-            results.append((depth, rec))
-        for nxt in children_map.get(cid, ()):
-            if nxt not in visited:
-                queue.append((nxt, depth + 1))
-        if include_sidechats:
-            for sid in attached_by_parent.get(cid, ()):
-                if sid not in visited:
-                    queue.append((sid, depth + 1))
-
-    results.sort(key=lambda item: (item[0], -item[1].updated_at, item[1].id))
-    return results
 
 
 class AmbiguousTargetError(ValueError):
@@ -1051,14 +999,6 @@ def _category_counts(records: list[ThreadRecord], *, empty: bool = False) -> dic
         stats[rec.category]["count"] += 1
         stats[rec.category]["bytes"] += rec.rollout_size
     return stats
-
-
-def classified_libraries(homes, catalogs):
-    from .sessions_empty import classify
-
-    libraries = read_libraries(homes, catalogs)
-    empty_paths = classify(homes, catalogs, libraries)
-    return libraries, empty_paths
 
 
 def _listed(records, args):

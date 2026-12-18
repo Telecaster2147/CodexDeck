@@ -13,7 +13,7 @@ from typing import Any
 
 from .sessions_rollouts import RolloutHeader, read_rollout_header, rollout_version
 from .sessions_scope import SHARED_SESSION_DIRS
-from .sessions_store import ThreadRecord, find_state_db, open_sqlite_ro
+from .sessions_store import ThreadRecord, find_state_db, local_state_db, open_sqlite_ro
 
 
 def _rollout_metadata(rollout_path: Path | None) -> dict[str, Any]:
@@ -128,6 +128,12 @@ def session_catalogs(homes, *, seed=None):
 
 def library_key(home):
     return tuple((home / name).resolve() for name in SHARED_SESSION_DIRS)
+
+
+def read_libraries(homes, catalogs):
+    # Each Home retains its own SQLite classification and original path spelling.
+    return {home: load_sessions(home, catalog=catalogs[home])
+            for home in homes if local_state_db(home) is not None}
 
 
 def indexed_rollout(raw: str, candidates: list[tuple[Path, bool]]) -> tuple[Path | None, bool | None]:
@@ -335,3 +341,60 @@ def load_sessions(codex_home: Path, *, catalog=None) -> tuple[Path, list[ThreadR
             )
         )
     return state_db, records, children_map, parents_map
+
+
+def collect_descendant_subagents(
+    root_id: str,
+    records_by_id: dict[str, ThreadRecord],
+    children_map: dict[str, list[str]],
+    *,
+    include_sidechats: bool = False,
+) -> list[tuple[int, ThreadRecord]]:
+    """Return list of (depth, ThreadRecord) for active descendant subagents of root_id."""
+    results: list[tuple[int, ThreadRecord]] = []
+    visited: set[str] = {root_id}
+    queue: deque[tuple[str, int]] = deque()
+    for cid in children_map.get(root_id, ()):
+        queue.append((cid, 1))
+
+    # Optionally include sidechats attached to root_id or any of its descendants
+    attached_by_parent: dict[str, list[str]] = {}
+    if include_sidechats:
+        for rec in records_by_id.values():
+            if rec.attached_thread_parent_id and rec.archived == 0:
+                attached_by_parent.setdefault(rec.attached_thread_parent_id, []).append(rec.id)
+        for sid in attached_by_parent.get(root_id, ()):
+            queue.append((sid, 1))
+
+    while queue:
+        cid, depth = queue.popleft()
+        if cid in visited:
+            continue
+        visited.add(cid)
+        rec = records_by_id.get(cid)
+        if rec is None:
+            continue
+        if rec.archived == 0 and (
+            rec.category == "subagent"
+            or (rec.category == "ghost" and rec.thread_source == "subagent")
+            or (include_sidechats and rec.category == "sidechat")
+        ):
+            results.append((depth, rec))
+        for nxt in children_map.get(cid, ()):
+            if nxt not in visited:
+                queue.append((nxt, depth + 1))
+        if include_sidechats:
+            for sid in attached_by_parent.get(cid, ()):
+                if sid not in visited:
+                    queue.append((sid, depth + 1))
+
+    results.sort(key=lambda item: (item[0], -item[1].updated_at, item[1].id))
+    return results
+
+
+def classified_libraries(homes, catalogs):
+    from .sessions_empty import classify
+
+    libraries = read_libraries(homes, catalogs)
+    empty_paths = classify(homes, catalogs, libraries)
+    return libraries, empty_paths
