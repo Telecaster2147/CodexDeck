@@ -247,3 +247,8 @@ def scan_visibility_alignment(
         "rollout_errors": rollout_errors,
         "index_issues": index_issues,
     }
+
+
+def _split_active_archived(items: list[dict[str, Any]]) -> tuple[int, int]:
+    active = sum(1 for item in items if not item.get("archived"))
+    return active, len(items) - active

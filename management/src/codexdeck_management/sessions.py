@@ -104,6 +104,7 @@ from .sessions_store import resolve_codex_bin as resolve_codex_bin
 from .sessions_targets import filter_shared_targets as filter_shared_targets
 from .sessions_targets import recheck_deletion as recheck_deletion
 from .sessions_visibility import (
+    _split_active_archived,
     clean_session_index,
     detect_current_account_id,
     scan_visibility_alignment,
@@ -115,11 +116,6 @@ def cmd_vacuum(args: argparse.Namespace) -> int:
     from .sessions_vacuum import run
 
     return run(args)
-
-
-def _split_active_archived(items: list[dict[str, Any]]) -> tuple[int, int]:
-    active = sum(1 for item in items if not item.get("archived"))
-    return active, len(items) - active
 
 
 def cmd_align(args: argparse.Namespace, *, catalog=None) -> int:
