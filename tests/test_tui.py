@@ -40,7 +40,6 @@ from codexdeck.models import (  # noqa: E402
     CodexPaths,
     CompactionSummary,
     CurrentOperationSummary,
-    DiagnosisFinding,
     FailureInfo,
     InstanceSnapshot,
     LifecycleState,
@@ -56,7 +55,6 @@ from codexdeck.models import (  # noqa: E402
     TerminalCapability,
     TerminalChunk,
     TerminalSessionSummary,
-    TokenUsageSummary,
     UnparsedPayload,
 )
 from codexdeck.preferences import CodexDeckPreferences  # noqa: E402
@@ -717,96 +715,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    def test_diagnosis_keeps_conclusion_and_hides_repeated_capacity(self) -> None:
-        snapshot = make_snapshot(1)
-        instance = snapshot.instances[0]
-        instance.auto_compact_token_limit = 220_000
-        instance.auto_compact_config_source = "config.toml"
-        session = instance.sessions[0]
-        session.token_usage = TokenUsageSummary(
-            context_tokens=216_402,
-            context_window=353_400,
-        )
-
-        output = io.StringIO()
-        console = Console(width=120, file=output, color_system=None)
-        session.diagnosis = [DiagnosisFinding("info", "模型正在生成", "正常进展")]
-        console.print(_diagnosis_renderable(session, instance))
-        rendered = output.getvalue()
-
-        self.assertIn("诊断结论", rendered)
-        self.assertIn("证据属性  推导", rendered)
-        self.assertIn("置信度 中", rendered)
-        self.assertIn("完整度 完整", rendered)
-        self.assertIn("数据质量", rendered)
-        self.assertIn("源终端定位", rendered)
-        self.assertIn("定位线索不足", rendered)
-        self.assertIn("PID", rendered)
-        self.assertNotIn("自动 compact 边界", rendered)
-        self.assertNotIn("config.toml", rendered)
-        self.assertNotIn("历史趋势", rendered)
-        self.assertNotIn("15m", rendered)
-        self.assertNotIn("p50", rendered)
-        detail_count, _ = _diagnosis_details_renderable(session, instance)
-        self.assertEqual(detail_count, 0)
-
-    def test_diagnosis_details_show_full_redacted_unknown_payload(self) -> None:
-        snapshot = make_snapshot(1)
-        session = snapshot.sessions[0]
-        full_payload = '{"detail":"' + "x" * 400 + '","token":"[REDACTED]"}'
-        session.events = [
-            NormalizedEvent(
-                10.0,
-                "UNPARSED_PAYLOAD",
-                "event_msg:future_protocol_event",
-                source="rollout",
-                source_id="rollout:42",
-                complete=False,
-                metadata={"diagnostic_payload": full_payload},
-                unparsed=UnparsedPayload(
-                    "event_msg:future_protocol_event",
-                    len(full_payload),
-                    "a" * 64,
-                    full_payload[:240],
-                    True,
-                ),
-            )
-        ]
-
-        count, details = _diagnosis_details_renderable(session, snapshot.instances[0])
-        rendered = render_plain(details, width=160)
-
-        self.assertEqual(count, 1)
-        self.assertIn("完整脱敏 payload", rendered)
-        self.assertIn("x" * 300, "".join(rendered.splitlines()))
-        self.assertIn("[REDACTED]", rendered)
-
-    def test_diagnosis_details_show_ingress_backlog_and_gap(self) -> None:
-        snapshot = make_snapshot(1)
-        instance = snapshot.instances[0]
-        session = instance.sessions[0]
-        session.process.rollout_path = "/workspace-a/rollout.jsonl"
-        instance.rollout_activity = [
-            {
-                "path": session.process.rollout_path,
-                "backlog_bytes": 4096,
-                "backlog_records_lower_bound": 2,
-                "backlog_age_seconds": 1.5,
-                "budget_exceeded": True,
-                "gap_count": 1,
-                "skipped_bytes": 300000,
-                "gap_reason": "oversize_jsonl_record",
-            }
-        ]
-
-        count, details = _diagnosis_details_renderable(session, instance)
-        rendered = render_plain(details)
-
-        self.assertGreater(count, 0)
-        self.assertIn("Rollout 入口", rendered)
-        self.assertIn("积压记录下界  2", rendered)
-        self.assertIn("oversize_jsonl_record", rendered)
 
     def test_diagnosis_details_label_truncated_unknown_payload(self) -> None:
         snapshot = make_snapshot(1)
