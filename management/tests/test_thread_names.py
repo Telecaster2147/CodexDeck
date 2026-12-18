@@ -101,3 +101,14 @@ def test_symlink_and_duplicate_rollouts_do_not_leak_names(peers):
     (root / "sessions" / f"rollout-other-{MAIN}.jsonl").touch()
     names.prepare(target, MAIN)
     assert read(target) is None
+
+
+def test_incremental_batch_stops_on_external_rename(peers):
+    root, target, _ = peers
+    checkpoint = names.AppendCheckpoint(target, {})
+    entry = names.history(root)[MAIN][-1]
+    names.append_name(target, entry, None, checkpoint=checkpoint)
+    put(target, "concurrent edit", 24)
+    with pytest.raises(ValueError, match="索引已变化"):
+        names.append_name(target, {**entry, "id": "next"}, None, checkpoint=checkpoint)
+    assert names.history(target)[MAIN][-1]["thread_name"] == "concurrent edit"

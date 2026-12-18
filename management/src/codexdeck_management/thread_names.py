@@ -68,7 +68,27 @@ def resolve(histories):
     return winners
 
 
-def append_name(home, entry, expected):
+def _signature(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+class AppendCheckpoint:
+    """Reuse only our own verified appends within a locked batch of distinct IDs."""
+
+    def __init__(self, home, previous):
+        path = home / "session_index.jsonl"
+        self.signature = None
+        if path.exists():
+            info = path.lstat()
+            if history(home) != previous or _signature(path.lstat()) != _signature(info):
+                raise ValueError("会话索引已变化")
+            self.signature = _signature(info)
+        elif previous:
+            raise ValueError("会话索引已变化")
+        self.written = set()
+
+
+def append_name(home, entry, expected, *, checkpoint=None):
     path = home / "session_index.jsonl"
     fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     with os.fdopen(fd, "a+b"):
@@ -76,22 +96,33 @@ def append_name(home, entry, expected):
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
             raise ValueError("会话名称索引必须是独立的本地文件")
         tid = entry["id"]
-        if history(home, tid).get(tid, [None])[-1] != expected:
-            raise ValueError("名称已被其他窗口修改")
+        if checkpoint is not None and checkpoint.signature is None and info.st_size:
+            raise ValueError("会话索引已变化")
+        if checkpoint is None or tid in checkpoint.written:
+            if history(home, tid).get(tid, [None])[-1] != expected:
+                raise ValueError("名称已被其他窗口修改")
+        elif checkpoint.signature is not None and checkpoint.signature != _signature(info):
+            raise ValueError("会话索引已变化")
         if not os.path.samestat(info, path.lstat()) or os.fstat(fd).st_size != info.st_size:
             raise ValueError("会话索引已变化")
         prefix = b"\n" if info.st_size and os.pread(fd, 1, info.st_size - 1) != b"\n" else b""
         data = prefix + json.dumps(entry, ensure_ascii=False).encode() + b"\n"
         if os.write(fd, data) != len(data):
             raise OSError("会话名称记录未完整写入")
+        if checkpoint is not None:
+            current = os.fstat(fd)
+            if current.st_size != info.st_size + len(data):
+                raise ValueError("会话索引已变化")
+            checkpoint.signature = _signature(current)
+            checkpoint.written.add(tid)
 
 
-def update_one(home: Path, db, entry, expected):
+def update_one(home: Path, db, entry, expected, *, checkpoint=None):
     """Append only this ID. Never replace a live JSONL or manufacture a thread."""
     name, tid = entry["thread_name"], entry["id"]
     if db is None:
         if expected != entry:
-            append_name(home, entry, expected)
+            append_name(home, entry, expected, checkpoint=checkpoint)
         return
     if db.is_symlink() or not db.is_file() or db.stat().st_nlink != 1:
         raise ValueError("会话数据库必须是独立的本地文件")
@@ -103,7 +134,7 @@ def update_one(home: Path, db, entry, expected):
         ):
             raise ValueError("数据库与本地名称索引不一致")
         if expected != entry:
-            append_name(home, entry, expected)
+            append_name(home, entry, expected, checkpoint=checkpoint)
         if row and row[0] != name:
             conn.execute("UPDATE threads SET name=? WHERE id=?", (name, tid))
 
