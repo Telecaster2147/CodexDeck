@@ -343,12 +343,7 @@ def indexed_rollout(raw: str, candidates: list[tuple[Path, bool]]) -> tuple[Path
     return None, None
 
 
-def load_sessions(codex_home: Path, *, catalog=None) -> tuple[Path, list[ThreadRecord], dict[str, list[str]], dict[str, list[str]]]:
-    """Load and classify all threads from state_*.sqlite.
-
-    Returns (state_db_path, threads, children_map, parents_map).
-    """
-    state_db = find_state_db(codex_home)
+def _thread_rows(state_db: Path):
     conn = open_sqlite_ro(state_db)
     try:
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(threads)")}
@@ -390,6 +385,16 @@ def load_sessions(codex_home: Path, *, catalog=None) -> tuple[Path, list[ThreadR
                 parents_map.setdefault(c_id, []).append(p_id)
     finally:
         conn.close()
+    return raw_rows, children_map, parents_map
+
+
+def load_sessions(codex_home: Path, *, catalog=None) -> tuple[Path, list[ThreadRecord], dict[str, list[str]], dict[str, list[str]]]:
+    """Load and classify all threads from state_*.sqlite.
+
+    Returns (state_db_path, threads, children_map, parents_map).
+    """
+    state_db = find_state_db(codex_home)
+    raw_rows, children_map, parents_map = _thread_rows(state_db)
 
     files = session_files(codex_home) if catalog is None else catalog
     # First pass: determine raw category & rollout file presence
