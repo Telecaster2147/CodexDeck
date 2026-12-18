@@ -10,7 +10,7 @@ from test_sessions import MAIN, OLD, library
 from textual.app import App, ComposeResult
 from textual.widgets import Button, Checkbox, Input, Select, Static
 
-from codexdeck_management import clean, sessions, sessions_guards, tasks
+from codexdeck_management import clean, sessions, sessions_guards, sessions_scope, tasks
 from codexdeck_management import maintenance_backend as backend
 from codexdeck_management.maintenance import MaintenancePage, PlanScreen
 
@@ -25,7 +25,7 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(codex))
     monkeypatch.setenv("CODEX_APP_SERVER_EXECUTABLE", "/bin/false")
     monkeypatch.delenv("CODEX_SQLITE_HOME", raising=False)
-    monkeypatch.setattr(sessions, "scan_codex_homes", lambda homes: {home: [] for home in homes})
+    monkeypatch.setattr(sessions_scope, "scan_codex_homes", lambda homes: {home: [] for home in homes})
     monkeypatch.setattr(sessions_guards, "quota_lock_path", lambda: auto / "home-wake.lock")
     monkeypatch.setattr(tasks, "AUTO_DIR", auto)
     return library(tmp_path, 2)
@@ -82,7 +82,7 @@ def test_combination_stops_after_clean_when_client_opens(sandbox, monkeypatch):
 
     monkeypatch.setattr(clean, "inspect_cleanup", lambda *_: inspection)
     monkeypatch.setattr(clean, "execute_cleanup", stop)
-    monkeypatch.setattr(sessions, "scan_codex_homes",
+    monkeypatch.setattr(sessions_scope, "scan_codex_homes",
                         lambda homes: {home: [(55, "client")] if busy else [] for home in homes})
     plans = backend.preview([{"op": "clean"}, {"op": "sync"}, {"op": "align"}])
     assert all(not plan["issues"] for plan in plans)

@@ -135,7 +135,7 @@ def test_purge_preserves_newer_history_before_removing_local_images(tmp_path, mo
     from test_history_space import TID, image_fixture
     from test_history_space import homes as fixture
 
-    from codexdeck_management import sessions
+    from codexdeck_management import sessions, sessions_history
 
     library = fixture.__wrapped__(tmp_path, monkeypatch)
     primary, _, child = library
@@ -144,7 +144,7 @@ def test_purge_preserves_newer_history_before_removing_local_images(tmp_path, mo
     (child / "generated_images").mkdir()
     (child / "generated_images" / "local.png").write_bytes(b"image")
     monkeypatch.setattr(homes, "codex_home_in_use", lambda home: None)
-    monkeypatch.setattr(sessions, "resolve_codex_bin", lambda *_: None)
+    monkeypatch.setattr(sessions_history, "resolve_codex_bin", lambda *_: None)
 
     def preserve(command, **kw):
         return Mock(returncode=sessions.main(command[3:]), stderr="")

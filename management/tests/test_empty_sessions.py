@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 from test_sessions import library
 
-from codexdeck_management import sessions, sessions_empty
+from codexdeck_management import sessions, sessions_empty, sessions_scope
 
 EMPTY = str(UUID(int=100 << 105))
 
@@ -53,7 +53,7 @@ def pair(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
     monkeypatch.delenv("CODEX_SQLITE_HOME", raising=False)
-    monkeypatch.setattr(sessions, "scan_codex_homes", lambda homes: {home: [] for home in homes})
+    monkeypatch.setattr(sessions_scope, "scan_codex_homes", lambda homes: {home: [] for home in homes})
     first, second = library(tmp_path, 2)
     for name in ("sessions", "archived_sessions"):
         (second / name).symlink_to(first / name)
@@ -161,7 +161,7 @@ def test_new_or_busy_or_changed_thread_cannot_be_pruned(pair, monkeypatch, capsy
         assert sessions.main(["prune-empty", "-e"]) == 2
     assert path.exists()
     with monkeypatch.context() as patch:
-        patch.setattr(sessions, "scan_codex_homes", lambda _: {second: [(10, "client")]})
+        patch.setattr(sessions_scope, "scan_codex_homes", lambda _: {second: [(10, "client")]})
         assert sessions.main(["prune-empty", "-e"]) == 2
     assert path.exists()
     args = sessions.parse_command(["prune-empty", "-e"])

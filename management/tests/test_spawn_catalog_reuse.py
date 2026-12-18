@@ -7,6 +7,7 @@ import pytest
 from test_sessions import CHILD, MAIN, library, sessions  # noqa: F401
 
 from codexdeck_management import sessions as backend
+from codexdeck_management import sessions_catalog, sessions_spawn
 
 pytestmark = pytest.mark.usefixtures("sessions")
 
@@ -28,7 +29,7 @@ def test_scoped_spawn_read_limits_rows_and_keeps_external_parent(tmp_path):
 
 def test_resume_scans_each_header_once_without_a_subagent(tmp_path, monkeypatch, capsys):
     library(tmp_path, 1, size=50)
-    read = backend.read_rollout_header
+    read = sessions_catalog.read_rollout_header
     opened = Counter()
     scan = backend.session_files
     scans = []
@@ -41,8 +42,8 @@ def test_resume_scans_each_header_once_without_a_subagent(tmp_path, monkeypatch,
         scans.append(home)
         return scan(home, **kwargs)
 
-    monkeypatch.setattr(backend, "read_rollout_header", count)
-    monkeypatch.setattr(backend, "session_files", count_scan)
+    monkeypatch.setattr(sessions_catalog, "read_rollout_header", count)
+    monkeypatch.setattr(sessions_spawn, "session_files", count_scan)
     assert backend.main(["repair-spawn-index", MAIN, "-e", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["edges"] == 0
     assert len(opened) == 50 and set(opened.values()) == {1}
@@ -84,7 +85,7 @@ def test_spawn_rechecks_file_generation_and_tree_under_writer_lock(tmp_path, mon
                     (child.parent / "rollout-other.jsonl").write_text(json.dumps(row))
             yield
 
-    monkeypatch.setattr(backend, "lock_thread_writer", mutate)
+    monkeypatch.setattr(sessions_spawn, "lock_thread_writer", mutate)
     assert backend.main(["--codex-home", str(target), "repair-spawn-index", MAIN, "-e"]) == (
         0 if mutation == "append" else 2
     )

@@ -7,6 +7,7 @@ from test_sessions import CHILD, MAIN, OLD, library
 from test_sessions import sessions as sessions
 
 from codexdeck_management import sessions as backend
+from codexdeck_management import sessions_prune, sessions_scope
 
 pytestmark = pytest.mark.usefixtures("sessions")
 
@@ -37,7 +38,7 @@ def test_current_external_shared_home_is_checked_but_independent_copy_is_ignored
     for name in backend.SHARED_SESSION_DIRS:
         (external / name).symlink_to(first / name)
     monkeypatch.setenv("CODEX_HOME", str(external))
-    monkeypatch.setattr(backend, "scan_codex_homes",
+    monkeypatch.setattr(sessions_scope, "scan_codex_homes",
                         lambda homes: {h: [(91, "mock client")] if h == external else [] for h in homes})
     args = ["--codex-home", str(first), "delete", OLD, "--json"]
     assert backend.main(args) == 0
@@ -92,7 +93,7 @@ def test_unapproved_relation_blocks_parent_deletion(tmp_path, capsys, evidence):
 def test_missing_native_does_not_align_unrelated_rows(tmp_path, monkeypatch):
     [first] = library(tmp_path, 1)
     update(first, "UPDATE threads SET rollout_path='stale' WHERE id=?", (MAIN,))
-    monkeypatch.setattr(backend, "resolve_codex_bin", lambda *_args: None)
+    monkeypatch.setattr(sessions_prune, "resolve_codex_bin", lambda *_args: None)
     assert backend.main(["delete", OLD, "-e", "--json"]) == 2
     assert row(first, MAIN) == ("stale",) and row(first, OLD)
 

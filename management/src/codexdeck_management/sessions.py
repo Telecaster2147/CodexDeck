@@ -28,6 +28,7 @@ from codexdeck.xdg import private_directory
 from . import sessions_delete_journal, sessions_delete_recovery
 from .sessions_catalog import _rollout_metadata as _rollout_metadata
 from .sessions_catalog import classified_libraries as classified_libraries
+from .sessions_catalog import home_map as home_map
 from .sessions_catalog import library_key as library_key
 from .sessions_catalog import load_sessions as load_sessions
 from .sessions_catalog import read_libraries as read_libraries
@@ -50,6 +51,7 @@ from .sessions_history import (
 from .sessions_history import cmd_repair_spawn_index as cmd_repair_spawn_index
 from .sessions_history import extends_history as extends_history
 from .sessions_history import history_layout as history_layout
+from .sessions_history import projection_position as projection_position
 from .sessions_index import align_thread_names as align_thread_names
 from .sessions_index import collect_thread_names as collect_thread_names
 from .sessions_index import import_missing_indexes as import_missing_indexes

@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 
 from codexdeck_management import sessions as backend
-from codexdeck_management import sessions_guards
+from codexdeck_management import sessions_catalog, sessions_guards, sessions_scope
 
 scan_codex_homes = backend.scan_codex_homes
 MAIN, CHILD, OLD = (str(UUID(int=i)) for i in (1, 2, 3))
@@ -17,7 +17,7 @@ MAIN, CHILD, OLD = (str(UUID(int=i)) for i in (1, 2, 3))
 
 @pytest.fixture
 def sessions(tmp_path, monkeypatch):
-    monkeypatch.setattr(backend, "scan_codex_homes", lambda homes: {home: [] for home in homes})
+    monkeypatch.setattr(sessions_scope, "scan_codex_homes", lambda homes: {home: [] for home in homes})
     monkeypatch.setattr(sessions_guards, "quota_lock_path", lambda: tmp_path / "auto/home-wake.lock")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
@@ -103,7 +103,7 @@ def test_sync_align_and_prune(tmp_path, sessions, monkeypatch, capsys):
         scans.append(home)
         return original(home)
 
-    monkeypatch.setitem(sessions, "session_files", scan)
+    monkeypatch.setattr(sessions_catalog, "session_files", scan)
     capsys.readouterr()
     assert main(["list", "--all-homes", "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
@@ -162,9 +162,9 @@ def test_guard_hardlink_and_busy_home(tmp_path, sessions, monkeypatch):
     (proc / "environ").write_bytes(f"CODEX_HOME={homes[1]}".encode())
     matches = scan_codex_homes(homes, proc.parent)
     assert not matches[homes[0]] and matches[homes[1]][0][0] == 91
-    monkeypatch.setitem(sessions, "scan_codex_homes", lambda _: matches)
+    monkeypatch.setattr(sessions_scope, "scan_codex_homes", lambda _: matches)
     assert sessions["main"](["sync", "-e"]) == 2
-    monkeypatch.setitem(sessions, "scan_codex_homes", lambda _: {})
+    monkeypatch.setattr(sessions_scope, "scan_codex_homes", lambda _: {})
     (tmp_path / "alias").hardlink_to(homes[1] / "state_5.sqlite")
     assert sessions["main"](["sync", "-e"]) == 2
     assert not (homes[1] / "sessions").exists()
@@ -220,7 +220,7 @@ def test_resume_repairs_one_tree_with_busy_peers_and_keeps_bulk_guard(tmp_path, 
             db.execute("CREATE UNIQUE INDEX child ON thread_spawn_edges(child_thread_id)")
             if home == target:
                 db.execute("DELETE FROM thread_spawn_edges")
-    monkeypatch.setitem(sessions, "scan_codex_homes",
+    monkeypatch.setattr(sessions_scope, "scan_codex_homes",
                         lambda homes: {h: [(123, "app-server")] for h in homes})
     run = sessions["main"]
     args = ["--codex-home", str(target), "repair-spawn-index"]

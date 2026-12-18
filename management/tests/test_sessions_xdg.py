@@ -2,7 +2,7 @@
 
 import json
 
-from codexdeck_management import clean, maintenance_backend, sessions
+from codexdeck_management import clean, maintenance_backend, sessions, sessions_goals
 
 
 def test_registry_and_maintenance_follow_state_and_preview_is_read_only(tmp_path, monkeypatch):
@@ -40,7 +40,7 @@ def test_goal_offsets_are_rebuildable_cache(tmp_path, monkeypatch):
         updated["sample"] = previous.get("sample", 0) + 1
         return {}
 
-    monkeypatch.setattr(sessions, "collect_goals", collect)
+    monkeypatch.setattr(sessions_goals, "collect_goals", collect)
     sessions.sync_goal_catalog([], {}, persist=False)
     assert not (tmp_path / "cache").exists()
     sessions.sync_goal_catalog([], {})

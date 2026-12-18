@@ -5,6 +5,7 @@ import pytest
 from test_sessions import OLD, library, sessions  # noqa: F401
 
 from codexdeck_management import sessions as backend
+from codexdeck_management import sessions_catalog, sessions_prune
 
 pytestmark = pytest.mark.usefixtures("sessions")
 
@@ -20,7 +21,8 @@ def test_prune_reuses_inventory_and_rechecks_new_dependencies(tmp_path, monkeypa
         loaded.append(home)
         return load(home, **kwargs)
 
-    monkeypatch.setattr(backend, "load_sessions", count)
+    monkeypatch.setattr(sessions_catalog, "load_sessions", count)
+    monkeypatch.setattr(sessions_prune, "load_sessions", count)
     args = backend.parse_command(["prune-archived", "--json"])
     _, _, targets = backend.plan_prune(args, "prune-archived", ("archived",))
     assert [row.id for row in targets] == [OLD]
