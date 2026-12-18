@@ -220,3 +220,49 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
             await pilot.press("h")
             rows = [item for item in app.query(NavigationItem) if item.kind == "session"]
             self.assertIn(parent.key, [item.session_key for item in rows])
+
+    async def test_refresh_preserves_log_scroll_focus_and_navigation_widgets(self) -> None:
+        snapshot = make_snapshot(1)
+        snapshot.sessions[0].events = [
+            NormalizedEvent(float(index), "WARNING", f"Event {index}", "detail")
+            for index in range(80)
+        ]
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 24)) as pilot:
+            await pilot.pause()
+            log = app.query_one("#activity-panel", RichLog)
+            log.focus()
+            log.scroll_to(y=8, animate=False, immediate=True)
+            await pilot.pause()
+            self.assertFalse(log.is_vertical_scroll_end)
+            previous_scroll_y = log.scroll_y
+            previous_navigation = tuple(app.query(NavigationItem))
+
+            refreshed = make_snapshot(1)
+            refreshed.sessions[0].events = [
+                NormalizedEvent(float(index), "WARNING", f"Event {index}", "detail")
+                for index in range(81)
+            ]
+            app._apply_snapshot(refreshed)
+            await pilot.pause()
+
+            self.assertEqual(log.scroll_y, previous_scroll_y)
+            self.assertIs(app.focused, log)
+            self.assertEqual(tuple(app.query(NavigationItem)), previous_navigation)
+            self.assertFalse(log.is_vertical_scroll_end)
+
+            await pilot.resize_terminal(100, 24)
+            await pilot.pause(0.1)
+            self.assertEqual(log.scroll_x, 0)
+            self.assertEqual(log.scroll_y, previous_scroll_y)
+            self.assertFalse(log.show_horizontal_scrollbar)
+            self.assertFalse(log.is_vertical_scroll_end)
+
+            log.scroll_end(animate=False, immediate=True, x_axis=False)
+            await pilot.pause()
+            self.assertTrue(log.is_vertical_scroll_end)
+            await pilot.resize_terminal(96, 24)
+            await pilot.pause(0.1)
+            self.assertEqual(log.scroll_x, 0)
+            self.assertTrue(log.is_vertical_scroll_end)
