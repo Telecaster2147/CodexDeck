@@ -4,16 +4,30 @@ from __future__ import annotations
 
 import io
 import unittest
+from dataclasses import replace
 
 from rich.console import Console
+from textual.widgets import Static
 
-from codexdeck.models import DiagnosisFinding, NormalizedEvent, TokenUsageSummary, UnparsedPayload
+from codexdeck.models import (
+    AttentionRequest,
+    AttentionState,
+    AxisCompleteness,
+    DiagnosisFinding,
+    FailureInfo,
+    NetworkEvidence,
+    NetworkState,
+    NormalizedEvent,
+    SessionCompleteness,
+    TokenUsageSummary,
+    UnparsedPayload,
+)
 from codexdeck.presentation.tui.diagnosis import (
     _diagnosis_details_renderable,
     _diagnosis_renderable,
 )
-from codexdeck.presentation.tui.textual_app import _timeline_line
-from tests.test_tui import make_snapshot, render_plain
+from codexdeck.presentation.tui.textual_app import CodexDeckApp, _timeline_line, user_notice
+from tests.test_tui import FakeEngine, make_snapshot, render_plain
 
 
 class ActivityTests(unittest.IsolatedAsyncioTestCase):
@@ -183,3 +197,90 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Rollout 入口", rendered)
         self.assertIn("积压记录下界  2", rendered)
         self.assertIn("oversize_jsonl_record", rendered)
+
+    def test_diagnosis_details_label_truncated_unknown_payload(self) -> None:
+        snapshot = make_snapshot(1)
+        session = snapshot.sessions[0]
+        session.events = [
+            NormalizedEvent(
+                10.0,
+                "UNPARSED_PAYLOAD",
+                "event_msg:future_protocol_event",
+                metadata={
+                    "diagnostic_payload": '{"detail":"retained"}',
+                    "diagnostic_payload_dropped_chars": 5904,
+                },
+                unparsed=UnparsedPayload(
+                    "event_msg:future_protocol_event", 10_000, "a" * 64, "preview", True
+                ),
+            )
+        ]
+
+        _, details = _diagnosis_details_renderable(session, snapshot.instances[0])
+        rendered = render_plain(details, width=160)
+        self.assertIn("已截断，省略 5904 chars", rendered)
+        self.assertIn("retained", rendered)
+
+    def test_derived_tool_boundaries_are_not_protocol_anomalies(self) -> None:
+        snapshot = make_snapshot(1)
+        session = snapshot.sessions[0]
+        session.events = [
+            NormalizedEvent(
+                10.0,
+                "TOOL_RUNNING",
+                "exec_command",
+                source="rollout",
+                source_id="tool-start",
+                derived=True,
+                complete=False,
+            ),
+            NormalizedEvent(
+                11.0,
+                "TOOL_COMPLETED",
+                "exec_command",
+                source="rollout",
+                source_id="tool-complete",
+                derived=True,
+                complete=False,
+            ),
+        ]
+
+        summary = render_plain(_diagnosis_renderable(session, snapshot.instances[0]))
+        detail_count, _ = _diagnosis_details_renderable(session, snapshot.instances[0])
+
+        self.assertNotIn("不完整协议事件", summary)
+        self.assertEqual(detail_count, 0)
+
+    def test_user_notice_hides_internal_completeness_and_explains_actual_delay(self) -> None:
+        snapshot = make_snapshot(1)
+        session = snapshot.sessions[0]
+        session.completeness = SessionCompleteness(
+            lifecycle=AxisCompleteness("lifecycle", complete=False),
+        )
+        self.assertEqual(user_notice(session), "")
+        session.observation = replace(session.observation, collector_stale=True)
+        self.assertIn("监测异常", user_notice(session))
+        self.assertNotIn("证据", user_notice(session))
+
+    async def test_concise_action_notice_clears_after_progress_without_audit_details(self) -> None:
+        snapshot = make_snapshot(1)
+        snapshot.sessions[0].attention_request = AttentionRequest(AttentionState.APPROVAL)
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            notice = app.query_one("#session-notice", Static)
+            self.assertTrue(notice.display)
+            self.assertIn("回到 Codex", str(notice.render()))
+            app._apply_snapshot(make_snapshot(1))
+            await pilot.pause()
+            self.assertFalse(notice.display)
+            self.assertEqual(len(app.query("#diagnosis-panel")), 0)
+
+    def test_user_notice_reports_failure_and_connection_stall_in_plain_language(self) -> None:
+        session = make_snapshot(1).sessions[0]
+        session.current_failure = FailureInfo("api", "internal failure detail")
+        self.assertIn("查看并重试", user_notice(session))
+        self.assertNotIn("internal failure detail", user_notice(session))
+        session.current_failure = None
+        session.network = NetworkEvidence(NetworkState.STALLED)
+        self.assertIn("检查网络", user_notice(session))

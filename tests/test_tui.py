@@ -55,14 +55,9 @@ from codexdeck.models import (  # noqa: E402
     TerminalCapability,
     TerminalChunk,
     TerminalSessionSummary,
-    UnparsedPayload,
 )
 from codexdeck.preferences import CodexDeckPreferences  # noqa: E402
 from codexdeck.presentation.tui.controls import ShortcutKey, footer_hints  # noqa: E402
-from codexdeck.presentation.tui.diagnosis import (  # noqa: E402
-    _diagnosis_details_renderable,
-    _diagnosis_renderable,
-)
 from codexdeck.presentation.tui.i18n import t  # noqa: E402
 from codexdeck.presentation.tui.navigation import (  # noqa: E402
     _session_heading,
@@ -90,7 +85,6 @@ from codexdeck.presentation.tui.textual_app import (  # noqa: E402
     session_status,
     startup_renderable,
     timeline_entries,
-    user_notice,
 )
 from codexdeck.presentation.tui.theme import (  # noqa: E402
     CUSTOM_THEMES,
@@ -715,93 +709,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    def test_diagnosis_details_label_truncated_unknown_payload(self) -> None:
-        snapshot = make_snapshot(1)
-        session = snapshot.sessions[0]
-        session.events = [
-            NormalizedEvent(
-                10.0,
-                "UNPARSED_PAYLOAD",
-                "event_msg:future_protocol_event",
-                metadata={
-                    "diagnostic_payload": '{"detail":"retained"}',
-                    "diagnostic_payload_dropped_chars": 5904,
-                },
-                unparsed=UnparsedPayload(
-                    "event_msg:future_protocol_event", 10_000, "a" * 64, "preview", True
-                ),
-            )
-        ]
-
-        _, details = _diagnosis_details_renderable(session, snapshot.instances[0])
-        rendered = render_plain(details, width=160)
-        self.assertIn("已截断，省略 5904 chars", rendered)
-        self.assertIn("retained", rendered)
-
-    def test_derived_tool_boundaries_are_not_protocol_anomalies(self) -> None:
-        snapshot = make_snapshot(1)
-        session = snapshot.sessions[0]
-        session.events = [
-            NormalizedEvent(
-                10.0,
-                "TOOL_RUNNING",
-                "exec_command",
-                source="rollout",
-                source_id="tool-start",
-                derived=True,
-                complete=False,
-            ),
-            NormalizedEvent(
-                11.0,
-                "TOOL_COMPLETED",
-                "exec_command",
-                source="rollout",
-                source_id="tool-complete",
-                derived=True,
-                complete=False,
-            ),
-        ]
-
-        summary = render_plain(_diagnosis_renderable(session, snapshot.instances[0]))
-        detail_count, _ = _diagnosis_details_renderable(session, snapshot.instances[0])
-
-        self.assertNotIn("不完整协议事件", summary)
-        self.assertEqual(detail_count, 0)
-
-    def test_user_notice_hides_internal_completeness_and_explains_actual_delay(self) -> None:
-        snapshot = make_snapshot(1)
-        session = snapshot.sessions[0]
-        session.completeness = SessionCompleteness(
-            lifecycle=AxisCompleteness("lifecycle", complete=False),
-        )
-        self.assertEqual(user_notice(session), "")
-        session.observation = replace(session.observation, collector_stale=True)
-        self.assertIn("监测异常", user_notice(session))
-        self.assertNotIn("证据", user_notice(session))
-
-    async def test_concise_action_notice_clears_after_progress_without_audit_details(self) -> None:
-        snapshot = make_snapshot(1)
-        snapshot.sessions[0].attention_request = AttentionRequest(AttentionState.APPROVAL)
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            notice = app.query_one("#session-notice", Static)
-            self.assertTrue(notice.display)
-            self.assertIn("回到 Codex", str(notice.render()))
-            app._apply_snapshot(make_snapshot(1))
-            await pilot.pause()
-            self.assertFalse(notice.display)
-            self.assertEqual(len(app.query("#diagnosis-panel")), 0)
-
-    def test_user_notice_reports_failure_and_connection_stall_in_plain_language(self) -> None:
-        session = make_snapshot(1).sessions[0]
-        session.current_failure = FailureInfo("api", "internal failure detail")
-        self.assertIn("查看并重试", user_notice(session))
-        self.assertNotIn("internal failure detail", user_notice(session))
-        session.current_failure = None
-        session.network = NetworkEvidence(NetworkState.STALLED)
-        self.assertIn("检查网络", user_notice(session))
 
     async def test_regular_user_view_has_no_diagnosis_audit_page(self) -> None:
         snapshot = make_snapshot(1)
