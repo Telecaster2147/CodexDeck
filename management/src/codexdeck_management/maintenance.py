@@ -1298,46 +1298,166 @@ class MaintenancePage(Vertical):
     def _sync_to_main(self, selected: str | None) -> bool:
         return bool(selected and Path(selected).resolve() == (Path.home() / ".codex").resolve())
 
+    def _checked_combo_ops(self) -> list[str]:
+        blocked = self._sync_to_main(self._selected_home())
+        return [
+            op
+            for op in backend.COMBINATION
+            if self.query_one(f"#maintenance-step-{op}", Checkbox).value
+            and not (op == "sync" and blocked)
+        ]
+
+    def _tool_for_widget_id(self, widget_id: str | None) -> str | None:
+        if not widget_id:
+            return None
+        mapping = {
+            "maintenance-step-clean": "clean",
+            "maint-preview-clean": "clean",
+            "maintenance-step-vacuum": "vacuum",
+            "maint-preview-vacuum": "vacuum",
+            "maint-preview-dedup-installs": "dedup-installs",
+            "maint-history-stats": "history-stats",
+            "maint-preview-prune-history": "prune-history",
+            "maintenance-step-sync": "sync",
+            "maint-preview-sync": "sync",
+            "maintenance-step-align": "align",
+            "maint-preview-align": "align",
+            "maint-preview-recover": "recover",
+            "maintenance-history-thread": "restore-history",
+            "maint-preview-restore-history": "restore-history",
+        }
+        if widget_id in mapping:
+            return mapping[widget_id]
+        if widget_id in {"maint-prune-mode", "maint-preview-prune"}:
+            return str(self.query_one("#maint-prune-mode", Select).value)
+        return None
+
+    def _render_step_guide(self, selected_home: str | None, blocked: bool) -> None:
+        strings = MAINT[self._lang]
+        op = self._active_tool
+        self.query_one("#maintenance-step-guide-name", Static).update(op_label(op, self._lang))
+
+        lines: list[str] = []
+        if op == "sync" and blocked:
+            lines.append(strings["sync_main"])
+        elif op == "restore-history" and not selected_home:
+            lines.append(strings["history_restore_scope"])
+        elif op in PRUNE_TOOLS:
+            lines.append(prune_hint(self._lang, bool(selected_home)))
+        lines.append(op_description(op, self._lang))
+
+        if op in _HISTORY_CACHE_TOOLS:
+            lines.append(strings["step_guide_safety_history"])
+        elif op in PRUNE_TOOLS:
+            lines.append(strings["step_guide_safety_prune"])
+        elif op in {"sync", "align"}:
+            lines.append(strings["step_guide_safety_sync"])
+        elif op in {"clean", "vacuum"}:
+            lines.append(strings["step_guide_safety_combo"])
+        else:
+            lines.append(strings["step_guide_safety_default"])
+        self.query_one("#maintenance-step-guide-body", Static).update("\n".join(lines))
+
+        history_checked = self.query_one("#maint-full-history", Checkbox).value
+        step: dict[str, object] = {"op": op, "home": selected_home}
+        if op in {"sync", "align"} and history_checked:
+            step["history"] = True
+        if op == "restore-history":
+            raw_uuid = self.query_one("#maintenance-history-thread", Input).value.strip()
+            if raw_uuid:
+                try:
+                    step["thread"] = str(UUID(raw_uuid))
+                except ValueError:
+                    pass
+        cli_widget = self.query_one("#maintenance-step-guide-cli", Static)
+        try:
+            preview_cli, exec_cli = backend.cli_commands(step)
+            cli_lines = [f"{strings['cli_preview_prefix']}: $ {preview_cli}"]
+            if exec_cli:
+                cli_lines.append(f"{strings['cli_exec_prefix']}: $ {exec_cli}")
+            cli_widget.update("\n".join(cli_lines))
+        except ValueError:
+            cli_widget.update(
+                strings["sync_main"]
+                if op == "sync" and blocked
+                else strings["step_guide_cli_pending"]
+            )
+
     def _refresh_tools(self) -> None:
-        selected = str(self.query_one("#maintenance-single", Select).value)
         selected_home = self._selected_home()
         blocked = self._sync_to_main(selected_home)
-        restore_needs_home = selected == "restore-history" and not selected_home
         strings = MAINT[self._lang]
-        note = strings["sync_main"]
-        self.query_one("#maintenance-step-sync", Checkbox).disabled = blocked
-        self.query_one("#maintenance-desc-sync", Static).update(
-            note if blocked else op_description("sync", self._lang)
-        )
-        show_history_input = selected == "restore-history"
-        self.query_one("#maintenance-history-label", Static).display = show_history_input
-        self.query_one("#maintenance-history-thread", Input).display = show_history_input
+
+        sync_cb = self.query_one("#maintenance-step-sync", Checkbox)
+        align_cb = self.query_one("#maintenance-step-align", Checkbox)
+        sync_cb.disabled = blocked
+        self.query_one("#maint-preview-sync", Button).disabled = blocked
+
+        sync_active = not blocked and (sync_cb.value or self._active_tool == "sync")
+        align_active = align_cb.value or self._active_tool == "align"
+        history_cb = self.query_one("#maint-full-history", Checkbox)
+        if sync_active or align_active:
+            history_cb.disabled = False
+        else:
+            if history_cb.value:
+                with history_cb.prevent(Checkbox.Changed):
+                    history_cb.value = False
+            history_cb.disabled = True
+
+        checked_steps = self._checked_combo_ops()
+        combine_btn = self.query_one("#maintenance-combine", Button)
+        combine_btn.label = strings["preview_combo"].format(count=len(checked_steps))
+        combine_btn.disabled = len(checked_steps) == 0
+
+        self.query_one("#maint-preview-restore-history", Button).disabled = not selected_home
+        restore_needs_home = self._active_tool == "restore-history" and not selected_home
+        sync_needs_sub = self._active_tool == "sync" and blocked
         self.query_one("#maintenance-preview", Button).disabled = (
-            (selected == "sync" and blocked) or restore_needs_home
+            sync_needs_sub or restore_needs_home
         )
-        description = note if selected == "sync" and blocked else op_description(selected, self._lang)
-        if selected == "prune":
-            scope = prune_hint(self._lang, bool(selected_home))
-            description = f"{scope}\n{description}"
-        elif restore_needs_home:
-            description = f"{strings['history_restore_scope']}\n{description}"
-        self.query_one("#maintenance-single-desc", Static).update(description)
+
+        self._render_step_guide(selected_home, blocked)
+
+    @on(events.DescendantFocus)
+    def _on_descendant_focus(self, event: events.DescendantFocus) -> None:
+        tool = self._tool_for_widget_id(event.widget.id)
+        if tool is not None and tool != self._active_tool:
+            self._active_tool = tool
+            self._refresh_tools()
+
+    @on(Checkbox.Changed)
+    def _on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        cid = event.checkbox.id or ""
+        if cid.startswith("maintenance-step-"):
+            self._active_tool = cid.removeprefix("maintenance-step-")
+        if cid.startswith("maintenance-step-") or cid == "maint-full-history":
+            self._refresh_tools()
 
     @on(Select.Changed)
     def tools_changed(self, event: Select.Changed) -> None:
-        if event.select.id not in {"maintenance-home", "maintenance-single"}:
-            return
-        if event.value is not Select.NULL:
+        if event.select.id == "maint-prune-mode" and isinstance(event.value, str):
+            self._active_tool = event.value
             self._refresh_tools()
+            return
+        if event.select.id == "maintenance-home" and event.value is not Select.NULL:
+            self._refresh_tools()
+
+    @on(Input.Changed, "#maintenance-history-thread")
+    def _history_thread_changed(self, _event: Input.Changed) -> None:
+        if self._active_tool != "restore-history":
+            self._active_tool = "restore-history"
+        self._refresh_tools()
 
     @on(Input.Submitted, "#maintenance-history-thread")
     def _history_thread_submitted(self, event: Input.Submitted) -> None:
         event.stop()
-        self._run_preview(combo=False)
+        self._active_tool = "restore-history"
+        self._refresh_tools()
+        self._run_preview(combo=False, single_op="restore-history")
 
     @on(Button.Pressed)
     def choose(self, event: Button.Pressed) -> None:
-        name = event.button.id
+        name = event.button.id or ""
         if name == "maint-tab-tools":
             event.stop()
             self.switch_tab("tools")
