@@ -16,10 +16,10 @@ from codexdeck.codex.processes import DiscoveryResult, ProcessDiscovery
 from codexdeck.codex.rollout import (
     RolloutActivity,
     RolloutReader,
-    latest_user_task,
     rollout_thread,
 )
 from codexdeck.codex.state_store import StateStore
+from codexdeck.codex.task_reader import LatestTaskReader
 from codexdeck.codex.terminal import TerminalStore
 from codexdeck.diagnostics import CollectorTracker
 from codexdeck.engine_collectors import (
@@ -86,7 +86,7 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
         self.log_cursors: dict[InstanceIdentity, int] = defaultdict(int)
         self.log_process_keys: dict[InstanceIdentity, set[str]] = {}
         self.session_index_cache: dict[InstanceIdentity, tuple[int, int, dict[str, str]]] = {}
-        self.task_cache: dict[str, tuple[int, int, int, str]] = {}
+        self.task_cache = LatestTaskReader()
         self.rollout_path_cache: dict[str, tuple[Path | None, str]] = {}
         self.store_cache: dict[InstanceIdentity, StateStore] = {}
         self.live_sessions: dict[SessionIdentity, SessionHealth] = {}
@@ -222,9 +222,7 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
                 RolloutIdentity(Path(path), cursor.device, cursor.inode, cursor.generation)
             )
         self.process_activity.prune(active_process_keys)
-        self.task_cache = {
-            path: value for path, value in self.task_cache.items() if path in active_rollouts
-        }
+        self.task_cache.prune(active_rollouts)
         retained_keys = set(self.retired_sessions)
         active_or_retained: set[str | SessionIdentity] = set(active_session_keys)
         active_or_retained.update(retained_keys)
@@ -559,18 +557,7 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
         return store
 
     def _latest_task(self, path: Path) -> str:
-        key = str(path)
-        try:
-            stat = path.stat()
-        except OSError:
-            return ""
-        signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
-        cached = self.task_cache.get(key)
-        if cached and cached[:3] == signature:
-            return cached[3]
-        task = latest_user_task(path)
-        self.task_cache[key] = (*signature, task)
-        return task
+        return self.task_cache.read(path)
 
     def _retain_exited_sessions(
         self,
