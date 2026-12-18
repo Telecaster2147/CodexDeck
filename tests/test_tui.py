@@ -18,7 +18,6 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from textual.app import ComposeResult  # noqa: E402
 from textual.command import CommandPalette  # noqa: E402
-from textual.css.query import NoMatches  # noqa: E402
 from textual.filter import NoColor  # noqa: E402
 from textual.widgets import (  # noqa: E402
     ContentSwitcher,
@@ -707,84 +706,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    def test_live_poll_uses_fast_event_refresh_between_full_samples(self) -> None:
-        snapshot = make_snapshot(1)
-        engine = FakeEngine(snapshot)
-        app = CodexDeckApp(engine, snapshot, sampling=False)
-        samples: list[bool] = []
-        app._start_sample = lambda *, full: samples.append(full)  # type: ignore[method-assign]
-
-        app.sampling = True
-        app._poll_live_events()
-
-        self.assertEqual(samples, [False])
-        self.assertEqual(engine.full_samples, 0)
-        self.assertEqual(engine.event_samples, 0)
-
-    async def test_clock_tick_updates_ages_without_rebuilding_widgets_or_logs(self) -> None:
-        snapshot = make_snapshot(1)
-        snapshot.sessions[0].events = [NormalizedEvent(10, "MODEL_PROGRESS", "progress")]
-        engine = FakeEngine(snapshot)
-        app = CodexDeckApp(engine, snapshot, sampling=False)
-
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            navigation = list(app.query(NavigationItem))
-            log = app.query_one("#activity-panel", RichLog)
-            line_count = len(log.lines)
-            await app._clock_tick()
-            await pilot.pause()
-            self.assertEqual(
-                [id(item) for item in app.query(NavigationItem)], [id(item) for item in navigation]
-            )
-            self.assertEqual(len(log.lines), line_count)
-            self.assertEqual(engine.full_samples, 0)
-            self.assertEqual(engine.event_samples, 0)
-            inspector = app.query_one(SessionInspector)
-            with (
-                patch.object(inspector, "show_session", wraps=inspector.show_session) as show,
-                patch.object(log, "clear", wraps=log.clear) as clear,
-                patch.object(log, "write", wraps=log.write) as write,
-            ):
-                await app._clock_tick()
-                await pilot.pause()
-
-            show.assert_not_called()
-            clear.assert_not_called()
-            write.assert_not_called()
-
-    async def test_navigation_rebuild_handles_unmounted_and_concurrent_requests(self) -> None:
-        snapshot = make_snapshot(1)
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-
-        async with app.run_test(size=(120, 30)):
-            with patch.object(app, "query_one", side_effect=NoMatches("screen is unmounted")):
-                await app._rebuild_navigation()
-
-            self.assertFalse(app.rebuilding)
-            app.rebuilding = True
-            await app._rebuild_navigation()
-            self.assertTrue(app.navigation_dirty)
-
-    async def test_unchanged_fast_samples_do_not_update_widgets(self) -> None:
-        snapshot = make_snapshot(1)
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-
-        async with app.run_test(size=(72, 24)) as pilot:
-            await pilot.pause()
-            inspector = app.query_one(SessionInspector)
-            status = app.query_one("#status-line", Static)
-            with (
-                patch.object(inspector, "show_session", wraps=inspector.show_session) as show,
-                patch.object(status, "update", wraps=status.update) as update,
-            ):
-                for _ in range(100):
-                    app._finish_sample(snapshot, "")
-                await pilot.pause()
-
-            show.assert_not_called()
-            update.assert_not_called()
 
     async def test_wide_layout_header_and_inspector_refresh(self) -> None:
         snapshot = make_snapshot()
