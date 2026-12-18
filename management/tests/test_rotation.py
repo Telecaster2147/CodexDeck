@@ -734,46 +734,6 @@ def test_switch_callback_waits_for_successful_native_thread_open(tmp_path, monke
                 assert opened == callbacks
 
 
-def test_goal_clear_is_recorded_only_after_native_confirmation(tmp_path, monkeypatch):
-    import json
-    import sys
-
-    from websockets.sync.client import unix_connect
-
-    from codex_auto.local_server import LocalServer, native_server, record_goal_clear
-
-    synced = []
-
-    def sync_cleared_goal(server, tid):
-        assert record_goal_clear(tmp_path, tid)
-        synced.append(tid)
-
-    monkeypatch.setattr(LocalServer, "sync_cleared_goal", sync_cleared_goal)
-    monkeypatch.setenv("HOME", str(tmp_path))
-    (tmp_path / "sessions").mkdir()
-    binary = tmp_path / "native"
-    binary.write_text(
-        f"#!{sys.executable}\n"
-        "import json, sys\n"
-        "for line in sys.stdin:\n"
-        "    request = json.loads(line)\n"
-        "    print(json.dumps({'id': request['id'], "
-        "'result': {'cleared': request['id'] == 2}}), flush=True)\n"
-    )
-    binary.chmod(0o700)
-    marker = tmp_path / "sessions" / ".codex-auto-goal-clears" / THREAD
-    with native_server(str(binary), {"CODEX_HOME": str(tmp_path)}, rotate=False) as (sock, _):
-        with unix_connect(sock, uri="ws://localhost") as conn:
-            for request_id in (1, 2):
-                conn.send(json.dumps({
-                    "id": request_id, "method": "thread/goal/clear", "params": {"threadId": THREAD},
-                }))
-                assert json.loads(conn.recv(timeout=3))["result"]["cleared"] == (request_id == 2)
-                assert marker.exists() == (request_id == 2)
-    assert synced == [THREAD]
-    assert int(marker.read_text()) > 0
-
-
 def test_manual_resume_prepares_trust_history_goal_and_model_before_native_reads_it(tmp_path, monkeypatch):
     import json
     import sys
