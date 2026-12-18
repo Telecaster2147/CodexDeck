@@ -20,13 +20,13 @@ from codex_auto.config_fields import DEFAULT_GROUPS, GROUPS
 from codex_auto.constants import auto_directory
 
 from . import config_panel_view as view
+from .config_panel_actions import ConfigActionsMixin
 from .config_panel_fields import (
     _ALL_TARGETS,
     ConfigFieldsMixin,
 )
 from .i18n import normalize_lang
 from .panel_common import Choice, ChoiceDialog, MarkedCheckbox
-from .tasks import submit
 
 _STATUS_CLASSES = {
     "failed": "status-error",
@@ -55,7 +55,7 @@ class _FieldTable(DataTable):
     ]
 
 
-class ConfigPanel(ConfigFieldsMixin, Vertical):
+class ConfigPanel(ConfigFieldsMixin, ConfigActionsMixin, Vertical):
     """Embedded F4 Configuration Center widget."""
 
     def __init__(
@@ -456,56 +456,7 @@ class ConfigPanel(ConfigFieldsMixin, Vertical):
         except NoMatches:
             pass
 
-    def _run(
-        self,
-        work: Callable[[Any], object],
-        done: Callable[[Any], None],
-        *,
-        lane: str = "exclusive",
-        on_error: Callable[[str], None] | None = None,
-    ) -> None:
-        def failed(error: str) -> None:
-            self._working = False
-            if on_error is not None:
-                on_error(error)
-            else:
-                self._set_status("failed")
-            self._controls()
-
-        if submit(self, view.CONFIG_TITLE[self._lang], work, done, failed=failed, lane=lane):
-            self._working = True
-            self._set_status("working")
-            self._controls()
-        else:
-            self._set_status("busy")
-
     # ── Public actions ────────────────────────────────────────────────────
-
-    def refresh_snapshot(self) -> None:
-        if self._working:
-            return
-        directory = self.directory
-
-        def work(_task: Any) -> tuple[bool, tuple[str, ...], config_edit.ConfigSnapshot]:
-            enabled, saved_groups = config_sync.preferences(directory)
-            snap = config_edit.inspect_homes(directory, GROUPS)
-            return enabled, saved_groups, snap
-
-        def done(result: tuple[bool, tuple[str, ...], config_edit.ConfigSnapshot]) -> None:
-            enabled, saved_groups, snap = result
-            self._available = True
-            self._enabled, self._saved_groups = enabled, saved_groups
-            self._snapshot = snap
-            self._revealed_field = None
-            self._clear_edit_preview()
-            self._sync_target_options()
-            self._rebuild_table(preserve_selection=True)
-            self._render_detail()
-            self._working = False
-            self._set_status("ready" if self._groups() else "empty_groups")
-            self._controls()
-
-        self._run(work, done, lane="read")
 
     def _preview_sync(self) -> None:
         groups = self._groups()
