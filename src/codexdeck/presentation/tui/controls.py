@@ -20,7 +20,8 @@ from textual.widgets import Label, Select, Static, Switch
 
 from codexdeck.preferences import CodexDeckPreferences
 from codexdeck.presentation.tui.i18n import normalize_language, t
-from codexdeck.presentation.tui.theme import STATE_COLORS, THEME_ORDER, state_colors
+from codexdeck.presentation.tui.settings_screen import SettingsScreen as _SettingsScreen
+from codexdeck.presentation.tui.theme import STATE_COLORS, state_colors
 from codexdeck.utils import operator_text
 
 
@@ -807,30 +808,8 @@ class ControlsScreen(ModalScreen[None]):
         )
 
 
-class SettingsScreen(ModalScreen[CodexDeckPreferences]):
+class SettingsScreen(_SettingsScreen):
     """Live-apply persistent settings surface for CodexDeck-owned preferences."""
-
-    BINDINGS = [
-        Binding("escape,q", "close", "关闭"),
-    ]
-
-    def __init__(
-        self,
-        *,
-        preferences: CodexDeckPreferences,
-        version: str,
-        on_change: Callable[[CodexDeckPreferences], str | None] | None = None,
-    ) -> None:
-        super().__init__()
-        self.preferences = preferences
-        self.version = version
-        self._on_change = on_change
-        self._suppress_events = False
-        self._last_save_error = ""
-
-    @staticmethod
-    def _theme_options(language: str) -> list[tuple[str, str]]:
-        return [(t(f"theme.{name}", language), name) for name in THEME_ORDER]
 
     def compose(self) -> ComposeResult:
         lang = normalize_language(self.preferences.language)
