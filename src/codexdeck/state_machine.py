@@ -240,37 +240,6 @@ class SessionStateMachine(ObservationMixin, IngestionMixin, AxisDerivationMixin,
             events = self.events.get(key.storage_key)
         return tuple(events or ())
 
-    def observe_compaction(
-        self,
-        key: str | SessionIdentity,
-        *,
-        timestamp: float,
-        source: str,
-        detail: str,
-        turn_id: str = "",
-    ) -> bool:
-        """Attach low-level progress evidence without appending a timeline event."""
-
-        history = self.compactions.get(key, [])
-        if not history or history[-1].status not in {"requested", "candidate", "running"}:
-            return False
-        self._record_compaction(
-            key,
-            NormalizedEvent(
-                timestamp=timestamp,
-                kind="COMPACT_PROGRESS",
-                summary="compact 活动证据",
-                detail=detail,
-                source=source,
-                confidence=Confidence.MEDIUM,
-                turn_id=turn_id or history[-1].turn_id,
-                source_id=f"compact-progress:{source}:{timestamp}",
-                derived=True,
-                observed_at=timestamp,
-            ),
-        )
-        return True
-
     def _reconcile_alert(
         self, key: str | SessionIdentity, state: SessionHealth, now: float
     ) -> None:
