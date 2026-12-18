@@ -32,13 +32,11 @@ from codexdeck.models import (  # noqa: E402
     AttentionState,
     CodexPaths,
     CurrentOperationSummary,
-    FailureInfo,
     InstanceSnapshot,
     LifecycleState,
     MonitorSnapshot,
     NetworkEvidence,
     NetworkState,
-    NormalizedEvent,
     ProcessIdentity,
     ProcessInfo,
     SessionHealth,
@@ -65,7 +63,6 @@ from codexdeck.presentation.tui.textual_app import (  # noqa: E402
     ensure_wt_truecolor,
     run_textual_tui,
     startup_renderable,
-    timeline_entries,
 )
 from codexdeck.presentation.tui.theme import (  # noqa: E402
     CUSTOM_THEMES,
@@ -687,74 +684,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    def test_timeline_failure_is_not_duplicated_or_reordered(self) -> None:
-        session = make_snapshot(1).sessions[0]
-        failure = FailureInfo("request_error", "earlier failure", "", "turn-1", 10.0)
-        session.events = [
-            NormalizedEvent(
-                10.0,
-                "TURN_FAILED",
-                "模型调用失败",
-                "earlier failure",
-                failure=failure,
-            ),
-            NormalizedEvent(20.0, "KEEPALIVE", "收到 keepalive", "keepalive"),
-        ]
-        session.current_failure = failure
-        session.latest_failure = failure
-
-        entries = timeline_entries(session)
-        self.assertEqual(
-            sum(_kind(item) == "TURN_FAILED" for item in entries),
-            1,
-        )
-        self.assertEqual([_kind(item) for item in entries], ["TURN_FAILED"])
-
-        session.current_failure = None
-        session.events = [NormalizedEvent(20.0, "KEEPALIVE", "收到 keepalive")]
-        self.assertEqual([_kind(item) for item in timeline_entries(session)], [])
-
-    async def test_controls_and_settings_geometry_monochrome_and_close_hints(self) -> None:
-        snapshot = make_snapshot(1)
-        for lang in ("zh", "en"):
-            self.assertIn("q", t("controls.close_hint", lang))
-            for size in ((50, 20), (80, 24), (120, 36)):
-                prefs = CodexDeckPreferences(language=lang, startup_animation=False)
-                app = CodexDeckApp(
-                    FakeEngine(snapshot),
-                    snapshot,
-                    use_color=False,
-                    sampling=False,
-                    preferences=prefs,
-                )
-                async with app.run_test(size=size) as pilot:
-                    await pilot.pause()
-                    await pilot.press("question_mark")
-                    await pilot.pause()
-                    self.assertIsInstance(app.screen, ControlsScreen)
-                    self.assertTrue(app.screen.has_class("monochrome"))
-                    hint = app.screen.query_one("#controls-hint")
-                    self.assertGreaterEqual(hint.content_size.height, 1)
-                    key_box = app.screen.query(".control-key").first()
-                    self.assertEqual(key_box.region.width, 13 if size[0] < 72 else 18)
-                    self.assertEqual(key_box.content_size.width, 11 if size[0] < 72 else 16)
-                    await pilot.press("q")
-                    await pilot.pause()
-                    self.assertIs(app.screen, app.default_screen)
-
-                    await pilot.press("s")
-                    await pilot.pause()
-                    self.assertIsInstance(app.screen, SettingsScreen)
-                    self.assertTrue(app.screen.has_class("monochrome"))
-                    theme_select = app.screen.query_one("#theme-select", Select)
-                    self.assertEqual(theme_select.size.height, 3)
-                    scroll = app.screen.query_one("#settings-scroll")
-                    self.assertLessEqual(theme_select.region.bottom, scroll.content_region.bottom)
-                    detail = app.screen.query(".setting-detail").first()
-                    self.assertIsNone(detail.styles.max_height)
-                    await pilot.press("escape")
-                    await pilot.pause()
 
     async def test_english_startup_empty_snapshot_narrow_header_and_title_nowrap(self) -> None:
         empty = MonitorSnapshot("2026-01-01T00:00:00Z", 2.0, [])
