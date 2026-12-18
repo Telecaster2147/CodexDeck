@@ -12,7 +12,7 @@ from codexdeck.presentation.tui.theme import CUSTOM_THEMES, state_colors
 from test_panel import Harness, auto_state, rendered, snapshot, wait_for
 from test_panel import auto_state as auto_state
 from textual.app import App
-from textual.widgets import Button, DataTable, Static
+from textual.widgets import Button, DataTable, Input, SelectionList, Static
 
 from codex_auto import cli, quota
 from codex_auto import homes as auto_homes
@@ -485,5 +485,113 @@ def test_table_no_horizontal_scroll_scope_bounded_and_compact_headers(auto_state
                 headers = [str(col.label) for col in table.ordered_columns]
                 if size[0] < 80:
                     assert headers[2] == "5h" and headers[3] == "Week"
+
+    asyncio.run(run())
+
+
+def test_modals_pin_actions_sync_monochrome_and_group_editor_ux(auto_state, monkeypatch):
+    from codexdeck_management.panel_common import Choice
+
+    monkeypatch.setenv("CODEX_HOME", str(Path.home() / ".multicodex" / "west"))
+    state = RotationState(auto_state)
+    for i in range(6):
+        state.set_group(f"team-{i}", ["north"])
+
+    async def run():
+        app = Harness(auto_state)
+        app.language = "en"
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            app.default_screen.add_class("monochrome")
+            page = app.quota_page
+
+            # 1. AutoSettings opens at top, actions pinned, English blocker translated, monochrome synced
+            await pilot.press("i")
+            await pilot.pause()
+            assert isinstance(app.screen, ChoiceDialog)
+            assert app.screen.has_class("monochrome")
+            assert "Explicit Home override" in app.screen.explanation
+            assert "显式指定" not in app.screen.explanation
+            body = app.screen.query_one(".quota-dialog-body")
+            assert body.scroll_y == 0
+            assert app.screen.query_one("#quota-toggle-align").region.bottom < 24
+            assert "Esc" in str(app.screen.query_one("#quota-cancel", Button).label)
+            await pilot.press("escape")
+            await pilot.pause()
+
+            # 2. GroupEditor at 80x24 pins Save/Back/Delete in view, undo disabled, highlighted add/remove, position Enter
+            await pilot.click("#quota-edit")
+            await pilot.pause()
+            assert isinstance(app.screen, GroupEditor)
+            assert app.screen.has_class("monochrome")
+            save_btn = app.screen.query_one("#quota-group-save", Button)
+            cancel_btn = app.screen.query_one("#quota-cancel", Button)
+            delete_btn = app.screen.query_one("#quota-group-delete", Button)
+            assert save_btn.region.bottom < 24 and cancel_btn.region.bottom < 24 and delete_btn.region.bottom < 24
+            assert save_btn.region.x < cancel_btn.region.x < delete_btn.region.x
+            assert app.screen.query_one("#quota-undo", Button).disabled
+            others = app.screen.query_one("#quota-group-unjoined", SelectionList)
+            others.highlighted = 0
+            await pilot.click("#quota-add")
+            assert len(app.screen.members) == 3
+            assert not app.screen.query_one("#quota-undo", Button).disabled
+            assert not app.screen.query("#quota-position")
+            assert not app.screen.query("#quota-move")
+            assert not app.screen.query("#quota-swap")
+            joined = app.screen.query_one("#quota-group-members", SelectionList)
+            assert "[ ]" in joined.render_line(0).text
+            assert "▐" not in joined.render_line(0).text
+            joined.select(app.screen.members[0])
+            await pilot.pause()
+            assert "[x]" in joined.render_line(0).text
+            joined.deselect_all()
+            joined.highlighted = 2
+            await pilot.click("#quota-up")
+            await pilot.pause()
+            assert app.screen.members[1] in {".codex", "other"}
+            await pilot.press("escape")
+            await pilot.pause()
+
+            # 3. Browse dialog wraps #quota-cancel in 1-row action bar
+            await pilot.resize_terminal(50, 20)
+            await pilot.pause()
+            await pilot.click("#quota-more-tabs")
+            await pilot.pause()
+            cancel = app.screen.query_one("#quota-cancel", Button)
+            assert cancel.region.height == 1 and cancel.region.bottom < 20
+            await pilot.press("escape")
+            await pilot.pause()
+
+            # 4. ChoiceDialog with 3 long buttons stacks cleanly at 50x20 without clipping
+            app.push_screen(ChoiceDialog(
+                "Quit while tasks run",
+                "Task 1\nTask 2",
+                (
+                    Choice("wait", "Wait for tasks to finish"),
+                    Choice("stop", "Stop cancellable & quit", "warning"),
+                ),
+            ))
+            await pilot.pause()
+            for btn in app.screen.query(Button):
+                assert btn.region.right < 50 and btn.region.bottom < 20
+            await pilot.press("escape")
+            await pilot.pause()
+
+            # 5. Remove Home puts Archive before Delete and shows confirm mismatch error on Enter
+            monkeypatch.setattr(auto_homes, "codex_home_in_use", lambda *_: None)
+            page.browse_group("work")
+            await pilot.pause()
+            await pilot.press("x")
+            await wait_for(pilot, lambda: isinstance(app.screen, ChoiceDialog))
+            archive_btn = app.screen.query_one("#quota-archive", Button)
+            purge_btn = app.screen.query_one("#quota-purge", Button)
+            assert archive_btn.region.x < purge_btn.region.x
+            await pilot.click("#quota-archive")
+            await pilot.pause()
+            app.screen.query_one(Input).value = "wrong"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert "west" in str(app.screen.query_one("#quota-confirm-error", Static).content)
+            await pilot.press("escape")
 
     asyncio.run(run())
