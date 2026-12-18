@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Label, Select, Static
+from textual.widgets import Label, Select, Static, Switch
 
 from codexdeck.preferences import CodexDeckPreferences
 from codexdeck.presentation.tui.i18n import normalize_language, t
@@ -148,3 +149,72 @@ class SettingsScreen(ModalScreen[CodexDeckPreferences]):
             with Horizontal(id="settings-hint"):
                 yield Static(self._status_label(lang), id="settings-save-state")
                 yield Static(t("settings.close_hint", lang), id="settings-actions")
+
+    @staticmethod
+    def _switch_row(
+        key: str,
+        label: str,
+        detail: str,
+        switch_id: str,
+        value: bool,
+        language: str,
+    ) -> Horizontal:
+        row = Horizontal(classes="setting-row")
+        row.compose_add_child(
+            Vertical(
+                Static(label, id=f"settings-lbl-{key}", classes="setting-label"),
+                Static(detail, id=f"settings-det-{key}", classes="setting-detail"),
+                classes="setting-copy",
+            )
+        )
+        row.compose_add_child(
+            Static(
+                t("settings.switch_on" if value else "settings.switch_off", language),
+                classes="switch-state",
+            )
+        )
+        row.compose_add_child(Switch(value=value, id=switch_id))
+        return row
+
+    def _status_label(self, language: str) -> str:
+        if self._last_save_error:
+            return t("status.settings_save_failed", language, error=self._last_save_error)
+        has_file = getattr(self.app, "preferences_file", None) is not None if self.is_mounted else True
+        return t("settings.live_saved" if has_file else "settings.live_memory", language)
+
+    def on_mount(self) -> None:
+        self._sync_screen_classes(self.app.size.width, self.app.size.height)
+        self.query_one("#language-select", Select).focus()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._sync_screen_classes(event.size.width, event.size.height)
+
+    def _sync_screen_classes(self, width: int, height: int) -> None:
+        self.set_class(width < 64, "narrow")
+        self.set_class(height < 24, "short")
+        default_screen = getattr(self.app, "default_screen", None)
+        self.set_class(
+            bool(default_screen is not None and default_screen.has_class("monochrome")),
+            "monochrome",
+        )
+
+    def action_close(self) -> None:
+        self.dismiss(self._selected_preferences())
+
+    def on_switch_changed(self, event: Switch.Changed) -> None:
+        if self._suppress_events:
+            return
+        lang = normalize_language(str(self.query_one("#language-select", Select).value))
+        if isinstance(event.switch.parent, Horizontal):
+            event.switch.parent.query_one(".switch-state", Static).update(
+                t("settings.switch_on" if event.value else "settings.switch_off", lang)
+            )
+        self._apply_live()
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if self._suppress_events:
+            return
+        if event.select.id in {"theme-select", "language-select"}:
+            self._apply_live()
+            if event.select.id == "language-select":
+                self._refresh_labels(normalize_language(str(event.value)))
