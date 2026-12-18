@@ -722,48 +722,6 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
             return
         self.app.call_from_thread(self._apply_detail, item, data, lang, seq, focus_inspector)
 
-    def _apply_detail(
-        self,
-        item: Entry,
-        data: tuple[str, str, str],
-        lang: str,
-        seq: int,
-        focus_inspector: bool,
-    ) -> None:
-        if self._in_flight and self._in_flight[2] == seq:
-            self._in_flight = None
-        if (
-            not self.is_mounted
-            or seq != self._preview_seq
-            or self._current != item
-            or item.key not in self._visible
-        ):
-            return
-        summary, healthy, resume = data
-        self._details = item
-        self._details_lang = lang
-        self._command, suggestion = resume.split("\n", 1)
-        self._detail_summary = summary
-        self._detail_suggestion = suggestion
-        self._render_detail_body()
-        health = self.query_one("#library-health", Static)
-        health.update(Text(healthy))
-        health.display = False
-        self._update_health_toggle_label()
-        self.query_one("#library-health-toggle", Button).disabled = not healthy
-        resume_node = self.query_one("#library-resume", Static)
-        resume_node.update(Text(self._command))
-        resume_node.display = bool(self._command)
-        self.query_one("#library-copy-id", Button).disabled = False
-        self.query_one("#library-copy-resume", Button).disabled = item.path is None or not self._command
-        area = self.query_one("#library-area")
-        if focus_inspector:
-            area.add_class("show-details")
-            if self.display:
-                self.query_one("#library-copy-id", Button).focus()
-        elif self._is_wide():
-            area.remove_class("show-details")
-
     def _delete(self, selected: Path | None) -> None:
         entries = [self._visible[key] for key in self._visible if key in self._checked]
         if not entries and self._current:
