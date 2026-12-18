@@ -72,7 +72,7 @@ def update_tabs(page: QuotaPage) -> None:
         + 3
         for name in names
     )
-    more.display = tabs_cells > max(1, page._width() - 16)
+    more.display = tabs_cells > max(1, page._width() - 6)
     active_button: GroupTab | None = None
     for button in buttons:
         group = button.group
@@ -81,7 +81,7 @@ def update_tabs(page: QuotaPage) -> None:
         current = group is not None and group == page._active_group
         selected = group == view.group
         title = group or ("All" if en else "全部")
-        label = Text("● " if current else "")
+        label = Text("★ " if current else "")
         label.append(fit(title, 16), style="bold" if current else "")
         count = data.available_count
         token = "red" if count == 0 else "yellow" if count < total else "green"
@@ -138,7 +138,7 @@ def browse_menu(page: QuotaPage) -> None:
     en = page._en()
 
     def _entry(name: str | None) -> str:
-        prefix = "● " if name and name == page._active_group else ""
+        prefix = "★ " if name and name == page._active_group else ""
         label = name or ("All Homes" if en else "全部 Home")
         data = page._group_views.get(name)
         if data is not None:

@@ -28,7 +28,7 @@ def test_tab_scope_and_activation_are_independent(auto_state, monkeypatch):
             await pilot.pause()
             page = app.quota_page
             all_tab, side, work = page.query(GroupTab)
-            assert "● work" in str(work.label)
+            assert "★ work" in str(work.label)
             assert await pilot.click(side)
             await pilot.pause()
             assert page._view.group == "side"
@@ -42,15 +42,21 @@ def test_tab_scope_and_activation_are_independent(auto_state, monkeypatch):
             await pilot.pause()
             assert page._view.group is None and page._view.short.remaining == 220
             assert page.query_one("#quota-activate", Button).disabled
+            assert not page.query_one("#quota-activate", Button).display
+            assert not page.query_one("#quota-edit", Button).display
             await pilot.press("r")
             await wait_for(pilot, lambda: app.deck_task is None)
             assert sorted(probes[-1]) == [".codex", "north", "other", "west"]
             await pilot.press("full_stop")
+            await pilot.pause()
             assert page._view.group == "side"
+            assert page.query_one("#quota-activate", Button).display
+            assert page.query_one("#quota-edit", Button).display
             assert await pilot.click("#quota-activate")
             await wait_for(pilot, lambda: app.deck_task is None)
             assert RotationState(auto_state).selected == "side"
-            assert "● side" in str(side.label)
+            assert "★ side" in str(side.label)
+            assert not page.query_one("#quota-activate", Button).display
 
     asyncio.run(run())
 

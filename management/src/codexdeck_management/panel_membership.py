@@ -164,11 +164,11 @@ def update_memberships(page: QuotaPage, row: QuotaRow | None) -> None:
     button = page.query_one("#quota-membership", Button)
     button.disabled = row is None or not row.exists
     if current is None or current not in groups:
-        button.label = "Join group" if en else "选择加组"
+        button.label = "Join Group" if en else "选择加组"
     elif row and row.name in groups[current]:
-        button.label = "Remove" if en else "移出本组"
+        button.label = "Leave Group" if en else "移出本组"
     else:
-        button.label = "Join" if en else "加入本组"
+        button.label = "Join Group" if en else "加入本组"
     tags: list[tuple[str, str, bool, bool, str]] = []
     if row is not None:
         member_groups = [
@@ -189,33 +189,34 @@ def update_memberships(page: QuotaPage, row: QuotaRow | None) -> None:
             (group, members, group == page._active_group, f"{members.index(row.name) + 1}/{len(members)}")
             for group, members in member_groups
         ]
-        join_w = 4 if can_join else 0
+        join_label = "+ Join" if en else "+ 加组"
+        join_w = (cell_width(join_label) + 2 + (1 if raw_items else 0)) if can_join else 0
 
         def _chip_width(label_text: str, *, last: bool) -> int:
             return cell_width(label_text) + 2 + (0 if last else 1)
 
         total_w = sum(
-            _chip_width(f"{'*' if active else ''}{group} {pos}", last=(i == len(raw_items) - 1 and not can_join))
+            _chip_width(f"{'★ ' if active else ''}{group} {pos}", last=(i == len(raw_items) - 1 and not can_join))
             for i, (group, _, active, pos) in enumerate(raw_items)
         ) + join_w
         if total_w <= avail:
             for group, _, active, pos in raw_items:
-                marker = "*" if active else ""
+                marker = "★ " if active else ""
                 tooltip = ("Active rotation group" if en else "生效轮换组") if active else group
                 tags.append((group, f"{marker}{group} {pos}", active, False, tooltip))
         else:
-            # First try shrinking group names while keeping all chips + '+'.
+            # First try shrinking group names while keeping all chips + '+ Join'.
             overhead = sum(
-                (1 if active else 0) + 1 + len(pos) + 3 for _, _, active, pos in raw_items
+                (2 if active else 0) + 1 + len(pos) + 3 for _, _, active, pos in raw_items
             ) - (1 if raw_items and not can_join else 0) + join_w
             per_name = (avail - overhead) // len(raw_items) if raw_items else 0
             if per_name >= 4:
                 for group, _, active, pos in raw_items:
-                    marker = "*" if active else ""
+                    marker = "★ " if active else ""
                     tooltip = ("Active rotation group" if en else "生效轮换组") if active else group
                     tags.append((group, f"{marker}{fit(group, per_name)} {pos}", active, False, tooltip))
             else:
-                # Too many groups to fit every chip in one row: fit active first, then others, keeping '+'.
+                # Too many groups to fit every chip in one row: fit active first, then others, keeping '+ Join'.
                 prioritized = sorted(raw_items, key=lambda item: (not item[2], item[0]))
                 used = join_w
                 shown_items = []
@@ -223,7 +224,7 @@ def update_memberships(page: QuotaPage, row: QuotaRow | None) -> None:
                     group, _, active, pos = item
                     remaining_more = len(prioritized) - (idx + 1)
                     reserve_more = (cell_width(f"+{remaining_more}") + 3) if remaining_more > 0 else 0
-                    label_full = f"{'*' if active else ''}{fit(group, 10)} {pos}"
+                    label_full = f"{'★ ' if active else ''}{fit(group, 10)} {pos}"
                     w = cell_width(label_full) + 3
                     if used + w + reserve_more <= avail or not shown_items:
                         shown_items.append((group, label_full, active))
@@ -238,6 +239,6 @@ def update_memberships(page: QuotaPage, row: QuotaRow | None) -> None:
                     extra_names = ", ".join(item[0] for item in prioritized[len(shown_items):])
                     tags.append((row.name, f"+{omitted}", False, False, extra_names))
         if can_join:
-            tags.append((row.name, "+", False, True, "Join another group" if en else "加入其他轮换组"))
+            tags.append((row.name, join_label, False, True, "Join another group" if en else "加入其他轮换组"))
     strip.tags = tuple(tags)
     strip.display = bool(tags)

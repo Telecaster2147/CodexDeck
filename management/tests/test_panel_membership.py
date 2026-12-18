@@ -48,7 +48,7 @@ def test_membership_tags_browse_and_picker_appends(groups):
             await pilot.pause()
             tags = list(strip.query(Button))
             assert [(tag.name, str(tag.label)) for tag in tags] == [
-                ("active", "*active 2/2"), ("solo", "solo 1/1"),
+                ("active", "★ active 2/2"), ("solo", "solo 1/1"),
             ]
             tags[1].press()
             await pilot.pause()
@@ -62,7 +62,9 @@ def test_membership_tags_browse_and_picker_appends(groups):
             assert RotationState(groups).groups["solo"] == ["west"]
             table.move_cursor(row=table.get_row_index("north"))
             await pilot.pause()
-            strip.query_one("#quota-join-other", Button).press()
+            join_btn = strip.query_one("#quota-join-other", Button)
+            assert str(join_btn.label) == "+ Join"
+            join_btn.press()
             await pilot.pause()
             assert app.screen.query_one(OptionList).option_count == 1
             await pilot.press("enter")

@@ -23,10 +23,10 @@ def test_rotation_rows_keep_order_and_scope_when_folding(auto_state):
             table = page.query_one(DataTable)
             fold = page.query_one("#quota-outsiders", Button)
             assert [str(row.label).strip() for row in table.ordered_rows] == [
-                "1", "2", "3", "组外", "组外",
+                "1", "2", "3", "其他", "其他",
             ]
             assert not page._rows["absent"].exists
-            assert str(fold.label) == "▾ 组外 2 · o"
+            assert str(fold.label) == "▾ 其他 Home (2) o"
             original_view = page._view
 
             table.move_cursor(row=4)
@@ -67,7 +67,7 @@ def test_all_homes_show_every_group_and_preserve_selected_name(auto_state):
             page.browse_group("work")
             table.move_cursor(row=1)
             assert page._selected_name() == "north"
-            assert str(fold.label) == "▾ Outside 2 · o"
+            assert str(fold.label) == "▾ Other Homes (2) o"
             fold.focus()
 
             page.browse_group(None)

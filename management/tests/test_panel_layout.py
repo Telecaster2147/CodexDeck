@@ -63,6 +63,12 @@ def test_quota_layout_keeps_actions_and_receipt_visible(tmp_path, monkeypatch, l
                     else:
                         assert table.region.bottom < detail.region.y
 
+                    for button in page.query("#quota-global-bar Button"):
+                        assert button.region.height == 1, button.id
+                        assert button.region.right <= width, button.id
+                        assert cell_len(str(button.label)) <= button.content_size.width, (
+                            width, height, button.id, str(button.label)
+                        )
                     for panel_id in ("quota-list-panel", "quota-detail-panel"):
                         panel = page.query_one(f"#{panel_id}")
                         for button in panel.query(Button).exclude(".quota-membership-tag"):
@@ -72,7 +78,9 @@ def test_quota_layout_keeps_actions_and_receipt_visible(tmp_path, monkeypatch, l
                                 assert cell_len(str(button.label)) <= button.content_size.width, (
                                     width, height, button.id, str(button.label)
                                 )
-                    assert page.query_one("#quota-guide").region.bottom < receipt.region.y
+                    assert not page.query("#quota-guide")
+                    if width >= 80 and height >= 24:
+                        assert page.query_one("#quota-detail-title").display
                     assert page.query_one("#quota-delete").region.bottom == receipt.region.y - (
                         1 if width >= 100 else 0
                     )

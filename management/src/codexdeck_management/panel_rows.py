@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual.widgets import Button
 
@@ -48,8 +49,11 @@ class QuotaRows:
         button.display = bool(count)
         if count:
             arrow = "▾" if self._expanded else "▸"
-            scope = "Outside" if page._en() else "组外"
-            label = f"{arrow} {scope} {count} · o"
+            label = (
+                f"{arrow} Other Homes ({count}) o"
+                if page._en()
+                else f"{arrow} 其他 Home ({count}) o"
+            )
             if str(button.label) != label:
                 button.label = label
 
@@ -139,8 +143,8 @@ class QuotaRows:
         if group is not None:
             labels = {name: str(i) for i, name in enumerate(page._groups.get(group, ()), 1)}
             outside = tuple(name for name, row in page._rows.items() if not row.in_scope)
-            outside_label = "Out" if page._en() else "组外"
-            label_width = max(len(str(len(labels))), (3 if page._en() else 4) if outside else 0)
+            outside_label = "Other" if page._en() else "其他"
+            label_width = max(len(str(len(labels))), cell_len(outside_label) if outside else 0)
             if self._expanded:
                 labels.update(dict.fromkeys(outside, outside_label))
         self._sync_fold_button(len(outside))
@@ -177,7 +181,7 @@ class QuotaRows:
             row_label = None
             if label_width:
                 style = "dim"
-                padding = label_width - (4 if label == "组外" else len(label))
+                padding = label_width - cell_len(label)
                 row_label = Text(f"{' ' * padding}{label}", style=style)
             table.add_row(*cells, key=name, label=row_label)
             self._displayed_cells[name] = cells

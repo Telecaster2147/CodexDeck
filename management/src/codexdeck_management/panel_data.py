@@ -220,7 +220,10 @@ class PanelConfig:
     overrides: tuple[str, ...]
 
     def render(self, lang: str = "zh") -> str:
+        paused_by_codex_home = self.switch_enabled and self.blocker == "显式指定 Home"
         if norm_lang(lang) == "en":
+            if paused_by_codex_home:
+                return f"Next default {self.default} · Rotation paused (CODEX_HOME set)"
             switch = "Inactive" if self.blocker and self.switch_enabled else "On" if self.switch_enabled else "Off"
             parts = [f"Next default {self.default}", f"Auto-rotate {switch}"]
             if "CODEX_HOME" in self.overrides:
@@ -228,6 +231,8 @@ class PanelConfig:
             if self.blocker:
                 parts.append(translate_blocker(self.blocker, lang))
             return " · ".join(parts)
+        if paused_by_codex_home:
+            return f"下次默认 {self.default} · 自动轮换 暂停（终端设了 CODEX_HOME）"
         switch = "未生效" if self.blocker and self.switch_enabled else "开" if self.switch_enabled else "关"
         parts = [f"下次默认 {self.default}", f"自动轮换 {switch}"]
         if "CODEX_HOME" in self.overrides:
