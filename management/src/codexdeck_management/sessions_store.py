@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import re
+import shutil
+import sqlite3
 from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 VERSION = "1.1.0"
@@ -92,3 +98,90 @@ def _truncate(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     return text[: max(1, limit - 1)] + "…"
+
+
+def fmt_size(num_bytes: int) -> str:
+    value = float(max(0, num_bytes))
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024.0 or unit == "TB":
+            if unit == "B":
+                return f"{int(value)} B"
+            return f"{value:.2f} {unit}"
+        value /= 1024.0
+    return f"{num_bytes} B"
+
+
+def fmt_ts(ts: int | None) -> str:
+    if not ts:
+        return "-"
+    # Handle milliseconds vs seconds
+    sec = ts / 1000.0 if ts > 10_000_000_000 else float(ts)
+    try:
+        return datetime.fromtimestamp(sec).strftime("%Y-%m-%d %H:%M")
+    except (OSError, OverflowError, ValueError):
+        return str(ts)
+
+
+def find_state_db(codex_home: Path) -> Path:
+    candidates: list[tuple[int, Path]] = []
+    if codex_home.is_dir():
+        for entry in codex_home.iterdir():
+            m = re.fullmatch(r"state_(\d+)\.sqlite", entry.name)
+            if m and entry.is_file():
+                candidates.append((int(m.group(1)), entry))
+    if not candidates:
+        raise FileNotFoundError(f"在 {codex_home} 中未找到 state_*.sqlite")
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1]
+
+
+def find_history_dbs(codex_home: Path) -> list[Path]:
+    result: list[tuple[int, Path]] = []
+    if codex_home.is_dir():
+        for entry in codex_home.iterdir():
+            m = re.fullmatch(r"thread_history_(\d+)\.sqlite", entry.name)
+            if m and entry.is_file():
+                result.append((int(m.group(1)), entry))
+    result.sort(key=lambda item: item[0], reverse=True)
+    return [p for _, p in result]
+
+
+def resolve_codex_bin(explicit: Path | None, codex_home: Path) -> Path | None:
+    candidates: list[Path] = []
+    if explicit is not None:
+        candidates.append(explicit.expanduser())
+    env_bin = os.environ.get("CODEX_APP_SERVER_EXECUTABLE")
+    if env_bin:
+        candidates.append(Path(env_bin).expanduser())
+    candidates.append(codex_home / "packages" / "app-server-daemon" / "current" / "bin" / "codex")
+    candidates.append(Path.home() / ".codex" / "packages" / "app-server-daemon" / "current" / "bin" / "codex")
+    which = shutil.which("codex")
+    if which:
+        candidates.append(Path(which))
+    for path in candidates:
+        if path.is_file() and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def open_sqlite_ro(db_path: Path) -> sqlite3.Connection:
+    # WAL-mode files without a WAL may require a writable directory to initialize SHM.
+    uri = db_path.absolute().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    try:
+        conn.execute("PRAGMA schema_version").fetchone()
+    except sqlite3.OperationalError:
+        conn.close()
+        wal = db_path.with_name(db_path.name + "-wal")
+        if wal.exists() and wal.stat().st_size:
+            raise
+        conn = sqlite3.connect(uri + "&immutable=1", uri=True, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def local_state_db(home: Path) -> Path | None:
+    try:
+        return find_state_db(home)
+    except FileNotFoundError:
+        return None

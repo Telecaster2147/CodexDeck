@@ -56,86 +56,13 @@ from .sessions_store import (
     _truncate,
 )
 from .sessions_store import ThreadRecord as ThreadRecord
-
-
-def fmt_size(num_bytes: int) -> str:
-    value = float(max(0, num_bytes))
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if value < 1024.0 or unit == "TB":
-            if unit == "B":
-                return f"{int(value)} B"
-            return f"{value:.2f} {unit}"
-        value /= 1024.0
-    return f"{num_bytes} B"
-
-
-def fmt_ts(ts: int | None) -> str:
-    if not ts:
-        return "-"
-    # Handle milliseconds vs seconds
-    sec = ts / 1000.0 if ts > 10_000_000_000 else float(ts)
-    try:
-        return datetime.fromtimestamp(sec).strftime("%Y-%m-%d %H:%M")
-    except (OSError, OverflowError, ValueError):
-        return str(ts)
-
-
-def find_state_db(codex_home: Path) -> Path:
-    candidates: list[tuple[int, Path]] = []
-    if codex_home.is_dir():
-        for entry in codex_home.iterdir():
-            m = re.fullmatch(r"state_(\d+)\.sqlite", entry.name)
-            if m and entry.is_file():
-                candidates.append((int(m.group(1)), entry))
-    if not candidates:
-        raise FileNotFoundError(f"在 {codex_home} 中未找到 state_*.sqlite")
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    return candidates[0][1]
-
-
-def find_history_dbs(codex_home: Path) -> list[Path]:
-    result: list[tuple[int, Path]] = []
-    if codex_home.is_dir():
-        for entry in codex_home.iterdir():
-            m = re.fullmatch(r"thread_history_(\d+)\.sqlite", entry.name)
-            if m and entry.is_file():
-                result.append((int(m.group(1)), entry))
-    result.sort(key=lambda item: item[0], reverse=True)
-    return [p for _, p in result]
-
-
-def resolve_codex_bin(explicit: Path | None, codex_home: Path) -> Path | None:
-    candidates: list[Path] = []
-    if explicit is not None:
-        candidates.append(explicit.expanduser())
-    env_bin = os.environ.get("CODEX_APP_SERVER_EXECUTABLE")
-    if env_bin:
-        candidates.append(Path(env_bin).expanduser())
-    candidates.append(codex_home / "packages" / "app-server-daemon" / "current" / "bin" / "codex")
-    candidates.append(Path.home() / ".codex" / "packages" / "app-server-daemon" / "current" / "bin" / "codex")
-    which = shutil.which("codex")
-    if which:
-        candidates.append(Path(which))
-    for path in candidates:
-        if path.is_file() and os.access(path, os.X_OK):
-            return path
-    return None
-
-
-def open_sqlite_ro(db_path: Path) -> sqlite3.Connection:
-    # WAL-mode files without a WAL may require a writable directory to initialize SHM.
-    uri = db_path.absolute().as_uri() + "?mode=ro"
-    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
-    try:
-        conn.execute("PRAGMA schema_version").fetchone()
-    except sqlite3.OperationalError:
-        conn.close()
-        wal = db_path.with_name(db_path.name + "-wal")
-        if wal.exists() and wal.stat().st_size:
-            raise
-        conn = sqlite3.connect(uri + "&immutable=1", uri=True, timeout=5.0)
-    conn.row_factory = sqlite3.Row
-    return conn
+from .sessions_store import find_history_dbs as find_history_dbs
+from .sessions_store import find_state_db as find_state_db
+from .sessions_store import fmt_size as fmt_size
+from .sessions_store import fmt_ts as fmt_ts
+from .sessions_store import local_state_db as local_state_db
+from .sessions_store import open_sqlite_ro as open_sqlite_ro
+from .sessions_store import resolve_codex_bin as resolve_codex_bin
 
 
 def _rollout_metadata(rollout_path: Path | None) -> dict[str, Any]:
@@ -3083,13 +3010,6 @@ def require_idle_homes(homes: list[Path]) -> None:
             busy.append(f"{home}（PID {pids}）")
     if busy:
         raise RuntimeError("请先退出以下 Home 的 Codex：" + "、".join(busy))
-
-
-def local_state_db(home: Path) -> Path | None:
-    try:
-        return find_state_db(home)
-    except FileNotFoundError:
-        return None
 
 
 def missing_session_ids(home: Path, catalog=None) -> set[str]:
