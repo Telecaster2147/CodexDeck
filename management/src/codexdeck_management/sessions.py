@@ -57,7 +57,12 @@ from .sessions_goals import sync_goal_catalog as sync_goal_catalog
 from .sessions_goals import sync_goals as sync_goals
 from .sessions_guards import MaintenanceBusy
 from .sessions_history import HISTORY_TABLES as HISTORY_TABLES
-from .sessions_history import TURN_COMPLETION_FIELDS, history_snapshot, projection_position
+from .sessions_history import (
+    TURN_COMPLETION_FIELDS,
+    history_snapshot,
+    projection_position,
+    repair_spawn_history,
+)
 from .sessions_history import extends_history as extends_history
 from .sessions_history import history_layout as history_layout
 from .sessions_index import align_thread_names as align_thread_names
@@ -77,7 +82,6 @@ from .sessions_prune import (
     run_prune_all,
 )
 from .sessions_prune import plan_prune as plan_prune
-from .sessions_rollouts import rollout_version
 from .sessions_rpc import AppServerClient as AppServerClient
 from .sessions_scope import SHARED_SESSION_DIRS as SHARED_SESSION_DIRS
 from .sessions_scope import atomic_json as atomic_json
@@ -93,8 +97,8 @@ from .sessions_scope import scan_codex_homes as scan_codex_homes
 from .sessions_scope import selected_codex_home as selected_codex_home
 from .sessions_scope import session_roots as session_roots
 from .sessions_spawn import SPAWN_THREAD_FIELDS as SPAWN_THREAD_FIELDS
-from .sessions_spawn import _scoped_rows, repair_spawn_index, spawn_plan
 from .sessions_spawn import plan_spawn_index as plan_spawn_index
+from .sessions_spawn import repair_spawn_index, spawn_plan
 from .sessions_spawn import spawn_index_rows as spawn_index_rows
 from .sessions_store import ATOMIC_COMMANDS as ATOMIC_COMMANDS
 from .sessions_store import (
@@ -213,134 +217,6 @@ def _install_session_links(plans: list[tuple[Path, Path, list[Path]]]) -> list[P
                 saved.rmdir()
                 saved.parent.rmdir()
     return backups
-
-
-def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, execute: bool, plan=None):
-    if plan is not None and not plan[2]:
-        return 0, 0
-    if plan is None or execute:
-        plan = spawn_plan(home, root, plan)
-    catalog, files, expected = plan
-    if not expected:
-        return 0, 0
-    repaired = conflicts = 0
-    with ExitStack() as stack:
-        donors = []
-        for peer in related_homes(home):
-            if peer == home or (state := local_state_db(peer)) is None:
-                continue
-            check_local_databases(peer)
-            history = find_history_dbs(peer)
-            if not history:
-                continue
-            with closing(open_sqlite_ro(state)) as conn:
-                paths = dict(_scoped_rows(
-                    conn, "SELECT id, rollout_path FROM threads WHERE history_mode='paginated'", "id",
-                    expected,
-                ))
-            db = stack.enter_context(closing(open_sqlite_ro(history[0])))
-            db.execute("BEGIN")
-            donors.append((history[0].name, db, history_layout(db), paths))
-        if not donors:
-            return 0, 0
-
-        targets = find_history_dbs(home)
-        if not targets and execute:
-            if binary is None:
-                raise FileNotFoundError("找不到用于初始化历史库的原生 Codex")
-            with AppServerClient(binary, home, timeout=15):
-                pass
-            catalog, files, expected = spawn_plan(home, root, plan)
-            targets = find_history_dbs(home)
-        if not targets:
-            if execute:
-                raise RuntimeError(f"原生 Codex 未建立历史库：{home}")
-            return 0, 0
-
-        target = targets[0]
-        if execute:
-            db = stack.enter_context(closing(sqlite3.connect(
-                target.as_uri() + "?mode=rw", uri=True, timeout=5,
-            )))
-        else:
-            db = stack.enter_context(closing(open_sqlite_ro(target)))
-        layout = history_layout(db)
-        state = find_state_db(home)
-        with closing(open_sqlite_ro(state)) as conn:
-            paginated = {row[0] for row in _scoped_rows(
-                conn, "SELECT id FROM threads WHERE history_mode='paginated'", "id", expected,
-            )}
-
-        for tid in sorted(expected.keys() & paginated):
-            path = files[tid][0]
-            rollout = catalog.physical[path]
-            info = rollout.stat()
-            if rollout_version(info) != rollout_version(catalog.headers[path].info):
-                conflicts += 1
-                continue
-            size = info.st_size
-            previous = history_snapshot(db, tid, layout)
-            old_pos = projection_position(previous, layout) or (0, 0)
-            options = []
-            for filename, donor, schema, paths in donors:
-                if (filename != target.name or schema != layout or not paths.get(tid)
-                        or Path(paths[tid]).resolve() != rollout):
-                    continue
-                incoming = history_snapshot(donor, tid, layout)
-                pos = projection_position(incoming, layout)
-                if (incoming.get("thread_items") and pos is not None
-                        and old_pos[0] <= pos[0] <= size and old_pos[1] <= pos[1]
-                        and (pos != old_pos or not previous.get("thread_items"))):
-                    options.append((pos, incoming))
-            if not options:
-                continue
-            _, incoming = max(options, key=lambda option: option[0])
-            if (not extends_history(previous, incoming, layout) or any(
-                    not extends_history(other, incoming, layout) for _, other in options)):
-                conflicts += 1
-                continue
-            if not execute:
-                repaired += 1
-                continue
-            with lock_thread_writer(home, tid), db:
-                db.execute("BEGIN IMMEDIATE")
-                if history_snapshot(db, tid, layout) != previous:
-                    conflicts += 1
-                    continue
-                if path.resolve() != rollout or rollout_version(rollout.stat()) != rollout_version(info):
-                    conflicts += 1
-                    continue
-                for table, rows in incoming.items():
-                    fields = layout[table]
-                    if table == "thread_history_projection_state":
-                        db.execute(f"DELETE FROM {table} WHERE thread_id=?", (tid,))
-                    additions = [
-                        row for key, row in rows.items()
-                        if table == "thread_history_projection_state" or key not in previous[table]
-                    ]
-                    if table == "thread_turns":
-                        updates = [
-                            row for key, row in rows.items()
-                            if key in previous[table] and row != previous[table][key]
-                        ]
-                        if updates:
-                            positions = [fields.index(name) for name in
-                                         ("status", *TURN_COMPLETION_FIELDS, "error_json") if name in fields]
-                            assignments = ", ".join(f"{fields[index]}=?" for index in positions)
-                            db.executemany(
-                                f"UPDATE thread_turns SET {assignments} WHERE thread_id=? AND turn_id=?",
-                                [tuple(row[index] for index in positions) + (tid, row[fields.index("turn_id")])
-                                 for row in updates],
-                            )
-                    if additions:
-                        db.executemany(
-                            f"INSERT INTO {table} ({', '.join(fields)}) "
-                            f"VALUES ({', '.join('?' for _ in fields)})", additions,
-                        )
-                if history_snapshot(db, tid, layout) != incoming:
-                    raise RuntimeError(f"校验子代理分页历史失败：{tid}")
-            repaired += 1
-    return repaired, conflicts
 
 
 def cmd_repair_spawn_index(args: argparse.Namespace) -> int:
