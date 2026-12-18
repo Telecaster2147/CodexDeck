@@ -12,7 +12,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from .store import VERSION
+from .. import __version__ as VERSION
 
 
 class AppServerClient:

@@ -11,9 +11,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.1.0"
-
-
 CATEGORY_ORDER = (
     "main",
     "subagent",

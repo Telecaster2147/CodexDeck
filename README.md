@@ -6,7 +6,7 @@
 
 **简体中文** · [English](README.en.md)
 
-![Version](https://img.shields.io/badge/version-1.1.0-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.0-2563eb?style=flat-square)
 ![Platform](https://img.shields.io/badge/-Linux-334155?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
 
@@ -15,12 +15,6 @@
 </div>
 
 CodexDeck 面向同时运行多个 Codex CLI 终端的开发者：无需改变原有的终端与启动习惯，在一个看板里就能看清各工作区会话是在跑测试、等待审批还是遇到网络阻塞；安装可选管理组件后，还可以管理多个独立账号目录（Home）、在额度用尽时自动切换账号续接对话，并安全预览维护操作。
-
-![CodexDeck F1 运行监控：跨工作区实时状态与审批提醒](assets/screenshots/overview.png)
-*F1 · 运行监控 — 按工作区聚合会话状态、审批提醒与动态时间线*
-
-![CodexDeck F2 Home 与额度：多账号额度对比与自动轮换](assets/screenshots/homes.png)
-*F2 · Home 与轮换（图为 1.0.0） · 1.1.0 新增分组标签和单个 Home 唤醒。*
 
 ## 核心特点与差异
 
@@ -56,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/Telecaster2147/CodexDeck/main/insta
 sh install.sh
 ```
 
-安装脚本从 GitHub Release 下载 wheel 并校验 SHA-256（如 `codexdeck-1.1.0-py3-none-any.whl.sha256`）后装入用户隔离环境，默认将命令链接到 `~/.local/bin`。双语向导会检测环境、展示变更清单并询问是否继续。自动化安装可加 `--yes`。本地 wheel 离线安装、`uv` 源码安装、可选 Bash 接管（`--wrap-codex`）、升级与卸载方式见[安装与入门](docs/getting-started.md)。
+安装脚本从 GitHub Release 下载 wheel 并校验 SHA-256（如 `codexdeck-1.2.0-py3-none-any.whl.sha256`）后装入用户隔离环境，默认将命令链接到 `~/.local/bin`。双语向导会检测环境、展示变更清单并询问是否继续。自动化安装可加 `--yes`。本地 wheel 离线安装、`uv` 源码安装、可选 Bash 接管（`--wrap-codex`）、升级与卸载方式见[安装与入门](docs/getting-started.md)。
 
 完整版在同一入口提供 `codexdeck auto`（启动与续接）、`codexdeck sessions`（会话库）和 `codexdeck clean`（空闲服务维护）。原有命令行入口仍可使用。[CLI 参考](docs/cli-reference.md)
 
@@ -86,7 +80,7 @@ sh install.sh
 | Home 管理与账号轮换       | [Home 与轮换](docs/homes-and-rotation.md)                                         | [Homes &amp; Rotation](docs/homes-and-rotation.en.md)                                  |
 | 会话库、空会话与维护      | [会话与维护](docs/sessions-and-maintenance.md)                                    | [Sessions &amp; Maintenance](docs/sessions-and-maintenance.en.md)                      |
 | 命令行、退出码与 XDG 路径 | [CLI 参考](docs/cli-reference.md)                                                 | [CLI Reference](docs/cli-reference.en.md)                                              |
-| 版本发布说明              | [1.1.0 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) | [1.1.0 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) |
+| 版本发布说明              | [1.2.0 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.2.0) | [1.2.0 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.2.0) |
 
 遇到问题可先运行 `codexdeck doctor` 检查环境，或在 [GitHub Issues](https://github.com/Telecaster2147/CodexDeck/issues) 反馈。
 

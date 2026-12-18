@@ -6,7 +6,7 @@
 
 [简体中文](README.md) · **English**
 
-![Version](https://img.shields.io/badge/version-1.1.0-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.0-2563eb?style=flat-square)
 ![Platform](https://img.shields.io/badge/-Linux-334155?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
 
@@ -15,12 +15,6 @@
 </div>
 
 CodexDeck is built for developers running multiple Codex CLI terminals at once. Keep your existing shell, tmux, or SSH workflow while seeing in one dashboard which workspace is running tests, waiting for approval, or stalled on the network—plus optional multi-account directory (**Home**) management, automatic quota rotation, and preview-first maintenance.
-
-![CodexDeck F1 Monitor: live multi-workspace status and approval alerts](assets/screenshots/overview.png)
-*F1 · Monitor — Live session states, approval alerts, and activity timelines grouped by workspace*
-
-![CodexDeck F2 Homes & Quota: multi-Home quota bars and rotation](assets/screenshots/homes.png)
-*F2 · Homes & Rotation (1.0.0 shown). Version 1.1.0 adds group tabs and single-Home wake.*
 
 ## Why CodexDeck
 
@@ -56,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/Telecaster2147/CodexDeck/main/insta
 sh install.sh
 ```
 
-The installer downloads release wheels, verifies their SHA-256 checksums (e.g. `codexdeck-1.1.0-py3-none-any.whl.sha256`), installs them into an isolated user-owned environment, and links commands into `~/.local/bin`. The bilingual wizard checks the environment and asks for confirmation after showing planned changes. Pass `--yes` for scripts. See [Getting Started](docs/getting-started.en.md) for local wheel/offline installs, `uv` source installs, the optional Bash wrapper (`--wrap-codex`), upgrading, and uninstalling.
+The installer downloads release wheels, verifies their SHA-256 checksums (e.g. `codexdeck-1.2.0-py3-none-any.whl.sha256`), installs them into an isolated user-owned environment, and links commands into `~/.local/bin`. The bilingual wizard checks the environment and asks for confirmation after showing planned changes. Pass `--yes` for scripts. See [Getting Started](docs/getting-started.en.md) for local wheel/offline installs, `uv` source installs, the optional Bash wrapper (`--wrap-codex`), upgrading, and uninstalling.
 
 The Full edition includes `codexdeck auto` for starting and resuming Codex, `codexdeck sessions` for the session library, and `codexdeck clean` for idle daemon maintenance. The standalone commands remain available. [CLI Reference](docs/cli-reference.en.md)
 
@@ -86,7 +80,7 @@ The Full edition includes `codexdeck auto` for starting and resuming Codex, `cod
 | Homes & account rotation | [Home 与轮换](docs/homes-and-rotation.md) | [Homes & Rotation](docs/homes-and-rotation.en.md) |
 | Session library & maintenance | [会话与维护](docs/sessions-and-maintenance.md) | [Sessions & Maintenance](docs/sessions-and-maintenance.en.md) |
 | CLI, exit codes & XDG paths | [CLI 参考](docs/cli-reference.md) | [CLI Reference](docs/cli-reference.en.md) |
-| Release notes | [1.1.0 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) | [1.1.0 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) |
+| Release notes | [1.2.0 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.2.0) | [1.2.0 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.2.0) |
 
 Run `codexdeck doctor` first when troubleshooting, or open an issue on [GitHub Issues](https://github.com/Telecaster2147/CodexDeck/issues).
 
