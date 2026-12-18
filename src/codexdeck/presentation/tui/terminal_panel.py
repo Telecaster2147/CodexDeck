@@ -83,6 +83,7 @@ class TerminalPanel(Vertical):
         self._selected_terminal_id = ""
         self._output_signatures: tuple[tuple[object, ...], ...] = ()
         self._output_terminal_id = ""
+        self._output_session_key = ""
         self._output_render_width = 0
         self._output_render_dark = self.app.current_theme.dark
         self._output_render_theme = self.app.current_theme.name
@@ -245,27 +246,22 @@ class TerminalPanel(Vertical):
             or self._output_render_theme != theme_name
             or self._output_render_language != language
         )
+        terminal = self._terminals.get(self._selected_terminal_id)
+        log = self.query_one("#terminal-output", TerminalLog)
+        header = self.query_one("#terminal-header", Static)
+        if not log.is_on_screen:
+            header.update(self._header(terminal))
+            return
+        render_width = log.size.width
+        if render_width < 24:
+            return
         self._output_render_dark = dark
         self._output_render_theme = theme_name
         self._output_render_language = language
-        terminal = self._terminals.get(self._selected_terminal_id)
-        rows = self._terminal_rows(terminal)
-        self._match_rows = (
-            [
-                index
-                for index, row in enumerate(rows)
-                if self._search_query.lower() in row.plain.lower()
-            ]
-            if self._search_query
-            else []
-        )
-        if not self._match_rows:
-            self._match_index = -1
-        elif self._match_index < 0 or self._match_index >= len(self._match_rows):
-            self._match_index = 0
-        self.query_one("#terminal-header", Static).update(self._header(terminal))
-        log = self.query_one("#terminal-output", TerminalLog)
         if terminal is None:
+            self._match_rows = []
+            self._match_index = -1
+            header.update(self._header(terminal))
             if style_changed or self._output_terminal_id or self._output_signatures or not log.lines:
                 log.clear()
                 log.write(
@@ -278,11 +274,8 @@ class TerminalPanel(Vertical):
             self._output_render_width = 0
             self._row_visual_offsets = []
             return
-        render_width = log.size.width
-        if render_width < 24:
-            return
         signatures = (
-            ("prompt", terminal.cwd, terminal.command, self._search_query, language),
+            ("prompt", terminal.cwd, terminal.command, terminal.process_id, self._search_query, language),
             *(
                 (
                     chunk.source_id,
@@ -294,9 +287,16 @@ class TerminalPanel(Vertical):
                 for chunk in terminal.chunks
             ),
         )
-        same_terminal = self._output_terminal_id == terminal.terminal_id
+        same_terminal = (
+            self._output_terminal_id == terminal.terminal_id
+            and self._output_session_key == self._session_key
+        )
         same_width = self._output_render_width == render_width
         previous = self._output_signatures
+        if same_terminal and same_width and not style_changed and signatures == previous:
+            header.update(self._header(terminal))
+            log.auto_scroll = follow
+            return
         was_at_end = log.is_vertical_scroll_end
         scroll_y = log.scroll_y
         should_follow = follow and (not same_terminal or was_at_end)
@@ -309,17 +309,26 @@ class TerminalPanel(Vertical):
             and bool(self._row_visual_offsets)
             and signatures[: len(previous)] == previous
         ):
-            previous_chunk_count = len(previous) - 1
-            for chunk in terminal.chunks[previous_chunk_count:]:
-                for row in self._chunk_renderables(chunk):
-                    self._row_visual_offsets.append(len(log.lines))
-                    log.write(row, width=render_width, scroll_end=False)
-        elif signatures != previous or not same_terminal or not same_width or style_changed:
+            rows = [
+                row for chunk in terminal.chunks[len(previous) - 1:]
+                for row in self._chunk_renderables(chunk)
+            ]
+        else:
             log.clear()
             self._row_visual_offsets = []
-            for row in rows:
-                self._row_visual_offsets.append(len(log.lines))
-                log.write(row, width=render_width, scroll_end=False)
+            self._match_rows = []
+            rows = self._terminal_rows(terminal)
+        query = self._search_query.lower()
+        for row in rows:
+            if query and query in row.plain.lower():
+                self._match_rows.append(len(self._row_visual_offsets))
+            self._row_visual_offsets.append(len(log.lines))
+            log.write(row, width=render_width, scroll_end=False)
+        if not self._match_rows:
+            self._match_index = -1
+        elif self._match_index < 0 or self._match_index >= len(self._match_rows):
+            self._match_index = 0
+        header.update(self._header(terminal))
         if should_follow:
             log.scroll_end(animate=False, immediate=True, x_axis=False)
             log.scroll_to(x=0, animate=False, immediate=True)
@@ -329,14 +338,14 @@ class TerminalPanel(Vertical):
             log.scroll_home(animate=False, immediate=True, x_axis=True, y_axis=True)
         log.auto_scroll = follow
         self._output_terminal_id = terminal.terminal_id
+        self._output_session_key = self._session_key
         self._output_signatures = signatures
         self._output_render_width = render_width
 
     def reflow(self, *, follow: bool) -> bool:
         log = self.query_one("#terminal-output", TerminalLog)
-        if log.size.width < 24:
+        if not log.is_on_screen or log.size.width < 24:
             return False
-        self._output_render_width = 0
         self._render_selected(follow)
         return True
 
