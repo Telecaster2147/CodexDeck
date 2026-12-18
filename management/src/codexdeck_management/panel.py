@@ -11,7 +11,6 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
-from codexdeck.presentation.tui.theme import state_colors
 from codexdeck.utils import operator_text, redact_sensitive
 from rich.text import Text
 from textual import events
@@ -47,6 +46,7 @@ from .panel_data import (
     translate_status,
 )
 from .panel_data import compact_summary as compact_summary
+from .panel_detail import QuotaDetailMixin
 from .panel_layout import compose_workspace
 from .panel_membership import change_membership, update_memberships
 from .panel_rows import QuotaRows
@@ -78,7 +78,7 @@ def _view_scope(view: quota.QuotaView) -> tuple[str | None, frozenset[str]]:
     return view.group, frozenset(row.name for row in view.rows if row.in_scope)
 
 
-class QuotaPage(HomeActionsMixin, Vertical):
+class QuotaPage(HomeActionsMixin, QuotaDetailMixin, Vertical):
     CSS_PATH = CSS_PATH
     BINDINGS = [
         Binding("j", "cursor_down", "下一行", show=False),
@@ -487,41 +487,6 @@ class QuotaPage(HomeActionsMixin, Vertical):
         self._running_names = self._running_homes()
         self._quota_rows.render()
         self._show_detail()
-
-    def _semantic_style(self, token: str) -> str:
-        if not token or token == "dim":
-            return token
-        try:
-            if self.screen.has_class("monochrome"):
-                return token
-            theme = self.app.current_theme
-            if theme.ansi:
-                return token
-            colors = state_colors(theme.dark, theme.name)
-            return {
-                "cyan": colors["info"],
-                "green": colors["success"],
-                "yellow": colors["warning"],
-                "red": colors["error"],
-            }.get(token, token)
-        except Exception:
-            return token
-
-    def _track_style(self) -> str:
-        try:
-            if self.screen.has_class("monochrome"):
-                return "dim"
-            theme = self.app.current_theme
-            if theme.ansi:
-                return "dim"
-            muted = state_colors(theme.dark, theme.name).get("muted", "#64748b")
-            return f"dim {muted}"
-        except Exception:
-            return "dim"
-
-    def _outside_group(self, row: quota.QuotaRow) -> bool:
-        view = self._view
-        return bool(view and view.group and not view.issue and not row.in_scope)
 
     def _cells(self, row: quota.QuotaRow) -> tuple[Text, ...]:
         lang = self._lang()
