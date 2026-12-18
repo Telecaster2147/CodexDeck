@@ -18,9 +18,9 @@ from codexdeck.codex.ingress import (
     MAX_JSONL_RECORD_BYTES,
 )
 from codexdeck.codex.mutable_stream import (
+    STREAM_ANCHOR_BYTES,
     anchor_matches,
     anchor_sha256,
-    refresh_anchor,
     stream_metadata,
     stream_source_id,
 )
@@ -45,6 +45,7 @@ from codexdeck.codex.rollout_types import (
 from codexdeck.codex.rollout_types import (
     TerminalMetadataBackfillCursor as TerminalMetadataBackfillCursor,
 )
+from codexdeck.codex.task_reader import LatestTaskReader
 from codexdeck.codex.terminal import (
     TerminalProtocolParser,
     TerminalStore,
@@ -54,7 +55,6 @@ from codexdeck.codex.terminal import (
 from codexdeck.codex.thread_relations import ThreadRelation, is_guardian_review
 from codexdeck.config import MAX_SESSION_TAIL
 from codexdeck.models import NormalizedEvent, RolloutIdentity
-from codexdeck.utils import message_text
 
 
 @dataclass(frozen=True)
@@ -165,10 +165,6 @@ class RolloutReader:
             else None
         )
         return backlog_bytes, backlog_age
-
-    @staticmethod
-    def _refresh_anchor(path: Path, cursor: RolloutCursor) -> None:
-        refresh_anchor(path, cursor)
 
     def _reset_path_state(self, key: str) -> None:
         self.unknown_types.pop(key, None)
@@ -665,6 +661,12 @@ class RolloutReader:
                 previous_partial = cursor.partial
                 fresh = handle.read(MAX_INGRESS_BYTES_PER_TICK)
                 bytes_read = len(fresh)
+                # Preserve the actual bytes read, even if the path is replaced
+                # while records are being parsed.
+                prior_anchor = cursor.anchor
+                if not prior_anchor and read_start:
+                    handle.seek(max(0, read_start - STREAM_ANCHOR_BYTES))
+                    prior_anchor = handle.read(min(read_start, STREAM_ANCHOR_BYTES))
         except OSError:
             return RolloutReadResult(
                 (),
@@ -678,6 +680,7 @@ class RolloutReader:
                     copy_truncated=copy_truncated,
                 ),
             )
+        original_fresh = fresh
         if bytes_read:
             cursor.last_growth_at = observed_at
         cursor.stat_size = stat.st_size
@@ -687,7 +690,9 @@ class RolloutReader:
             if newline < 0:
                 self._record_gap(cursor, fresh, cursor.gap_reason or "oversize_jsonl_record")
                 cursor.offset = read_start + len(fresh)
-                self._refresh_anchor(path, cursor)
+                cursor.anchor = (
+                    prior_anchor + original_fresh[-STREAM_ANCHOR_BYTES:]
+                )[-STREAM_ANCHOR_BYTES:]
                 backlog_bytes, backlog_age = self._update_backlog(cursor, stat.st_size, observed_at)
                 return RolloutReadResult(
                     (),
@@ -729,7 +734,9 @@ class RolloutReader:
             else:
                 cursor.partial = payload
             cursor.offset = read_start + len(fresh)
-            self._refresh_anchor(path, cursor)
+            cursor.anchor = (
+                prior_anchor + original_fresh[-STREAM_ANCHOR_BYTES:]
+            )[-STREAM_ANCHOR_BYTES:]
             backlog_bytes, backlog_age = self._update_backlog(cursor, stat.st_size, observed_at)
             backfill = self._advance_terminal_metadata_backfill(
                 path,
@@ -784,8 +791,9 @@ class RolloutReader:
         budget_exceeded = batch.budget_exceeded
         parse_started = batch.parse_started
         if budget_exceeded:
-            cursor.offset = position
-            cursor.partial = b""
+            cursor.offset = max(position, read_start)
+            remaining_partial = max(0, read_start - position)
+            cursor.partial = previous_partial[-remaining_partial:] if remaining_partial else b""
         else:
             cursor.offset = read_start + len(fresh)
             if len(trailing_partial) > MAX_JSONL_RECORD_BYTES:
@@ -796,7 +804,11 @@ class RolloutReader:
                 self._record_gap(cursor, trailing_partial, "oversize_jsonl_record")
             else:
                 cursor.partial = trailing_partial
-        self._refresh_anchor(path, cursor)
+        # A parsing budget may stop before the end of the bytes already read.
+        anchor_end = cursor.offset - tick_read_start
+        cursor.anchor = (prior_anchor + original_fresh[
+            max(0, anchor_end - STREAM_ANCHOR_BYTES):anchor_end
+        ])[-STREAM_ANCHOR_BYTES:]
         backlog_bytes, backlog_age = self._update_backlog(cursor, stat.st_size, observed_at)
         budget_exceeded = budget_exceeded or bool(backlog_bytes)
         backfill = self._advance_terminal_metadata_backfill(
@@ -1158,31 +1170,4 @@ def rollout_thread(path: Path) -> tuple[str, ThreadRelation]:
 def latest_user_task(path: Path) -> str:
     """Read a bounded tail and return the latest meaningful user message."""
 
-    try:
-        size = path.stat().st_size
-        with path.open("rb") as handle:
-            if size > MAX_SESSION_TAIL:
-                handle.seek(size - MAX_SESSION_TAIL)
-                handle.readline()
-            payload = handle.read().decode("utf-8", errors="replace")
-    except OSError:
-        return ""
-    latest = ""
-    for line in payload.splitlines():
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if record.get("type") != "response_item":
-            continue
-        item = record.get("payload")
-        if (
-            not isinstance(item, dict)
-            or item.get("type") != "message"
-            or item.get("role") != "user"
-        ):
-            continue
-        text = message_text(item).strip()
-        if text and not text.startswith(("<environment_context>", "<turn_aborted>", "# AGENTS.md")):
-            latest = " ".join(text.split())
-    return latest
+    return LatestTaskReader().read(path)

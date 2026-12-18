@@ -679,6 +679,33 @@ class StateStoreTests(unittest.TestCase):
 
 
 class RolloutTests(unittest.TestCase):
+    def test_idle_read_reuses_validated_anchor(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rollout.jsonl"
+            path.write_bytes(b"{}\n" * 100)
+            reader = RolloutReader()
+            first = reader.read_with_activity(path)
+            original = Path.open
+            with patch.object(Path, "open", autospec=True, side_effect=original) as opened:
+                second = reader.read_with_activity(path)
+            self.assertEqual(opened.call_count, 1)
+            self.assertFalse(second.activity.changed)
+            self.assertEqual(first.activity.anchor_hash, second.activity.anchor_hash)
+
+    def test_supplied_budget_makes_progress_even_at_zero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rollout.jsonl"
+            path.write_bytes(b"{}\n" * 3)
+            reader = RolloutReader()
+            result = reader.read_with_activity(path, parse_budget_seconds=0)
+            self.assertEqual(result.activity.record_count, 1)
+            self.assertEqual(result.activity.backlog_bytes, 6)
+            result = reader.read_with_activity(path, parse_budget_seconds=0)
+            self.assertEqual(result.activity.record_count, 1)
+            self.assertEqual(result.activity.backlog_bytes, 3)
+
     def test_bootstrap_at_record_boundary_keeps_the_first_complete_record(self):
         import tempfile
         from unittest.mock import patch
