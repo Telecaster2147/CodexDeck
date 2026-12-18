@@ -24,7 +24,6 @@ from codexdeck.presentation.export import (
 )
 from codexdeck.presentation.json_output import render_json
 from codexdeck.presentation.text import render_text
-from codexdeck.presentation.tui import run_tui
 
 
 @dataclass(frozen=True)
@@ -132,6 +131,8 @@ def _run_application(engine: MonitorEngine, options: AppOptions) -> int:
         and sys.stdout.isatty()
     )
     if interactive:
+        from codexdeck.presentation.tui import run_tui
+
         run_tui(engine, not options.no_color, options.flat, options.show_auxiliary)
         return 0
 

@@ -1,5 +1,7 @@
 """Management is an opt-in, matched companion to the read-only monitor."""
 import io
+import subprocess
+import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
@@ -11,6 +13,12 @@ from codexdeck.presentation.tui import controller
 
 
 class ComponentBoundaryTests(unittest.TestCase):
+    def test_cli_import_does_not_load_interactive_widgets(self):
+        subprocess.run(
+            [sys.executable, "-c", "import sys, codexdeck.cli; assert 'textual' not in sys.modules"],
+            check=True,
+        )
+
     def test_missing_distribution_runs_monitor(self):
         with patch.object(controller, "find_spec", return_value=None), patch.object(
             controller, "run_textual_tui"
