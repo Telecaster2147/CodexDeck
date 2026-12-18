@@ -22,7 +22,6 @@ from textual.widgets import Button, DataTable, Static
 
 from codex_auto import cli, quota
 from codex_auto.constants import AUTO_DIR, config_directory
-from codex_auto.home_archive import archive_path
 from codex_auto.home_wake import wake_skip_reason
 from codex_auto.homes import DEFAULT_HOME, home_path
 from codex_auto.rotation import RotationState
@@ -33,19 +32,15 @@ from .groups import (
     GroupEdit,
     GroupEditor,
     GroupNameChange,
-    GroupPicker,
     apply_group,
     apply_group_name_change,
     choose_group,
     describe_group,
-    group_choice,
 )
 from .homes import (
-    DeletePlan,
     clear_marker,
     edit_settings,
     home_ref,
-    remove_managed_home,
     verify_home,
 )
 from .page_help import show_quota_help
@@ -1121,71 +1116,6 @@ class QuotaPage(HomeActionsMixin, Vertical):
         return BatchResult(
             frozenset(confirmed), len(targets), stopped or task.stop.is_set(),
             wake_error, final_version,
-        )
-
-    def _confirm_method(self, plan: DeletePlan, *, retire: bool) -> None:
-        en = self._en()
-        name = plan.home.name
-        if en:
-            groups = ", ".join(plan.groups) or "None"
-            empty = f"\nGroups to remove · {', '.join(plan.empty_groups)}" if plan.empty_groups else ""
-            relationships = ", ".join(plan.shared) or "No matching shared links"
-            reset = f"\nDefault Home will reset to {DEFAULT_HOME}." if plan.default else ""
-            detail = (
-                f"Private archive · {archive_path(plan.home.path)}\n"
-                "Login files stay in the private archive. Verify references to the original path."
-                if retire else "Permanently deletes local files including login, images, skills, caches and indexes. "
-                "Checks active usage and protects shared history & Goals before deletion."
-            )
-            explanation = f"{detail}\nShared session dirs · {relationships}\nAffected groups · {groups}{empty}{reset}"
-            title = f"{'Archive' if retire else 'Delete'} Home · {name}"
-            btn_label = "Archive" if retire else "Delete"
-        else:
-            groups = "、".join(plan.groups) or "无"
-            empty = f"\n删除空组 · {'、'.join(plan.empty_groups)}" if plan.empty_groups else ""
-            relationships = "、".join(plan.shared) or "无符合规则的共享链接"
-            reset = f"\n默认 Home 将恢复为 {DEFAULT_HOME}。" if plan.default else ""
-            detail = (
-                f"私有归档 · {archive_path(plan.home.path)}\n"
-                "登录文件保存在私有归档中。依赖原路径的引用需要复核。"
-                if retire else "将彻底删除本地配置、登录态、图片、技能、缓存和独立索引。删除前检查使用状态并保护历史与 Goal。"
-            )
-            explanation = f"{detail}\n共享会话目录 · {relationships}\n受影响的轮换组 · {groups}{empty}{reset}"
-            title = f"{'归档' if retire else '删除'} Home · {name}"
-            btn_label = "归档" if retire else "删除"
-        self.app.push_screen(
-            ChoiceDialog(
-                title,
-                explanation + "\n" + plan.inventory.describe(english=en, retire=retire, purge=not retire),
-                (Choice("quota-confirm-delete", btn_label, "warning" if retire else "error"),),
-                confirm_name=name,
-                tone="warning" if retire else "error",
-            ),
-            lambda choice: self._run(
-                title, lambda _: remove_managed_home(self.directory, plan, retire=retire, en=en),
-            ) if choice else None,
-        )
-
-    def _activate(self) -> None:
-        if self._view and self._view.group in self._groups:
-            state = RotationState(self.directory)
-            choice = group_choice(state, self._view.group)
-            if state.selected != self._config.selected or choice.group.members != self._groups[self._view.group]:
-                raise ValueError(
-                    "Group members changed. Refresh and try again."
-                    if self._en() else "组成员已变更，请刷新后重试"
-                )
-            self._handle_group(choice)
-
-    def _editor(self, name: str | None) -> None:
-        self.app.push_screen(GroupEditor(name, RotationState(self.directory)), self._prepare_group)
-
-    def _pick_group(self) -> None:
-        state = RotationState(self.directory)
-        self.app.push_screen(
-            GroupPicker(state, os.environ.get("CODEX_AUTO_HOME_GROUP"),
-                        summaries={name or "": data for name, data in self._group_views.items()}),
-            self._handle_group,
         )
 
     def _handle_group(self, result: GroupChoice | GroupEdit | GroupNameChange | tuple | None) -> None:
