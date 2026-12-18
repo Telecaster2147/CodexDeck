@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime
+from typing import Any
 
 from codexdeck.utils import redact_sensitive
 
@@ -88,3 +89,85 @@ def _patch_files(value: object) -> list[str]:
         text,
     )
     return list(dict.fromkeys(item.strip() for item in files if item.strip()))
+
+
+def _nested_exec_input(value: object) -> tuple[str, str]:
+    if not isinstance(value, str):
+        return "", ""
+    commands: list[str] = []
+    workdirs: list[str] = []
+    for match in re.finditer(r"tools\.exec_command\(\s*", value):
+        try:
+            arguments, _ = json.JSONDecoder().raw_decode(value[match.end() :])
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(arguments, dict):
+            continue
+        command = _bounded_metadata_text(arguments.get("cmd"), 1200)
+        workdir = _bounded_metadata_text(arguments.get("workdir"), 320)
+        if command:
+            commands.append(command)
+        if workdir:
+            workdirs.append(workdir)
+        if len(commands) >= 6:
+            break
+    unique_workdirs = list(dict.fromkeys(workdirs))
+    return (
+        "\n".join(commands),
+        unique_workdirs[0] if len(unique_workdirs) == 1 else "",
+    )
+
+
+def _nested_tool_names(value: object) -> list[str]:
+    if not isinstance(value, str):
+        return []
+    return list(dict.fromkeys(re.findall(r"\btools\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\(", value)))
+
+
+def _timing(payload: dict[str, Any]) -> dict[str, Any]:
+    metadata: dict[str, Any] = {}
+    for source, target in (
+        ("started_at", "started_at"),
+        ("completed_at", "completed_at"),
+        ("start_time", "started_at"),
+        ("end_time", "completed_at"),
+    ):
+        if source in payload:
+            metadata[target] = parse_timestamp(payload[source])
+    for source, target in (
+        ("started_at_ms", "started_at"),
+        ("completed_at_ms", "completed_at"),
+    ):
+        value = _number(payload.get(source))
+        if value is not None:
+            metadata[target] = float(value) / 1000.0
+    duration = _number(payload.get("duration_ms"))
+    if duration is not None:
+        metadata["duration_seconds"] = float(duration) / 1000.0
+    direct_duration = _number(payload.get("duration"))
+    if direct_duration is not None:
+        metadata["duration_seconds"] = float(direct_duration)
+    ttft = _number(payload.get("time_to_first_token_ms"))
+    if ttft is not None:
+        metadata["time_to_first_token_seconds"] = float(ttft) / 1000.0
+    return metadata
+
+
+def _background_tool_output(value: object) -> tuple[str, dict[str, Any]]:
+    output = _bounded_metadata_text(value)
+    match = re.fullmatch(
+        r"Script running with cell ID (?P<cell_id>\S+)\s*\n"
+        r"Wall time (?P<waited>\d+(?:\.\d+)?) seconds\s*\n"
+        r"Output:\s*(?P<output>.*)",
+        output,
+        flags=re.DOTALL,
+    )
+    if not match:
+        return output, {}
+    actual_output = match.group("output").strip()
+    return actual_output, {
+        "background_running": True,
+        "background_cell_id": match.group("cell_id"),
+        "background_wait_seconds": float(match.group("waited")),
+        "background_output_empty": not actual_output,
+    }
