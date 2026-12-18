@@ -1029,6 +1029,7 @@ class QuotaPage(Vertical):
         skipped = {}
         complete = 0
         final_version = None
+        receipts: dict[str, quota.QuotaReceipt] = {}
 
         def record_batch() -> None:
             nonlocal final_version
@@ -1040,7 +1041,7 @@ class QuotaPage(Vertical):
 
         try:
             with closing(quota.refresh_quota(
-                binary, self.directory, list(targets), stop=task.stop,
+                binary, self.directory, list(targets), stop=task.stop, receipts=receipts,
             )) as queried:
                 for name, result in queried:
                     complete += 1
@@ -1049,7 +1050,12 @@ class QuotaPage(Vertical):
                     if result.wake:
                         candidates.add(name)
                     fresh = None
-                    if result.reason is None:
+                    committed = receipts.pop(name, None)
+                    if result.reason is None and committed is not None:
+                        fresh = committed.row
+                        if wake and not result.wake:
+                            skipped[name] = committed.wake_skip
+                    elif result.reason is None:
                         state.load()
                         entry = quota.load_snapshots(self.directory).get(name)
                         if wake and not result.wake:

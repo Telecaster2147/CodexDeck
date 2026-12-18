@@ -47,6 +47,12 @@ _MAX_PROBES = 3
 _COMMIT = threading.Lock()
 
 
+class QuotaReceipt(NamedTuple):
+    row: QuotaRow
+    revision: int
+    wake_skip: str
+
+
 class QuotaRefresh(NamedTuple):
     before: str
     after: str
@@ -61,6 +67,7 @@ def _parallel_refresh(
     stop: threading.Event,
     *,
     expired: Mapping[str, QuotaVersion] | None = None,
+    receipts: dict[str, QuotaReceipt] | None = None,
 ) -> Generator[tuple[str, QuotaRefresh]]:
     with ThreadPoolExecutor(max_workers=_MAX_PROBES, thread_name_prefix="quota") as pool:
         completed = False
@@ -70,6 +77,8 @@ def _parallel_refresh(
                 if stop.is_set():
                     break
                 options = {} if expired is None else {"expected": expired[name]}
+                if receipts is not None:
+                    options["receipts"] = receipts
                 jobs[pool.submit(_refresh_home, binary, directory, name, stop, **options)] = name
             for job in as_completed(jobs):
                 yield jobs[job], job.result()
@@ -88,13 +97,14 @@ def refresh_quota(
     *,
     stop: threading.Event | None = None,
     wait: bool = False,
+    receipts: dict[str, QuotaReceipt] | None = None,
 ) -> Generator[tuple[str, QuotaRefresh]]:
     """Run a query-only batch. Close the iterator when cancelling downstream."""
     stop = stop if stop is not None else threading.Event()
     with quota_probe_lock(directory, stop=stop, wait=wait) as acquired:
         if not acquired:
             raise ProbeError("查询已中断" if stop.is_set() else "已有额度查询或 Home 操作正在进行，请稍后重试")
-        yield from _parallel_refresh(binary, directory, names, stop)
+        yield from _parallel_refresh(binary, directory, names, stop, receipts=receipts)
 
 
 def _refresh_home(
@@ -106,6 +116,7 @@ def _refresh_home(
     expected: QuotaVersion | None = None,
     verify_target: Callable[[], None] | None = None,
     expected_identity: str | None = None,
+    receipts: dict[str, QuotaReceipt] | None = None,
 ) -> QuotaRefresh:
     """Called under the batch lock. Only the snapshot merge needs serialization."""
     state = RotationState(directory)
@@ -173,6 +184,12 @@ def _refresh_home(
                 and (snapshot.outcome(now) == "ready" or "wake_window" in updated)
                 and (not workspace or snapshot.workspace_clear)
             )
+            if result[2] is None and receipts is not None:
+                receipts[name] = QuotaReceipt(
+                    quota_row(state, name, now, updated, exists=True, in_scope=False),
+                    previous[0] + 1,
+                    wake_skip_reason(updated),
+                )
             return QuotaRefresh(*result, wake)
     except (OSError, ProbeError, ValueError, WebSocketException) as error:
         state.load()
@@ -263,13 +280,17 @@ def refresh_rotation_quota(binary: str, state: RotationState, members: list[str]
 
 def _format_refresh(
     state: RotationState, name: str, before: str, after: str, reason: str | None,
+    receipt: QuotaReceipt | None = None,
 ) -> str:
-    state.load()
     now = time.time()
-    row = quota_row(
-        state, name, now, load_snapshots(state.path.parent).get(name),
-        exists=after != "目录缺失", in_scope=False,
-    )
+    if receipt is None:
+        state.load()
+        row = quota_row(
+            state, name, now, load_snapshots(state.path.parent).get(name),
+            exists=after != "目录缺失", in_scope=False,
+        )
+    else:
+        row = receipt.row
     current = format_quota_row(row, now, confirmed=reason is None)
     if reason:
         current += f" · {reason}"
@@ -305,7 +326,8 @@ def run_quota(args: list[str]) -> int:
         rows = {}
         next_row = 0
         totals = previous
-        with closing(refresh_quota(binary, AUTO_DIR, names, wait=True)) as batch:
+        receipts: dict[str, QuotaReceipt] = {}
+        with closing(refresh_quota(binary, AUTO_DIR, names, wait=True, receipts=receipts)) as batch:
             for name, (before, after, reason, wake) in batch:
                 attempted += 1
                 if wake:
@@ -313,7 +335,7 @@ def run_quota(args: list[str]) -> int:
                 if reason is None:
                     confirmed.add(name)
                 changed += before != after
-                rows[name] = _format_refresh(state, name, before, after, reason)
+                rows[name] = _format_refresh(state, name, before, after, reason, receipts.pop(name, None))
                 while next_row < len(names) and names[next_row] in rows:
                     print(rows.pop(names[next_row]), flush=True)
                     next_row += 1

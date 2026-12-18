@@ -14,7 +14,7 @@ def test_tab_scope_and_activation_are_independent(auto_state, monkeypatch):
     snapshot(auto_state, {"west": 10, "north": 50, "other": 20})
     probes = []
 
-    def refresh(binary, directory, names, *, stop):
+    def refresh(binary, directory, names, *, stop, receipts=None):
         probes.append(names)
         for name in names:
             yield name, quota.QuotaRefresh("可用", "可用", None, False)

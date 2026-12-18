@@ -122,9 +122,15 @@ def test_refresh_preserves_totals_until_partial_result_finishes(auto_state, monk
     monkeypatch.setattr(cli, "resolve_real_codex", lambda *args: "fixture")
     monkeypatch.setattr(quota, "wake_quota", lambda *args, **kwargs: wakes.append(args))
 
-    def refresh(binary, directory, names, *, stop):
+    def refresh(binary, directory, names, *, stop, receipts=None):
         requested.append(names)
         snapshot(directory, {"west": 50, "north": 40, "other": 5})
+        state = RotationState(directory)
+        entry = quota.load_snapshots(directory)["west"]
+        receipts["west"] = quota.QuotaReceipt(
+            quota.quota_row(state, "west", time.time(), entry, exists=True, in_scope=False),
+            0, "",
+        )
         yield "west", quota.QuotaRefresh("可用", "可用", None, True)
         if released.wait(4):
             yield "north", quota.QuotaRefresh("可用", "可用", "查询超时", False)
@@ -166,7 +172,7 @@ def test_query_and_wake_reports_sent_and_confirmation_separately(auto_state, mon
     requested = []
     monkeypatch.setattr(cli, "resolve_real_codex", lambda *args: "fixture")
 
-    def refresh(binary, directory, names, *, stop):
+    def refresh(binary, directory, names, *, stop, receipts=None):
         requested.append(names)
         for name in names:
             yield name, quota.QuotaRefresh("可用", "可用", None, name == "west")
@@ -211,7 +217,7 @@ def test_scoped_wake_allows_config_changes_with_pinned_targets(auto_state, monke
     queried, woken = [], []
     monkeypatch.setattr(cli, "resolve_real_codex", lambda *args: "fixture")
 
-    def refresh(binary, directory, names, *, stop):
+    def refresh(binary, directory, names, *, stop, receipts=None):
         queried.extend(names)
         if released.wait(6):
             yield "west", quota.QuotaRefresh("可用", "可用", None, True)
@@ -269,7 +275,7 @@ def test_quota_cancel_preserves_completed_results(auto_state, monkeypatch, row_r
     snapshot(auto_state, {"west": 20, "north": 40, "other": 5})
     monkeypatch.setattr(cli, "resolve_real_codex", lambda *args: "fixture")
 
-    def refresh(binary, directory, names, *, stop):
+    def refresh(binary, directory, names, *, stop, receipts=None):
         yield "west", quota.QuotaRefresh("可用", "可用", None, True)
         stop.wait(4)
         if row_result:
@@ -526,7 +532,7 @@ def test_keyboard_parity_and_bilingual_integration(auto_state, monkeypatch):
     probed = []
     woken = []
 
-    def refresh(binary, directory, names, *, stop):
+    def refresh(binary, directory, names, *, stop, receipts=None):
         probed.append(names)
         for name in names:
             yield name, quota.QuotaRefresh("可用", "可用", None, name == "west")
