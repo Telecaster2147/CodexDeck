@@ -50,6 +50,8 @@ from codexdeck.state_dedupe import DEDUPE_FILTER_BITS, BoundedDedupeFilter
 from codexdeck.state_kinds import (
     ATTENTION_CLEAR_KINDS,
     AXIS_BASELINE_KINDS,
+    CLOCK_CLEAR_KINDS,
+    CLOCK_POLICIES,
     CURRENT_TURN_KINDS,
     DISPLAY_PHASE_KINDS,
     LIFECYCLE_PHASE_KINDS,
@@ -58,17 +60,6 @@ from codexdeck.state_kinds import (
 )
 from codexdeck.state_kinds import PROGRESS_KINDS as PROGRESS_KINDS
 from codexdeck.state_summaries import SummaryDerivationMixin
-
-CLOCK_CLEAR_KINDS = (ATTENTION_CLEAR_KINDS - {"TURN_FAILED", "FILE_CHANGE_FAILED"}) | {
-    "COMPACT_COMPLETED",
-}
-CLOCK_POLICIES = {
-    "rollout": (5.0, 2.0, "codex_process_wall_clock"),
-    "log": (120.0, 120.0, "sqlite_log_wall_clock"),
-    "sse": (120.0, 120.0, "sqlite_sse_wall_clock"),
-    "process": (2.0, 1.0, "observer_process_wall_clock"),
-    "detector": (2.0, 1.0, "observer_wall_clock"),
-}
 
 MAX_MUTABLE_STREAM_IDENTITIES_PER_SESSION = 32
 

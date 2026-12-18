@@ -93,3 +93,17 @@ NON_SEMANTIC_KINDS = {
     "MODEL_CONFIG",
     "UNPARSED_PAYLOAD",
 }
+
+
+CLOCK_CLEAR_KINDS = (ATTENTION_CLEAR_KINDS - {"TURN_FAILED", "FILE_CHANGE_FAILED"}) | {
+    "COMPACT_COMPLETED",
+}
+
+
+CLOCK_POLICIES = {
+    "rollout": (5.0, 2.0, "codex_process_wall_clock"),
+    "log": (120.0, 120.0, "sqlite_log_wall_clock"),
+    "sse": (120.0, 120.0, "sqlite_sse_wall_clock"),
+    "process": (2.0, 1.0, "observer_process_wall_clock"),
+    "detector": (2.0, 1.0, "observer_wall_clock"),
+}
