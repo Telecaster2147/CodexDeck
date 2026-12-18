@@ -5,21 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shlex
 from typing import Any
 
 from codexdeck.codex.event_metadata import (
-    TOOL_LABELS,
-    TOOL_OUTPUT_TYPES,
-    _background_tool_output,
     _bounded_metadata_text,
-    _nested_exec_input,
-    _nested_tool_names,
     _number,
-    _patch_files,
     _structured_text,
     _timing,
     _token_metadata,
+    _tool_metadata,
 )
 from codexdeck.codex.event_metadata import parse_timestamp as parse_timestamp
 from codexdeck.codex.log_events import normalize_log as normalize_log
@@ -211,114 +205,6 @@ def _unknown_semantic_scope(
     if "phase" in payload:
         return "lifecycle"
     return "auxiliary"
-
-
-def _tool_metadata(payload: dict[str, Any], item_type: str) -> dict[str, Any]:
-    item = payload.get("item")
-    item = item if isinstance(item, dict) else {}
-    input_value = (
-        payload.get("input")
-        or payload.get("arguments")
-        or item.get("input")
-        or item.get("arguments")
-    )
-    output_value = (
-        payload.get("output")
-        or payload.get("result")
-        or item.get("output")
-        or item.get("result")
-        or payload.get("aggregated_output")
-        or item.get("aggregated_output")
-    )
-    command_value = payload.get("command") or item.get("command")
-    command = (
-        shlex.join(str(part) for part in command_value)
-        if isinstance(command_value, list)
-        else _bounded_metadata_text(command_value, 1200)
-    )
-    cwd = _bounded_metadata_text(payload.get("cwd") or item.get("cwd"), 320)
-    nested_command, nested_cwd = _nested_exec_input(input_value)
-    command = command or nested_command
-    cwd = cwd or nested_cwd
-    files = _patch_files(input_value)
-    output, background = _background_tool_output(output_value)
-    metadata = {**_timing(payload), **background}
-    call_id = payload.get("call_id") or payload.get("id") or item.get("id") or item.get("call_id")
-    nested_tools = _nested_tool_names(input_value)
-    server = _bounded_metadata_text(payload.get("server") or item.get("server"), 160)
-    explicit_name = str(
-        payload.get("name") or item.get("name") or payload.get("tool") or item.get("tool") or ""
-    ).strip()
-    fallback_name = not explicit_name
-    tool_names: list[str] = []
-    if explicit_name.lower() == "exec" and nested_tools:
-        tool_names = nested_tools
-    elif explicit_name:
-        tool_names = [explicit_name]
-    elif nested_tools:
-        tool_names = nested_tools
-    elif command:
-        tool_names = ["exec_command"]
-    elif files:
-        tool_names = ["apply_patch"]
-    elif item_type not in TOOL_OUTPUT_TYPES:
-        tool_names = [re.sub(r"_(?:begin|end|output)$", "", item_type).strip("_")]
-    tool_names = list(dict.fromkeys(name for name in tool_names if name))
-    tool_name = " + ".join(tool_names)
-    display_parts = [TOOL_LABELS.get(name.lower(), name) for name in tool_names]
-    display_name = " + ".join(display_parts)
-    if server and tool_name and "mcp" in item_type.lower():
-        display_name = f"MCP {server}/{tool_name}"
-    normalized_names = {name.lower() for name in tool_names}
-    explicit_category = str(payload.get("tool_type") or item.get("type") or "")
-    if server or "mcp" in item_type.lower():
-        category = "mcp"
-    elif command or normalized_names & {"exec", "exec_command", "local_shell_call"}:
-        category = "shell"
-    elif files or normalized_names & {"apply_patch", "patch_apply", "write_file"}:
-        category = "write"
-    elif "update_plan" in normalized_names:
-        category = "plan"
-    elif any("web" in name or "search" in name for name in normalized_names):
-        category = "web"
-    elif any("image" in name for name in normalized_names):
-        category = "image"
-    elif normalized_names & {"wait", "write_stdin"}:
-        category = "background"
-    else:
-        category = explicit_category or "tool"
-    metadata.update(
-        {
-            "call_id": str(call_id or ""),
-            "category": category,
-            "tool_name": tool_name,
-            "display_name": display_name,
-            "display_name_is_fallback": fallback_name,
-            "command": command,
-            "cwd": cwd,
-            "arguments": _bounded_metadata_text(input_value),
-            "output": output,
-            "files": files,
-            "nested_tools": nested_tools,
-            "server": server,
-            "tool": _bounded_metadata_text(payload.get("tool") or item.get("tool"), 160),
-            "command_source": _bounded_metadata_text(
-                payload.get("source") or item.get("source"), 160
-            ),
-            "parsed_command": _bounded_metadata_text(
-                payload.get("parsed_cmd") or item.get("parsed_cmd"), 800
-            ),
-        }
-    )
-    if isinstance(item.get("duration"), (int, float)):
-        metadata["duration_seconds"] = float(item["duration"])
-    exit_code = _number(payload.get("exit_code"))
-    if exit_code is not None:
-        metadata["exit_code"] = int(exit_code)
-    status = payload.get("status") or payload.get("completion_status")
-    if status is not None:
-        metadata["completion_status"] = str(status)
-    return metadata
 
 
 def _collab_metadata(payload: dict[str, Any]) -> dict[str, Any]:
