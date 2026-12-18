@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import argparse
-import copy
 import fcntl
 import filecmp
 import io
@@ -62,7 +61,7 @@ from .sessions_index import rebuild_session_index as rebuild_session_index
 from .sessions_index import scoped_thread_names as scoped_thread_names
 from .sessions_list import cmd_list
 from .sessions_metadata import (
-    _find_payload_member_spans,
+    build_patched_session_meta_line,
 )
 from .sessions_prune import (
     cmd_delete,
@@ -150,92 +149,6 @@ def detect_current_account_id(codex_home: Path) -> str | None:
     if isinstance(acct, str) and acct.strip():
         return acct.strip()
     return None
-
-
-def build_patched_session_meta_line(
-    raw_line: bytes,
-    keys_to_remove: tuple[str, ...] = ("creator_account_id", "creator_user_id"),
-) -> tuple[bytes | None, dict[str, Any]]:
-    """Remove account-binding keys from session_meta.payload while preserving exact byte length.
-
-    Returns (patched_line_bytes, removed_info) or (None, {}) if no change is needed.
-    """
-    if not raw_line:
-        return None, {}
-    obj = json.loads(raw_line.decode("utf-8"))
-    if not isinstance(obj, dict) or obj.get("type") != "session_meta":
-        return None, {}
-    payload = obj.get("payload")
-    if not isinstance(payload, dict):
-        return None, {}
-
-    target_set = set(keys_to_remove)
-    present_keys = [k for k in keys_to_remove if k in payload]
-    if not present_keys:
-        return None, {}
-
-    removed_info = {
-        "removed_keys": present_keys,
-        "creator_account_id": payload.get("creator_account_id"),
-        "creator_user_id": payload.get("creator_user_id"),
-    }
-
-    expected_obj = copy.deepcopy(obj)
-    for k in present_keys:
-        expected_obj["payload"].pop(k, None)
-
-    patched: bytes | None = None
-    try:
-        members = _find_payload_member_spans(raw_line)
-        remove_indices = [i for i, m in enumerate(members) if m[0] in target_set]
-        keep_indices = [i for i, m in enumerate(members) if m[0] not in target_set]
-        if len(remove_indices) == len(present_keys) and keep_indices:
-            first_kept = keep_indices[0]
-            buf = bytearray(raw_line)
-            for idx in remove_indices:
-                _key, key_start, val_end, prev_comma, next_comma = members[idx]
-                if idx < first_kept:
-                    assert next_comma is not None
-                    span_start, span_end = key_start, next_comma + 1
-                else:
-                    assert prev_comma is not None
-                    span_start, span_end = prev_comma, val_end
-                buf[span_start:span_end] = b" " * (span_end - span_start)
-            patched = bytes(buf)
-    except Exception:
-        patched = None
-
-    if patched is None:
-        if raw_line.endswith(b"\r\n"):
-            eol = b"\r\n"
-        elif raw_line.endswith(b"\n"):
-            eol = b"\n"
-        else:
-            eol = b""
-        orig_body_len = len(raw_line) - len(eol)
-        compact = json.dumps(
-            expected_obj, ensure_ascii=False, separators=(",", ":")
-        ).encode("utf-8")
-        pad = orig_body_len - len(compact)
-        if pad < 0 or not compact.endswith(b"}"):
-            raise ValueError(
-                f"无法在不改变行长度的前提下修改 session_meta（原长={orig_body_len}, 新长={len(compact)}）"
-            )
-        patched = compact[:-1] + (b" " * pad) + b"}" + eol
-
-    if len(patched) != len(raw_line):
-        raise ValueError(
-            f"行长度校验失败（原={len(raw_line)}, 新={len(patched)}）"
-        )
-    parsed_new = json.loads(patched.decode("utf-8"))
-    if parsed_new != expected_obj:
-        raise ValueError("改写后的 JSON 语义校验与预期不一致")
-    new_payload = parsed_new.get("payload", {})
-    for k in target_set:
-        if k in new_payload:
-            raise ValueError(f"未能移除字段 {k}")
-
-    return patched, removed_info
 
 
 def patch_rollout_line1_inplace(rollout_path: Path) -> dict[str, Any]:
