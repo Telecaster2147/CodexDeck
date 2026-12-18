@@ -106,7 +106,11 @@ from .sessions_store import open_sqlite_ro as open_sqlite_ro
 from .sessions_store import resolve_codex_bin as resolve_codex_bin
 from .sessions_targets import filter_shared_targets as filter_shared_targets
 from .sessions_targets import recheck_deletion as recheck_deletion
-from .sessions_visibility import detect_current_account_id, scan_session_index_issues
+from .sessions_visibility import (
+    clean_session_index,
+    detect_current_account_id,
+    scan_session_index_issues,
+)
 from .sessions_visibility import detect_target_provider as detect_target_provider
 
 
@@ -114,36 +118,6 @@ def cmd_vacuum(args: argparse.Namespace) -> int:
     from .sessions_vacuum import run
 
     return run(args)
-
-
-def clean_session_index(codex_home: Path) -> dict[str, int]:
-    """Atomically remove NUL-corrupted, blank, and invalid JSON lines from session_index.jsonl."""
-    idx_path = codex_home / "session_index.jsonl"
-    if not idx_path.is_file():
-        return {"removed": 0, "kept": 0}
-    raw = idx_path.read_bytes()
-    kept: list[bytes] = []
-    removed = 0
-    for item in raw.splitlines(keepends=True):
-        if b"\x00" in item or not item.strip():
-            removed += 1
-            continue
-        try:
-            obj = json.loads(item.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            removed += 1
-            continue
-        if not isinstance(obj, dict):
-            removed += 1
-            continue
-        if not item.endswith(b"\n"):
-            item += b"\n"
-        kept.append(item)
-    if removed:
-        tmp = idx_path.with_suffix(".jsonl.tmp")
-        tmp.write_bytes(b"".join(kept))
-        os.replace(tmp, idx_path)
-    return {"removed": removed, "kept": len(kept)}
 
 
 def scan_visibility_alignment(
