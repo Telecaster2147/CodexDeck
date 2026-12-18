@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from dataclasses import replace
@@ -10,6 +11,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
+
+from textual.widgets import Input, ListView, RichLog, Tabs  # noqa: E402
 
 from codexdeck.codex.thread_relations import ThreadRelation  # noqa: E402
 from codexdeck.models import (  # noqa: E402
@@ -28,12 +31,55 @@ from codexdeck.models import (  # noqa: E402
     TerminalSessionSummary,
 )
 from codexdeck.preferences import CodexDeckPreferences  # noqa: E402
+from codexdeck.presentation.tui.navigation import NavigationItem  # noqa: E402
+from codexdeck.presentation.tui.terminal_panel import TerminalPanel  # noqa: E402
 from codexdeck.presentation.tui.textual_app import CodexDeckApp  # noqa: E402
 from codexdeck.state_machine import SessionStateMachine  # noqa: E402
 
 
+class FixtureApp(CodexDeckApp):
+    def _poll_live_events(self) -> None:
+        super()._poll_live_events()
+        state_path = os.environ.get("CODEXDECK_PTY_STATE")
+        if not state_path or self.rebuilding:
+            return
+        panel = self.query_one(TerminalPanel)
+        terminal = panel._terminals.get(panel._selected_terminal_id)
+        log = self.query_one("#terminal-output", RichLog)
+        sessions = {session.session_id: session for session in self.snapshot.sessions}
+        selected = self.selected_session
+        state = {
+            "focus": self.focused.id if self.focused else None,
+            "selected_session": selected.session_id if selected else None,
+            "selected_terminal": terminal.terminal_id if terminal else None,
+            "process_id": terminal.process_id if terminal else None,
+            "workspace": terminal.cwd if terminal else None,
+            "visible_tab": self.query_one("#detail-tabs", Tabs).active,
+            "terminal_visible": log.is_on_screen,
+            "scroll_y": log.scroll_y,
+            "max_scroll_y": log.max_scroll_y,
+            "follow": self.follow,
+            "search_visible": self.query_one("#terminal-search", Input).is_on_screen,
+            "search_query": panel._search_query,
+            "matches": len(panel._match_rows),
+            "row_count": sum(item.kind == "session" for item in
+                             self.query_one("#session-list", ListView).children
+                             if isinstance(item, NavigationItem)),
+            "active_lifecycle": sessions["SESSION_ACTIVE"].lifecycle.name,
+            "retained_lifecycle": sessions["SESSION_RETAINED"].lifecycle.name,
+            "exit_retained": sessions["SESSION_RETAINED"].process_exited,
+            "size": [self.size.width, self.size.height],
+            "refresh_completed_at": self.sampling_coordinator.completed_at,
+            "full_refreshes": self.engine.full_refreshes,
+        }
+        with open(state_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(state) + "\n")
+
+
+
 class FixtureEngine:
     interval = 2.0
+    full_refreshes = 0
 
     def baseline(self) -> None:
         return None
@@ -42,6 +88,7 @@ class FixtureEngine:
         return fixture_snapshot()
 
     def sample(self) -> MonitorSnapshot:
+        self.full_refreshes += 1
         return fixture_snapshot()
 
     def refresh_events(self, snapshot: MonitorSnapshot) -> MonitorSnapshot:
@@ -108,7 +155,10 @@ def fixture_snapshot() -> MonitorSnapshot:
                     "PTY_CHUNK_1",
                     11.0,
                     stream="stdout",
-                    text="PTY_FIXTURE_OUTPUT\n",
+                    text="".join(f"synthetic line {index}\n" for index in range(10))
+                    + "PTY_FIXTURE_OUTPUT\n"
+                    + "".join(f"synthetic line {index}\n" for index in range(30))
+                    + "PTY_FIXTURE_OUTPUT\n",
                     sequence=1,
                 ),
             ),
@@ -160,7 +210,7 @@ def fixture_snapshot() -> MonitorSnapshot:
                     process_id="PROCESS_4103",
                     cwd=process.cwd,
                     command="printf PTY_AGENT_OUTPUT",
-                    chunks=(replace(terminal.chunks[0], text="PTY_AGENT_OUTPUT\n"),),
+                    chunks=(replace(terminal.chunks[0], text=terminal.chunks[0].text.replace("PTY_FIXTURE_OUTPUT", "PTY_AGENT_OUTPUT")),),
                 )]
             instance.sessions.append(session)
             instance.processes.append(process)
@@ -172,7 +222,7 @@ def main() -> int:
         show_hidden_sessions=True,
         follow_output=True,
     )
-    app = CodexDeckApp(
+    app = FixtureApp(
         FixtureEngine(),
         fixture_snapshot(),
         sampling=True,
