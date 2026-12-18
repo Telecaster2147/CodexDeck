@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from codexdeck.presentation.tui.theme import state_colors
+from rich.text import Text
 
 from . import maintenance_backend as backend
 from .i18n import MAINT, normalize_lang, op_description, op_label, prune_hint, state_label
@@ -349,3 +350,97 @@ def _collect_protected(plans: list[dict], readonly: bool, lang: str) -> list[str
     if not readonly and any(item["step"]["op"] == "clean" for item in plans):
         notices.append(f"• {strings['clean_warning']}")
     return list(dict.fromkeys(notices))
+
+
+def _format_step_detail(
+    plan: dict,
+    lang: str,
+    *,
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    norm = normalize_lang(lang)
+    palette = colors or state_colors(True)
+    text = Text()
+    lines = describe(plan, lang=norm).splitlines()
+    # Skip line 0 (title) and trailing CLI lines (rendered separately in .plan-cli).
+    cli_prefixes = tuple(
+        f"  {MAINT[norm][key]}: $"
+        for key in ("cli_prefix", "cli_preview_prefix", "cli_exec_prefix")
+    )
+    body_lines = [
+        line for line in lines[1:]
+        if not line.startswith(cli_prefixes)
+    ]
+    if not body_lines:
+        body_lines = [f"  {MAINT[norm]['checked_ok']}"]
+    for idx, line in enumerate(body_lines):
+        if idx:
+            text.append("\n")
+        stripped = line.lstrip()
+        if stripped.startswith("✗"):
+            text.append(line, style=f"bold {palette['error']}")
+        elif stripped.startswith("[protected]"):
+            text.append(line, style=palette["warning"])
+        elif stripped.startswith("Home "):
+            text.append(line, style=palette["info"])
+        else:
+            text.append(line)
+    return text
+
+
+def _format_plan_cli(plan: dict, lang: str) -> str:
+    strings = MAINT[normalize_lang(lang)]
+    if plan.get("cli_preview") and plan.get("cli"):
+        return (
+            f"{strings['cli_preview_prefix']}: $ {plan['cli_preview']}\n"
+            f"{strings['cli_exec_prefix']}: $ {plan['cli']}"
+        )
+    if plan.get("cli"):
+        return f"{strings['cli_prefix']}: $ {plan['cli']}"
+    return ""
+
+
+def _info_only_plan(plan: dict) -> bool:
+    return plan["step"]["op"] == "history-stats"
+
+
+def _zero_target_plan(plan: dict) -> bool:
+    operation = plan["step"]["op"]
+    if operation == "history-stats":
+        return False
+    if operation in {"prune-history", RECOVERY_TOOL}:
+        return not (plan.get("details") or {}).get("targets")
+    if operation in backend.PRUNE | {"delete", "prune-subagents"}:
+        return plan.get("estimate", {}).get("target_count") == 0
+    details = plan.get("details")
+    if operation in {"clean", "dedup-installs", "vacuum"}:
+        return isinstance(details, dict) and not details.get("targets")
+    rows = backend.library_rows(details)
+    if not rows:
+        return False
+    if operation == "align":
+        return all(
+            sum(
+                int(row.get(key, 0) or 0)
+                for key in (
+                    "missing_indexes",
+                    "thread_names_pending",
+                    "rollout_locations",
+                    "goals",
+                    "subagent_history_pending",
+                    "total_pending_fixes",
+                )
+            )
+            == 0
+            for row in rows
+        )
+    if operation == "repair-spawn-index":
+        return all(
+            sum(int(row.get(key, 0) or 0) for key in ("rows", "edges", "history")) == 0
+            for row in rows
+        )
+    return False
+
+
+def _readonly_plan(plan: dict) -> bool:
+    return _info_only_plan(plan) or _zero_target_plan(plan)

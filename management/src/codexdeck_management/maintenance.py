@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
 
-from codexdeck.presentation.tui.theme import state_colors
 from rich.text import Text
 from textual import events, on
 from textual.app import ComposeResult
@@ -30,10 +29,15 @@ from .maintenance_guidance import next_steps, result_heading
 from .maintenance_history_view import HISTORY_TOOLS, RECOVERY_TOOL
 from .maintenance_summary import _app_lang as _app_lang
 from .maintenance_summary import _collect_protected as _collect_protected
+from .maintenance_summary import _format_plan_cli as _format_plan_cli
+from .maintenance_summary import _format_step_detail as _format_step_detail
+from .maintenance_summary import _info_only_plan as _info_only_plan
 from .maintenance_summary import _is_monochrome as _is_monochrome
 from .maintenance_summary import _plan_metrics as _plan_metrics
+from .maintenance_summary import _readonly_plan as _readonly_plan
 from .maintenance_summary import _result_homes as _result_homes
 from .maintenance_summary import _theme_colors as _theme_colors
+from .maintenance_summary import _zero_target_plan as _zero_target_plan
 from .maintenance_summary import describe as describe
 from .maintenance_summary import status_text as status_text
 from .page_help import GuideDialog
@@ -71,100 +75,6 @@ def _refresh_select_options(selector: Select, options: list[tuple[str, str]], ta
             selector.query_one("SelectCurrent").update(label)
         except NoMatches:
             pass
-
-
-def _format_step_detail(
-    plan: dict,
-    lang: str,
-    *,
-    colors: Mapping[str, str] | None = None,
-) -> Text:
-    norm = normalize_lang(lang)
-    palette = colors or state_colors(True)
-    text = Text()
-    lines = describe(plan, lang=norm).splitlines()
-    # Skip line 0 (title) and trailing CLI lines (rendered separately in .plan-cli).
-    cli_prefixes = tuple(
-        f"  {MAINT[norm][key]}: $"
-        for key in ("cli_prefix", "cli_preview_prefix", "cli_exec_prefix")
-    )
-    body_lines = [
-        line for line in lines[1:]
-        if not line.startswith(cli_prefixes)
-    ]
-    if not body_lines:
-        body_lines = [f"  {MAINT[norm]['checked_ok']}"]
-    for idx, line in enumerate(body_lines):
-        if idx:
-            text.append("\n")
-        stripped = line.lstrip()
-        if stripped.startswith("✗"):
-            text.append(line, style=f"bold {palette['error']}")
-        elif stripped.startswith("[protected]"):
-            text.append(line, style=palette["warning"])
-        elif stripped.startswith("Home "):
-            text.append(line, style=palette["info"])
-        else:
-            text.append(line)
-    return text
-
-
-def _format_plan_cli(plan: dict, lang: str) -> str:
-    strings = MAINT[normalize_lang(lang)]
-    if plan.get("cli_preview") and plan.get("cli"):
-        return (
-            f"{strings['cli_preview_prefix']}: $ {plan['cli_preview']}\n"
-            f"{strings['cli_exec_prefix']}: $ {plan['cli']}"
-        )
-    if plan.get("cli"):
-        return f"{strings['cli_prefix']}: $ {plan['cli']}"
-    return ""
-
-
-def _info_only_plan(plan: dict) -> bool:
-    return plan["step"]["op"] == "history-stats"
-
-
-def _zero_target_plan(plan: dict) -> bool:
-    operation = plan["step"]["op"]
-    if operation == "history-stats":
-        return False
-    if operation in {"prune-history", RECOVERY_TOOL}:
-        return not (plan.get("details") or {}).get("targets")
-    if operation in backend.PRUNE | {"delete", "prune-subagents"}:
-        return plan.get("estimate", {}).get("target_count") == 0
-    details = plan.get("details")
-    if operation in {"clean", "dedup-installs", "vacuum"}:
-        return isinstance(details, dict) and not details.get("targets")
-    rows = backend.library_rows(details)
-    if not rows:
-        return False
-    if operation == "align":
-        return all(
-            sum(
-                int(row.get(key, 0) or 0)
-                for key in (
-                    "missing_indexes",
-                    "thread_names_pending",
-                    "rollout_locations",
-                    "goals",
-                    "subagent_history_pending",
-                    "total_pending_fixes",
-                )
-            )
-            == 0
-            for row in rows
-        )
-    if operation == "repair-spawn-index":
-        return all(
-            sum(int(row.get(key, 0) or 0) for key in ("rows", "edges", "history")) == 0
-            for row in rows
-        )
-    return False
-
-
-def _readonly_plan(plan: dict) -> bool:
-    return _info_only_plan(plan) or _zero_target_plan(plan)
 
 
 class PlanScreen(ModalScreen[str]):
