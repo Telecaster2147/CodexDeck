@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from pathlib import Path
@@ -99,3 +100,85 @@ class TerminalProcessMixin:
             return int(process_id.split(":", 2)[1])
         except (IndexError, ValueError):
             return None
+
+    @staticmethod
+    def _descendant_pids(children: tuple[object, ...], root_pid: int) -> set[int]:
+        descendants = {root_pid}
+        changed = True
+        while changed:
+            changed = False
+            for child in children:
+                identity = getattr(child, "identity", None)
+                pid = getattr(identity, "pid", None)
+                parent_pid = getattr(child, "parent_pid", None)
+                if (
+                    isinstance(pid, int)
+                    and isinstance(parent_pid, int)
+                    and parent_pid in descendants
+                    and pid not in descendants
+                ):
+                    descendants.add(pid)
+                    changed = True
+        return descendants
+
+    @classmethod
+    def _observer_process_ids(cls, children: tuple[object, ...]) -> set[int]:
+        child_by_pid = {
+            pid: child
+            for child in children
+            if isinstance(
+                pid := getattr(getattr(child, "identity", None), "pid", None),
+                int,
+            )
+        }
+        current_pid = os.getpid()
+        if current_pid not in child_by_pid:
+            return set()
+        root_pid = current_pid
+        seen: set[int] = set()
+        while root_pid not in seen:
+            seen.add(root_pid)
+            parent_pid = getattr(child_by_pid[root_pid], "parent_pid", None)
+            if not isinstance(parent_pid, int) or parent_pid not in child_by_pid:
+                break
+            root_pid = parent_pid
+        return cls._descendant_pids(children, root_pid)
+
+    @staticmethod
+    def _top_level_child_pid(child_by_pid: dict[int, object], pid: int) -> int:
+        current = pid
+        seen: set[int] = set()
+        while current not in seen:
+            seen.add(current)
+            parent = getattr(child_by_pid.get(current), "parent_pid", None)
+            if not isinstance(parent, int) or parent not in child_by_pid:
+                break
+            current = parent
+        return current
+
+    @staticmethod
+    def _command_executable(command: str) -> str:
+        try:
+            values = shlex.split(command)
+        except ValueError:
+            values = command.split()
+        return Path(values[0]).name.casefold() if values else ""
+
+    @classmethod
+    def _is_internal_job_root(cls, child: object) -> bool:
+        executable = cls._command_executable(str(getattr(child, "command", "") or ""))
+        return executable in {"codex", "codex-code-mode-host"}
+
+    @classmethod
+    def _is_observable_job_root(cls, child: object) -> bool:
+        executable = cls._command_executable(str(getattr(child, "command", "") or ""))
+        return executable in {
+            "bash",
+            "bwrap",
+            "codex-linux-sandbox",
+            "dash",
+            "sh",
+            "time",
+            "timeout",
+            "zsh",
+        }
