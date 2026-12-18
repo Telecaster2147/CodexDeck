@@ -482,3 +482,66 @@ class MonitorNavigation(App[MonitorSnapshot]):
         ):
             return "navigation"
         return "inspector"
+
+    def _set_zoom(self, mode: str) -> None:
+        log = self.query_one("#activity-panel", RichLog)
+        self._resize_was_at_end = log.is_vertical_scroll_end
+        self._resize_scroll_y = log.scroll_y
+        self.zoom_mode = mode
+        self.screen.set_class(mode == "navigation", "zoom-navigation")
+        self.screen.set_class(mode == "inspector", "zoom-inspector")
+        if mode != "navigation":
+            self.call_after_refresh(self._reflow_activity_after_resize)
+        self.call_later(self._rebuild_navigation)
+        self._update_shortcut_footer()
+
+    def action_toggle_zoom(self) -> None:
+        if self.compact:
+            self._set_status_message(t("status.zoom_already_single", self.language))
+            return
+        if self.zoom_mode:
+            self._set_zoom("")
+            self._set_status_message(t("status.zoom_restored", self.language))
+            return
+        target = self._zoom_area()
+        self._set_zoom(target)
+        key = "status.zoom_navigation" if target == "navigation" else "status.zoom_inspector"
+        self._set_status_message(t(key, self.language))
+
+    def action_toggle_follow(self) -> None:
+        if not self.follow:
+            active = self.query_one("#detail-tabs", Tabs).active
+            target = (
+                self.query_one("#terminal-output", TerminalLog)
+                if active == "terminal-tab"
+                else self.query_one("#activity-panel", RichLog)
+            )
+            if not target.is_vertical_scroll_end:
+                self._set_status_message(t("status.follow_requires_end", self.language))
+                return
+        self.follow = not self.follow
+        self._update_status_line()
+        log = self.query_one("#activity-panel", RichLog)
+        log.auto_scroll = self.follow
+        terminal_log = self.query_one("#terminal-output", TerminalLog)
+        terminal_log.auto_scroll = self.follow
+        self._show_selected_session()
+
+    def _show_selected_session(self) -> None:
+        inspector = self.query_one(SessionInspector)
+        if not self.selected_session:
+            inspector.show_session(None, None, follow=self.follow)
+            return
+        instance = next(
+            (
+                entry
+                for entry in self.snapshot.instances
+                if entry.instance_id == self.selected_session.instance_id
+            ),
+            None,
+        )
+        inspector.show_session(
+            self.selected_session,
+            instance,
+            follow=self.follow,
+        )
