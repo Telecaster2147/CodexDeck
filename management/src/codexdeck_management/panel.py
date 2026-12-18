@@ -41,12 +41,8 @@ from .groups import (
     group_choice,
 )
 from .homes import (
-    CreatedHome,
-    DefaultConflict,
     DeletePlan,
     clear_marker,
-    create_managed_home,
-    describe_deletion,
     edit_settings,
     home_ref,
     remove_managed_home,
@@ -1125,69 +1121,6 @@ class QuotaPage(HomeActionsMixin, Vertical):
         return BatchResult(
             frozenset(confirmed), len(targets), stopped or task.stop.is_set(),
             wake_error, final_version,
-        )
-
-    def _apply_create(self, name: str, expected: str | None, automatic: tuple[str, ...]) -> None:
-        def done(result: CreatedHome | DefaultConflict) -> None:
-            if isinstance(result, DefaultConflict):
-                self._confirm_default(
-                    result.name, name, lambda: self._apply_create(name, result.name, automatic),
-                )
-                return
-            en = self._en()
-            if en:
-                parts = [f"Created {result.name}"]
-                if result.made_default:
-                    parts.append("set as default")
-                if result.joined:
-                    parts.append("auto-joined " + ", ".join(result.joined))
-                receipt = " · ".join(parts)
-                detail = f"Log in from another terminal\n{result.login_command}"
-            else:
-                parts = [f"已创建 {result.name}"]
-                if result.made_default:
-                    parts.append("已设为默认")
-                if result.joined:
-                    parts.append("已自动加入 " + "、".join(result.joined))
-                receipt = " · ".join(parts)
-                detail = f"在其他终端登录\n{result.login_command}"
-            if result.aligned:
-                parts.append("indexes aligned" if en else "会话索引已对齐")
-                receipt = " · ".join(parts)
-            self._notice(receipt, severity="ok")
-            self.app.push_screen(ChoiceDialog(receipt, detail, copy_text=result.login_command))
-
-        self._run(
-            "Create Home" if self._en() else "创建 Home",
-            lambda _: create_managed_home(self.directory, name, expected, expected_groups=automatic),
-            done,
-        )
-
-    def _delete_home(self) -> None:
-        if not (name := self._selected_name()):
-            return
-        home = home_ref(name)
-        self._run(
-            "Inspect Home" if self._en() else "检查 Home 内容",
-            lambda _: describe_deletion(self.directory, home),
-            self._confirm_deletion,
-        )
-
-    def _confirm_deletion(self, plan: DeletePlan) -> None:
-        en = self._en()
-        name = plan.home.name
-        self.app.push_screen(
-            ChoiceDialog(
-                f"Remove Home · {name}" if en else f"移除 Home · {name}",
-                "Keep a private archive or permanently delete local files. Shared sessions stay."
-                if en else "归档保留整个目录（不释放空间），或彻底删除本地数据。共享会话正文保留。",
-                (
-                    Choice("quota-archive", "Archive" if en else "归档保留", "warning"),
-                    Choice("quota-purge", "Delete" if en else "彻底删除", "error"),
-                ),
-            ),
-            lambda choice: self._confirm_method(plan, retire=choice == "quota-archive")
-            if choice in {"quota-purge", "quota-archive"} else None,
         )
 
     def _confirm_method(self, plan: DeletePlan, *, retire: bool) -> None:
