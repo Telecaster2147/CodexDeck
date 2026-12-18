@@ -32,6 +32,23 @@ def get(path):
     return tomllib.loads(path.read_text()).get("tui", {}).get("presets", {}).get("1", {}).get("input")
 
 
+def test_identical_home_configs_are_parsed_once_per_preview(homes, monkeypatch):
+    from unittest.mock import Mock
+
+    directory, main, sub = homes
+    main.write_text(slot("one"))
+    sub.write_text(slot("one"))
+    read_fields = Mock(wraps=sync.extract)
+    monkeypatch.setattr(sync, "extract", read_fields)
+    plan = sync.preview(directory, PRESETS)
+    assert read_fields.call_count == 1
+    sub.write_text(slot("two"))
+    with pytest.raises(ValueError, match="重新预览"):
+        sync.apply(plan)
+    assert read_fields.call_count == 3
+    assert get(main) == "one" and get(sub) == "two"
+
+
 def test_union_update_delete_and_reimport(homes):
     directory, main, sub = homes
     main.write_text('# main\nmodel="local"\n')

@@ -106,9 +106,10 @@ class Plan:
     fingerprint: tuple = field(repr=False)
 
 
-def _prepare(directory, groups, resolutions):
+def _prepare(directory, groups, resolutions, *, automatic_run=False):
     groups = _groups(groups)
     identities, values, missing, paths = {}, {}, set(), {}
+    parsed = {}
     state = directory / _STATE
     before = {state: read(state)}
     previous = _baseline(before[state])
@@ -127,7 +128,10 @@ def _prepare(directory, groups, resolutions):
         if raw is None:
             missing.add(name)
         try:
-            values[name] = extract(raw or b"", groups)
+            content = raw or b""
+            if content not in parsed:
+                parsed[content] = extract(content, groups)
+            values[name] = parsed[content]
         except (ValueError, RecursionError, OverflowError):
             raise ValueError(f"{name} 的配置字段无效") from None
     if not values or len(set(identities.values())) != len(values):
@@ -143,7 +147,9 @@ def _prepare(directory, groups, resolutions):
     changed = previous != merged.baseline
     if changed:
         after[state] = _encode(fields=merged.baseline)
-    fingerprint = (
+    # Automatic runs commit the original bytes under this lock. Only interactive
+    # previews need a separate fingerprint for a later apply.
+    fingerprint = () if automatic_run else (
         tuple(identities.items()),
         tuple(hashlib.sha256(data).digest() if data is not None else None for data in before.values()),
     )
@@ -180,7 +186,7 @@ def automatic(directory: Path) -> None:
             enabled, groups = preferences(directory)
             if not enabled:
                 return
-            plan, before, after = _prepare(directory, groups, {})
+            plan, before, after = _prepare(directory, groups, {}, automatic_run=True)
             if after:
                 commit(before, after)
             if plan.conflicts:

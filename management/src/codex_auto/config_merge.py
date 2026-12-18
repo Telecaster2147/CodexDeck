@@ -39,7 +39,7 @@ def merge(
         old = previous.get(key, {})
         known = old.get("homes", {})
         base = old.get("hash", EMPTY)
-        current = {name: digest(data.get(key)) for name, data in values.items()}
+        current = {name: digest(data[key]) if key in data else EMPTY for name, data in values.items()}
         candidates = []
         unchanged = []
         deleted = []
