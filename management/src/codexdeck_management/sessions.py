@@ -46,6 +46,7 @@ from codexdeck_management import thread_names
 from . import sessions_delete_journal, sessions_delete_recovery
 from .sessions_delete_guard import check_approval, raw_pointers, verified_paths
 from .sessions_guards import MaintenanceBusy, identity
+from .sessions_rollouts import RolloutHeader, read_rollout_header, rollout_version
 
 VERSION = "1.1.0"
 
@@ -231,20 +232,23 @@ def _read_forked_from_id(rollout_path: Path | None) -> str | None:
 
 
 def rollout_id(path: Path) -> str | None:
-    with path.open("rb") as stream:
-        try:
-            row = json.loads(stream.readline())
-            tid = row["payload"]["id"]
-            if row["type"] == "session_meta" and isinstance(tid, str):
-                return tid
-        except (ValueError, TypeError, KeyError):
-            pass
-    return None
+    header = read_rollout_header(path)
+    return header.thread_id if header.session_meta else None
 
 
-def session_files(home: Path) -> dict[str, list[tuple[Path, bool]]]:
+class SessionCatalog(dict):
+    """Home-local rollout paths and evidence collected during this directory scan."""
+
+    def __init__(self):
+        super().__init__()
+        self.headers: dict[Path, RolloutHeader] = {}
+        self.physical: dict[Path, Path] = {}
+
+
+def session_files(home: Path, *, reuse=None) -> SessionCatalog:
     """Map rollout IDs to files under this Home's active and archived roots."""
-    result: dict[str, list[tuple[Path, bool]]] = {}
+    result = SessionCatalog()
+    cache = {} if reuse is None else reuse
 
     def fail(error: OSError) -> None:
         raise error
@@ -255,20 +259,29 @@ def session_files(home: Path) -> dict[str, list[tuple[Path, bool]]]:
             continue
         if not root.is_dir():
             raise ValueError(f"会话根目录失效：{root}")
+        physical_root = root.resolve()
         for folder, _, files in os.walk(root, onerror=fail):
             for filename in files:
                 if not filename.startswith("rollout-") or not filename.endswith(".jsonl"):
                     continue
                 path = Path(folder) / filename
-                if path.is_symlink() or not path.is_file():
+                info = path.lstat()
+                if not stat_mode.S_ISREG(info.st_mode):
                     raise ValueError(f"无法安全识别会话文件：{path}")
-                tid = rollout_id(path)
+                key = rollout_version(info)
+                header = cache.get(key)
+                if header is None:
+                    header = read_rollout_header(path)
+                    cache[rollout_version(header.info)] = header
+                tid = header.thread_id if header.session_meta else None
                 if tid is None:
                     match = re.search(r"([0-9a-f-]{36})\.jsonl$", path.name)
                     if match is not None:
                         tid = match[1]
                 if tid is not None:
                     result.setdefault(tid, []).append((path, name == "archived_sessions"))
+                    result.headers[path] = header
+                    result.physical[path] = physical_root / path.relative_to(root)
     return result
 
 
@@ -281,21 +294,31 @@ def home_map(homes, operation):
         return dict(zip(homes, pool.map(operation, homes)))
 
 
-def session_catalogs(homes):
+def session_catalogs(homes, *, seed=None):
     """Scan each ordered root pair once per phase. Keep Home-local path spellings."""
     roots = {}
     result = {}
+    cache = {}
     for home in homes:
         key = library_key(home)
         if key not in roots:
             roots[key] = home
-            result[home] = session_files(home)
+            if seed is not None and home in seed:
+                result[home] = seed[home]
+            else:
+                result[home] = session_files(home, reuse=cache) if cache else session_files(home)
+            cache.update((rollout_version(header.info), header) for header in result[home].headers.values())
         else:
             source = roots[key]
-            result[home] = {
-                tid: [(home / path.relative_to(source), archived) for path, archived in paths]
-                for tid, paths in result[source].items()
-            }
+            catalog = SessionCatalog()
+            original = result[source]
+            for tid, paths in original.items():
+                for path, archived in paths:
+                    local = home / path.relative_to(source)
+                    catalog.setdefault(tid, []).append((local, archived))
+                    catalog.headers[local] = original.headers[path]
+                    catalog.physical[local] = original.physical[path]
+            result[home] = catalog
     return result
 
 
@@ -4254,6 +4277,7 @@ def cmd_sync_homes(args: argparse.Namespace) -> int:
     if not args.execute:
         plans = _sync_plan(source, targets)
         if args.json:
+            catalogs = session_catalogs(homes)
             print(json.dumps({
                 "source": str(source), "homes": [str(home) for home in homes],
                 "links": [{"entry": str(entry), "root": str(root),
@@ -4262,7 +4286,7 @@ def cmd_sync_homes(args: argparse.Namespace) -> int:
                           for entry, root, additions in plans],
                 "with_subagent_history": args.with_subagent_history,
                 "missing_indexes": {str(home): len(ids) for home, ids in
-                                    home_map(homes, missing_session_ids).items()},
+                                    home_map(homes, lambda home: missing_session_ids(home, catalogs[home])).items()},
             }, ensure_ascii=False))
             return 0
         print(f"预览：共享源 {source}")
