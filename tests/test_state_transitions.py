@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import unittest
+from dataclasses import replace
 
 from codexdeck.codex.events import normalize_rollout_record
 from codexdeck.models import (
@@ -149,3 +150,93 @@ class TurnTransitionTests(unittest.TestCase):
         self.assertEqual(state.lifecycle, LifecycleState.GENERATING)
         self.assertEqual(state.phase, "模型正在生成")
         self.assertEqual(state.phase_since, now - 8)
+
+    def test_progress_after_terminal_recovers_when_turn_start_is_not_loaded(self) -> None:
+        machine = SessionStateMachine(900)
+        now = time.time()
+        machine.ingest(
+            "key",
+            [
+                event(now - 20, "TURN_COMPLETED", "old-terminal"),
+                replace(event(now - 8, "REQUEST_SENT", "request"), turn_id=""),
+                replace(event(now - 3, "RESPONSE_STARTED", "response"), turn_id=""),
+            ],
+        )
+
+        state = machine.derive("key", process(), NetworkEvidence(NetworkState.IDLE), now)
+
+        self.assertEqual(state.lifecycle, LifecycleState.GENERATING)
+        self.assertEqual(state.phase, "上游已接收请求")
+        self.assertEqual(state.phase_since, now - 3)
+
+    def test_new_progress_clears_completion_while_previous_start_is_retained(self) -> None:
+        machine = SessionStateMachine(900)
+        network = NetworkEvidence(NetworkState.IDLE)
+        machine.ingest(
+            "key",
+            [
+                event(10, "TURN_STARTED", "previous-start"),
+                event(12, "TURN_COMPLETED", "previous-completion"),
+                event(13, "TOOL_COMPLETED", "late-same-turn-result"),
+            ],
+        )
+        completed = machine.derive("key", process(), network, 14)
+        self.assertEqual(completed.lifecycle, LifecycleState.COMPLETED)
+
+        machine.ingest(
+            "key",
+            [replace(event(15, "TOOL_RUNNING", "next-tool"), turn_id="turn-2")],
+        )
+        running = machine.derive("key", process(), network, 16)
+        self.assertEqual(running.lifecycle, LifecycleState.RUNNING_TOOL)
+        self.assertEqual(running.phase_since, 15)
+
+    def test_compacting_remains_visible_during_its_model_stream(self) -> None:
+        machine = SessionStateMachine(900)
+        now = time.time()
+        machine.ingest(
+            "key",
+            [
+                event(now - 20, "TURN_STARTED", "start"),
+                event(now - 18, "COMPACTING", "compact-start"),
+                event(now - 16, "RESPONSE_STARTED", "compact-response"),
+                event(now - 8, "MODEL_PROGRESS", "compact-progress"),
+            ],
+        )
+
+        compacting = machine.derive("key", process(), NetworkEvidence(NetworkState.ACTIVE), now)
+
+        self.assertEqual(compacting.lifecycle, LifecycleState.COMPACTING)
+        self.assertEqual(compacting.phase, "正在压缩上下文")
+        self.assertEqual(compacting.phase_since, now - 18)
+
+        machine.ingest(
+            "key",
+            [
+                event(now - 4, "COMPACT_COMPLETED", "compact-done"),
+                event(now - 2, "MODEL_PROGRESS", "normal-progress"),
+            ],
+        )
+        resumed = machine.derive("key", process(), NetworkEvidence(NetworkState.ACTIVE), now)
+
+        self.assertEqual(resumed.lifecycle, LifecycleState.GENERATING)
+        self.assertEqual(resumed.phase, "模型正在生成")
+
+    def test_duplicate_compaction_sources_count_as_one_transition(self) -> None:
+        machine = SessionStateMachine(900)
+        now = time.time()
+        machine.ingest(
+            "key",
+            [
+                event(now - 20, "TURN_STARTED", "start"),
+                event(now - 18, "COMPACTING", "compact-log"),
+                event(now - 17.8, "COMPACTING", "compact-log-duplicate"),
+                event(now - 2, "COMPACT_COMPLETED", "compact-sse"),
+                event(now - 1.9, "COMPACT_COMPLETED", "compact-rollout"),
+            ],
+        )
+
+        retained = machine.retained_events("key")
+
+        self.assertEqual(sum(item.kind == "COMPACTING" for item in retained), 1)
+        self.assertEqual(sum(item.kind == "COMPACT_COMPLETED" for item in retained), 1)
