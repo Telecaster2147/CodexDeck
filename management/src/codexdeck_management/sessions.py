@@ -75,7 +75,7 @@ from .sessions_scope import scan_codex_homes as scan_codex_homes
 from .sessions_scope import selected_codex_home as selected_codex_home
 from .sessions_scope import session_roots as session_roots
 from .sessions_spawn import SPAWN_THREAD_FIELDS as SPAWN_THREAD_FIELDS
-from .sessions_spawn import _scoped_rows
+from .sessions_spawn import _scoped_rows, spawn_plan
 from .sessions_spawn import plan_spawn_index as plan_spawn_index
 from .sessions_spawn import spawn_index_rows as spawn_index_rows
 from .sessions_store import ATOMIC_COMMANDS as ATOMIC_COMMANDS
@@ -1960,31 +1960,6 @@ def sync_goals(home: Path, goals, binary: Path | None, *, execute: bool, activat
                 if lock_target_thread:
                     conn.commit()
     return len(updates)
-
-
-def spawn_plan(home: Path, root: str | None, previous=None):
-    if previous is None:
-        catalog = session_files(home)
-    else:
-        old_catalog, old_files, old_edges = previous
-        cache = {rollout_version(header.info): header for header in old_catalog.headers.values()}
-        catalog = session_files(home, reuse=cache)
-    files, edges = plan_spawn_index(home, root, catalog=catalog)
-    if previous is not None:
-        if files != old_files or edges != old_edges:
-            raise RuntimeError("会话树范围已变化，请重新准备。")
-        nodes = set(files) | ({root} if root else set())
-        for tid in nodes:
-            old_path = old_catalog[tid][0][0]
-            path = catalog[tid][0][0]
-            old, new = old_catalog.headers[old_path], catalog.headers[path]
-            if (old_catalog.physical[old_path] != catalog.physical[path]
-                    or rollout_version(old.info)[:2] != rollout_version(new.info)[:2]
-                    or old.signature != new.signature or new.info.st_size < old.info.st_size
-                    or (new.info.st_size == old.info.st_size
-                        and rollout_version(old.info) != rollout_version(new.info))):
-                raise RuntimeError(f"会话 rollout 已变化，请重新准备：{tid}")
-    return catalog, files, edges
 
 
 def repair_spawn_index(home: Path, root: str | None, *, execute: bool, plan=None) -> tuple[int, int]:

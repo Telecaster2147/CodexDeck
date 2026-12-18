@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 
 from .sessions_catalog import session_files
+from .sessions_rollouts import rollout_version
 from .sessions_store import open_sqlite_ro
 
 
@@ -91,3 +92,28 @@ def plan_spawn_index(home: Path, root: str | None, *, catalog=None):
         if len(files.get(tid, ())) != 1:
             raise ValueError(f"会话树的 rollout 缺失或不唯一：{tid}")
     return {tid: files[tid][0] for tid in sorted(nodes)}, edges
+
+
+def spawn_plan(home: Path, root: str | None, previous=None):
+    if previous is None:
+        catalog = session_files(home)
+    else:
+        old_catalog, old_files, old_edges = previous
+        cache = {rollout_version(header.info): header for header in old_catalog.headers.values()}
+        catalog = session_files(home, reuse=cache)
+    files, edges = plan_spawn_index(home, root, catalog=catalog)
+    if previous is not None:
+        if files != old_files or edges != old_edges:
+            raise RuntimeError("会话树范围已变化，请重新准备。")
+        nodes = set(files) | ({root} if root else set())
+        for tid in nodes:
+            old_path = old_catalog[tid][0][0]
+            path = catalog[tid][0][0]
+            old, new = old_catalog.headers[old_path], catalog.headers[path]
+            if (old_catalog.physical[old_path] != catalog.physical[path]
+                    or rollout_version(old.info)[:2] != rollout_version(new.info)[:2]
+                    or old.signature != new.signature or new.info.st_size < old.info.st_size
+                    or (new.info.st_size == old.info.st_size
+                        and rollout_version(old.info) != rollout_version(new.info))):
+                raise RuntimeError(f"会话 rollout 已变化，请重新准备：{tid}")
+    return catalog, files, edges
