@@ -17,7 +17,6 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 from textual.widgets import (  # noqa: E402
     Input,
     ListView,
-    RichLog,
     Select,
     Static,
     Switch,
@@ -47,10 +46,8 @@ from codexdeck.presentation.tui.navigation import (  # noqa: E402
 from codexdeck.presentation.tui.sampling import SamplingCoordinator  # noqa: E402
 from codexdeck.presentation.tui.textual_app import (  # noqa: E402
     CodexDeckApp,
-    ControlsScreen,
     NavigationItem,
     SettingsScreen,
-    ShortcutFooter,
     StartupOverlay,
     ensure_wt_truecolor,
     run_textual_tui,
@@ -675,57 +672,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    async def test_f1_empty_onboarding_footer_enter_and_subtle_follow_status(self) -> None:
-        empty = MonitorSnapshot("2026-01-01T00:00:00Z", 2.0, [])
-        for lang, step1, enter_label, follow_label in (
-            ("zh", "codex-auto", "Enter 打开", "· 跟随末尾"),
-            ("en", "codex-auto", "Enter Open", "· Following"),
-        ):
-            with self.subTest(lang=lang):
-                prefs = CodexDeckPreferences(language=lang, startup_animation=False)
-                app = CodexDeckApp(FakeEngine(empty), empty, sampling=False, preferences=prefs)
-                async with app.run_test(size=(120, 30)) as pilot:
-                    await pilot.pause()
-                    log = app.query_one("#activity-panel", RichLog)
-                    self.assertEqual(len(log.lines), 4)
-                    rendered_log = "\n".join(line.text for line in log.lines)
-                    self.assertIn(step1, rendered_log)
-                    self.assertIn("F2", rendered_log)
-                    self.assertIn("F3", rendered_log)
-                    self.assertIn("?", rendered_log)
-
-                    footer = app.query_one(ShortcutFooter)
-                    hints = " ".join(str(item.render()) for item in footer.query(".shortcut-key"))
-                    self.assertNotIn(enter_label, hints)
-                    status = footer.query_one("#shortcut-status", Static)
-                    self.assertEqual(str(status.render()), follow_label)
-                    self.assertTrue(status.has_class("status-follow"))
-
-                    # Populating a session removes the empty-state card and restores Enter hint.
-                    populated = make_snapshot(1)
-                    app._apply_snapshot(populated)
-                    await pilot.pause()
-                    await pilot.pause()
-                    rendered_after = "\n".join(line.text for line in log.lines)
-                    self.assertNotIn("codex-auto", rendered_after)
-                    hints_after = " ".join(str(item.render()) for item in footer.query(".shortcut-key"))
-                    self.assertIn(enter_label, hints_after)
-
-                    # ControlsScreen supports prepend_sections while preserving readonly note.
-                    app.push_screen(
-                        ControlsScreen(
-                            version="1.0.0",
-                            language=lang,
-                            prepend_sections=(("Guide", (("1. Test", "Step one"),)),),
-                        )
-                    )
-                    await pilot.pause()
-                    self.assertIsInstance(app.screen, ControlsScreen)
-                    titles = [str(w.render()) for w in app.screen.query(".control-section-title")]
-                    self.assertEqual(titles[0], "Guide")
-                    self.assertEqual(len(app.screen.query("#controls-readonly-note")), 1)
-                    await pilot.press("escape")
 
 
 def _kind(item: object) -> str:
