@@ -2918,6 +2918,18 @@ def cmd_align(args: argparse.Namespace, *, catalog=None) -> int:
             print("所有会话可见性已对齐，无需修复。")
         return 0
 
+    return _apply_alignment(args, scan, target_provider, provider_source)
+
+
+def _apply_alignment(args, scan, target_provider: str, provider_source: str) -> int:
+    state_db = scan["state_db"]
+    clear_account = not args.keep_account
+    check_index = not args.no_index
+    db_prov = scan["db_provider_fixes"]
+    db_acct = scan["db_account_fixes"]
+    roll_fixes = scan["rollout_fixes"]
+    roll_errs = scan["rollout_errors"]
+    idx_issues = scan["index_issues"]
     # Execute Phase 1: SQLite updates in a single transaction
     db_provider_updated = 0
     db_account_cleared = 0
