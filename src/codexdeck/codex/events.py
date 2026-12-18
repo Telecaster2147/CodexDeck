@@ -17,7 +17,12 @@ from codexdeck.codex.event_metadata import (
     _tool_metadata,
 )
 from codexdeck.codex.event_metadata import parse_timestamp as parse_timestamp
-from codexdeck.codex.event_protocol import MAX_DIAGNOSTIC_PAYLOAD_CHARS, _event
+from codexdeck.codex.event_protocol import (
+    MAX_DIAGNOSTIC_PAYLOAD_CHARS,
+    _attention_event,
+    _event,
+    _unknown_semantic_scope,
+)
 from codexdeck.codex.event_protocol import is_compact_command as is_compact_command
 from codexdeck.codex.event_protocol import turn_item_type as turn_item_type
 from codexdeck.codex.log_events import normalize_log as normalize_log
@@ -25,52 +30,6 @@ from codexdeck.models import Confidence, FailureInfo, NormalizedEvent, UnparsedP
 from codexdeck.utils import message_text, redact_sensitive, redact_structured
 
 NON_TURN_FAILURES = {"active_turn_not_steerable", "thread_rollback_failed"}
-
-
-def _attention_event(
-    timestamp: float,
-    payload: dict[str, Any],
-    source_id: str,
-    turn_id: str,
-    state: str,
-) -> NormalizedEvent:
-    questions = payload.get("questions")
-    question = questions[0] if isinstance(questions, list) and questions else {}
-    question = question if isinstance(question, dict) else {}
-    request = payload.get("request")
-    request = request if isinstance(request, dict) else {}
-    command = payload.get("command")
-    if isinstance(command, list):
-        command = " ".join(str(part) for part in command)
-    message = str(
-        payload.get("reason")
-        or question.get("question")
-        or request.get("message")
-        or payload.get("message")
-        or command
-        or ""
-    )
-    request_id = str(payload.get("approval_id") or payload.get("id") or "")
-    call_id = str(payload.get("call_id") or "")
-    metadata = {
-        "attention_state": state,
-        "request_id": request_id,
-        "call_id": call_id,
-        "command": redact_sensitive(str(command or "")),
-        "cwd": redact_sensitive(str(payload.get("cwd") or "")),
-        "server_name": str(payload.get("server_name") or ""),
-        "question_count": len(questions) if isinstance(questions, list) else 0,
-        "mode": str(request.get("mode") or payload.get("mode") or ""),
-    }
-    return _event(
-        timestamp,
-        "ACTION_REQUIRED",
-        message,
-        source="rollout",
-        source_id=source_id,
-        turn_id=turn_id,
-        metadata=metadata,
-    )
 
 
 def _unparsed_event(
@@ -116,48 +75,6 @@ def _unparsed_event(
         },
         unparsed=unparsed,
     )
-
-
-def _unknown_semantic_scope(
-    record_type: str,
-    item_type: str,
-    payload: dict[str, Any],
-) -> str:
-    """Classify unknown records without retaining arbitrary payload content."""
-
-    name = item_type.casefold().replace("-", "_").replace(".", "_")
-    if any(
-        token in name for token in ("approval", "permission", "elicitation", "user_input", "auth")
-    ):
-        return "attention"
-    if any(token in name for token in ("exec", "shell", "command", "tool", "patch", "terminal")):
-        return "terminal"
-    if any(
-        token in name
-        for token in (
-            "phase",
-            "turn",
-            "task",
-            "response",
-            "model",
-            "compact",
-            "stream",
-            "started",
-            "completed",
-            "failed",
-            "aborted",
-        )
-    ):
-        return "lifecycle"
-    if record_type == "response_item" and any(
-        key in payload for key in ("call_id", "process_id", "command", "tool_name")
-    ):
-        return "terminal"
-    if any(key in payload for key in ("approval_id", "permissions", "elicitation")):
-        return "attention"
-    if "phase" in payload:
-        return "lifecycle"
-    return "auxiliary"
 
 
 def _compaction_events(
