@@ -322,7 +322,7 @@ class LibraryPage(Container):
         self._displayed_keys: list[str] = []
         self._displayed_key_set: set[str] = set()
         self._rendered_checked: set[str] = set()
-        self._drawn_filters: tuple[Path | None, str] | None = None
+        self._drawn_filters: tuple[Path | None, str, str] | None = None
         self._filter_refresh_pending = False
         self._checked: set[str] = set()
         self._expanded_roots: set[str] = set()
@@ -957,16 +957,19 @@ class LibraryPage(Container):
             else f"「{cat_label}」分类下暂无会话。"
         )
 
+    def _filter_scope(self) -> tuple[Path | None, str, str]:
+        category = self.query_one("#library-category", Select).value
+        cat_key = category if isinstance(category, str) and category else "main"
+        workspace = self.query_one("#library-workspace", Input).value.strip().casefold()
+        return self._selected_home(), cat_key, workspace
+
     def _draw(self) -> None:
         if self._library is None:
             return
         table = self.query_one(DataTable)
         target_key = self._current.key if self._current else None
-        category = self.query_one("#library-category", Select).value
-        cat_key = category if isinstance(category, str) and category else "main"
-        workspace = self.query_one("#library-workspace", Input).value.strip().casefold()
-        home = self._selected_home()
-        self._drawn_filters = (home, workspace)
+        self._drawn_filters = self._filter_scope()
+        home, cat_key, workspace = self._drawn_filters
         all_in_home = [
             item
             for item in self._library.entries
@@ -1247,8 +1250,7 @@ class LibraryPage(Container):
 
     def _refresh_filters(self) -> bool:
         self._filter_refresh_pending = False
-        workspace = self.query_one("#library-workspace", Input).value.strip().casefold()
-        if self._library is None or self._drawn_filters == (self._selected_home(), workspace):
+        if self._library is None or self._drawn_filters == self._filter_scope():
             return False
         self._draw()
         return True
