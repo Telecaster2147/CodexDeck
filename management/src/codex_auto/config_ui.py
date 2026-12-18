@@ -117,11 +117,11 @@ class Panel:
 def _delete_sub_home(panel: Panel, current: Path, state: RotationState, name: str) -> tuple[Path, str]:
     plan = describe_home_inventory(name)
     panel.line(f"移除子 Home · {name}")
-    panel.line("1 彻底删除本地数据（不可撤销） · 2 归档保留（不释放空间）")
+    panel.line("1 归档保留（推荐，可手动恢复） · 2 彻底删除（不可撤销）")
     choice = panel.read("选择方式，Enter 取消 > ")
     if choice not in {"1", "2"}:
         return current, "已取消删除"
-    retire = choice == "2"
+    retire = choice == "1"
     if retire:
         panel.line(f"移除子 Home 并归档完整目录 · {name}", "33")
         panel.line(f"归档位置 · {archive_path(plan.path)}")

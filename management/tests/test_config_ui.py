@@ -172,7 +172,7 @@ def test_delete_selected_home_preserves_shared_sessions(config_home, monkeypatch
 
     assert run_menu(monkeypatch, child, "6", "d", "work", "q", "q") == 0
     assert child.is_dir()
-    assert run_menu(monkeypatch, child, "6", "d", "work", "1", "work", "q") == 0
+    assert run_menu(monkeypatch, child, "6", "d", "work", "2", "work", "q") == 0
     assert not child.exists()
     assert rollout.read_text() == "shared"
     assert config_ui.load_settings()[homes.HOME_SETTING] == homes.DEFAULT_HOME
@@ -349,8 +349,9 @@ def test_home_display_uses_short_names_even_with_full_quota(config_home, monkeyp
     (config_home / "home-wake.json").write_text(json.dumps({
         "sample": {"status": {"short": window, "week": window}},
     }))
-    assert run_menu(monkeypatch, home, "6", "d", "sample", "1", "", "q") == 0
+    assert run_menu(monkeypatch, home, "6", "d", "sample", "2", "", "q") == 0
     output = capsys.readouterr().out
+    assert "1 归档保留（推荐，可手动恢复） · 2 彻底删除（不可撤销）" in output
     assert "新建、切换或删除 Home   sample" in output
     assert "当前 · sample" in output and "sample（当前）" in output
     assert "将永久删除子 Home · sample" in output and home.is_dir()
@@ -384,7 +385,7 @@ def test_archive_is_a_separate_explicit_cli_choice(config_home, monkeypatch):
     monkeypatch.setattr(homes, "codex_home_in_use", lambda home: None)
     child = homes.create_home("work")
     (child / "auth.json").write_text("fixture")
-    assert run_menu(monkeypatch, child, "6", "d", "work", "2", "work", "q") == 0
+    assert run_menu(monkeypatch, child, "6", "d", "work", "1", "work", "q") == 0
     assert not child.exists()
     assert (child.parent / ".retired/work/home/auth.json").read_text() == "fixture"
 
