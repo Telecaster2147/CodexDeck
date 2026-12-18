@@ -38,7 +38,7 @@ def test_config_preview_scrolls_long_conflicts_and_hides_preset_text(config_home
             await pilot.pause()
             panel = app.query_one("#maintenance-config-panel", ConfigPanel)
             await pilot.click("#config-preview")
-            await wait_status(panel, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the batch sync preview.")
             assert len(panel._conflict_options) == len(_KEY_BINDINGS)
 
             summary = str(panel.query_one("#config-sync-preview", Static).content)
@@ -65,9 +65,9 @@ def test_config_preview_scrolls_long_conflicts_and_hides_preset_text(config_home
             assert conflict_select.value == ".codex"
 
             await pilot.click("#config-preview")
-            await wait_status(panel, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the batch sync preview.")
             await pilot.click("#config-apply")
-            await wait_status(panel, pilot, "Reviewed changes synced.")
+            await wait_status(panel, pilot, "Reviewed batch changes synced.")
             assert prompt in child.read_text()
             assert child.read_text().count('= "ctrl-a"') == 1
             assert child.read_text().count('= "ctrl-b"') == len(_KEY_BINDINGS) - 1

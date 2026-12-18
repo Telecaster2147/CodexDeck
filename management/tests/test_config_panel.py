@@ -58,11 +58,12 @@ async def wait_status(container, pilot, expected: str) -> None:
 def _select_field(panel: ConfigPanel, key: str) -> None:
     table = panel.query_one("#config-field-table", DataTable)
     assert panel._snapshot is not None
-    for idx, row in enumerate(panel._snapshot.fields):
-        if row.key == key:
-            table.move_cursor(row=idx, animate=False)
-            return
-    raise AssertionError(f"Field {key!r} not found in table")
+    if key not in table.rows:
+        show_unset = panel.query_one("#config-show-unset", Checkbox)
+        if not show_unset.value:
+            show_unset.value = True
+    assert key in table.rows, f"Field {key!r} not found in table"
+    table.move_cursor(row=table.get_row_index(key), animate=False)
 
 
 @pytest.mark.parametrize(
@@ -194,12 +195,12 @@ def test_live_values_preset_masking_and_explicit_reveal(config_homes):
             panel.query_one("#config-conflict-select", Select).value = ".codex"
             await pilot.pause()
             await pilot.click("#config-preview")
-            await wait_status(panel, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the batch sync preview.")
             assert not panel.query_one("#config-status", Static).has_class("status-error")
             sync_btn = panel.query_one("#config-sync-from-source", Button)
             assert not sync_btn.disabled
             await pilot.click("#config-sync-from-source")
-            await wait_status(panel, pilot, "Review edit diff")
+            await wait_status(panel, pilot, "Review single-field diff")
             assert not panel.query_one("#config-edit-apply", Button).disabled
             await pilot.click("#config-edit-apply")
             await wait_status(panel, pilot, "Config updated")
@@ -241,7 +242,7 @@ def test_direct_edit_all_kinds_clear_and_baseline_convergence(config_homes):
             edit_select.value = "xhigh"
             await pilot.pause()
             await pilot.click("#config-edit-preview")
-            await wait_status(panel, pilot, "Review edit diff")
+            await wait_status(panel, pilot, "Review single-field diff")
             diff_text = str(panel.query_one("#config-edit-preview-box", Static).content)
             assert ".codex: high → xhigh" in diff_text
             assert "work: low → xhigh" in diff_text
@@ -262,7 +263,7 @@ def test_direct_edit_all_kinds_clear_and_baseline_convergence(config_homes):
             panel.query_one("#config-edit-select", Select).value = "true"
             await pilot.pause()
             await pilot.click("#config-edit-preview")
-            await wait_status(panel, pilot, "Review edit diff")
+            await wait_status(panel, pilot, "Review single-field diff")
             diff_text = str(panel.query_one("#config-edit-preview-box", Static).content)
             assert "work: false → true" in diff_text
             assert ".codex:" not in diff_text
@@ -271,12 +272,17 @@ def test_direct_edit_all_kinds_clear_and_baseline_convergence(config_homes):
             assert "vim_mode_default = true" in child.read_text()
 
             # 3. Int edit with validation error then valid write (agents.max_threads -> 8)
+            await pilot.click("#config-show-unset")
+            await pilot.pause()
             _select_field(panel, "agents.max_threads")
             await pilot.pause()
             panel.query_one("#config-edit-target", Select).value = "__all__"
             await pilot.pause()
             inp = panel.query_one("#config-edit-input", Input)
             assert inp.display
+            assert inp.placeholder and inp.placeholder != str(
+                panel.query_one("#config-edit-hint", Static).content
+            )
             inp.value = "not-a-number"
             await pilot.click("#config-edit-preview")
             await pilot.pause(0.25)
@@ -286,7 +292,7 @@ def test_direct_edit_all_kinds_clear_and_baseline_convergence(config_homes):
 
             inp.value = "8"
             await pilot.click("#config-edit-preview")
-            await wait_status(panel, pilot, "Review edit diff")
+            await wait_status(panel, pilot, "Review single-field diff")
             await pilot.click("#config-edit-apply")
             await wait_status(panel, pilot, "Config updated")
             assert "max_threads = 8" in primary.read_text()
@@ -297,13 +303,13 @@ def test_direct_edit_all_kinds_clear_and_baseline_convergence(config_homes):
             await pilot.pause()
             inp.value = "nord-dark"
             await pilot.click("#config-edit-preview")
-            await wait_status(panel, pilot, "Review edit diff")
+            await wait_status(panel, pilot, "Review single-field diff")
             await pilot.click("#config-edit-apply")
             await wait_status(panel, pilot, "Config updated")
             assert 'theme = "nord-dark"' in primary.read_text()
 
             await pilot.click("#config-edit-clear")
-            await wait_status(panel, pilot, "Review edit diff")
+            await wait_status(panel, pilot, "Review single-field diff")
             diff_text = str(panel.query_one("#config-edit-preview-box", Static).content)
             assert "nord-dark → (unset)" in diff_text
             await pilot.click("#config-edit-apply")
@@ -330,20 +336,20 @@ def test_preview_apply_conflicts_and_live_recheck(config_homes):
             apply = panel.query_one("#config-apply", Button)
 
             await pilot.click("#config-preview")
-            await wait_status(panel, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the batch sync preview.")
             assert not apply.disabled
             assert "Will update sync baseline" in str(
                 panel.query_one("#config-sync-preview", Static).content
             )
             await pilot.click("#config-apply")
-            await wait_status(panel, pilot, "Reviewed changes synced.")
+            await wait_status(panel, pilot, "Reviewed batch changes synced.")
             assert not config_sync.preview(auto, ("ui",)).baseline_changed
 
             # Create conflict on tui.theme (deleted in .codex, modified in work) + unrelated change
             primary.write_text('[tui]\nraw_output_mode = false\n')
             child.write_text('# retain this comment\n[tui]\ntheme = "other-private-theme"\n')
             await pilot.click("#config-preview")
-            await wait_status(panel, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the batch sync preview.")
             assert not apply.disabled  # Unrelated raw_output_mode can be applied
             summary = panel.query_one("#config-sync-preview", Static)
             assert "Unresolved conflicts" in str(summary.content)
@@ -367,7 +373,7 @@ def test_preview_apply_conflicts_and_live_recheck(config_homes):
             assert summary.has_class("stale")
 
             await pilot.click("#config-preview")
-            await wait_status(panel, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the batch sync preview.")
             assert not summary.has_class("stale")
             assert "tui.theme" in str(summary.content) and "← .codex" in str(summary.content)
             assert "other-private-theme" in child.read_text()
@@ -380,9 +386,9 @@ def test_preview_apply_conflicts_and_live_recheck(config_homes):
             assert apply.disabled
 
             await pilot.click("#config-preview")
-            await wait_status(panel, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the batch sync preview.")
             await pilot.click("#config-apply")
-            await wait_status(panel, pilot, "Reviewed changes synced.")
+            await wait_status(panel, pilot, "Reviewed batch changes synced.")
             assert child.read_text() == "# edited since preview\n[tui]\nraw_output_mode = false\n"
 
     asyncio.run(run())
@@ -418,7 +424,7 @@ def test_auto_preferences_require_confirmation_and_task_lock(config_homes):
 
             await pilot.click("#config-save")
             await pilot.click("#config-enable")
-            await wait_status(panel, pilot, "Preferences saved.")
+            await wait_status(panel, pilot, "Auto-sync settings saved.")
             assert config_sync.preferences(auto) == (True, ("ui", "presets", "keymap", "model"))
             assert primary.read_text() == initial and not child.exists()
 
@@ -462,7 +468,10 @@ def test_empty_groups_bilingual_switch_narrow_autoscroll_and_compat_modal(config
             await pilot.pause()
             assert "请至少选择一个同步类别。" in str(status.content)
             assert str(page.query_one("#maint-tab-config", Button).label) == "共享配置"
-            assert str(panel.query_one("#config-preview", Button).label) == "预览同步"
+            assert str(panel.query_one("#config-preview", Button).label) == "批量预览同步"
+            assert str(panel.query_one("#config-apply", Button).label) == "确认批量同步"
+            assert str(panel.query_one("#config-save", Button).label) == "保存自动同步设置"
+            assert str(panel.query_one("#config-edit-title", Static).content) == "单字段变更预览"
 
             app.language = "en"
             page.apply_language("en")
@@ -472,7 +481,7 @@ def test_empty_groups_bilingual_switch_narrow_autoscroll_and_compat_modal(config
 
             # Preview auto-scrolls sync preview into view on 50x20
             await pilot.click("#config-preview")
-            await wait_status(panel, pilot, "Review the sync preview.")
+            await wait_status(panel, pilot, "Review the batch sync preview.")
             await pilot.pause()
             shell = panel.query_one("#config-scroll-shell")
             preview_sec = panel.query_one("#config-sync-preview-section")
@@ -488,5 +497,111 @@ def test_empty_groups_bilingual_switch_narrow_autoscroll_and_compat_modal(config
             await pilot.press("escape")
             await pilot.pause()
             assert app.screen is app.default_screen
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_config_priority_sort_show_unset_readable_names_and_next_conflict_geometry(
+    config_homes, lang
+):
+    _, primary, child = config_homes
+    primary.write_text(
+        'model = "gpt-5"\n'
+        'model_reasoning_effort = "high"\n'
+        '[tui]\n'
+        'theme = "alpha"\n'
+        'raw_output_mode = true\n'
+        'vim_mode_default = true\n'
+    )
+    child.write_text(
+        'model = "gpt-5"\n'
+        '[tui]\n'
+        'theme = "beta"\n'
+        'raw_output_mode = true\n'
+    )
+
+    async def run():
+        app = ConfigHarness(lang)
+        async with app.run_test(size=(120, 34)) as pilot:
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+            panel.query_one("#config-group-model", Checkbox).value = True
+            await pilot.pause()
+
+            # #config-show-unset is OFF by default; only non-unset fields appear, sorted conflict -> partial -> same
+            show_unset = panel.query_one("#config-show-unset", Checkbox)
+            assert show_unset.value is False
+            table = panel.query_one("#config-field-table", DataTable)
+            row_keys = [str(k.value) for k in table.rows]
+            assert len(row_keys) == 5
+            assert row_keys[0] == "tui.theme"
+            assert set(row_keys[1:3]) == {"tui.vim_mode_default", "model_reasoning_effort"}
+            assert set(row_keys[3:5]) == {"tui.raw_output_mode", "model"}
+            assert [panel._snapshot.field_row(k).status for k in row_keys] == [
+                "conflict", "partial", "partial", "same", "same",
+            ]
+            assert not panel.query_one("#config-unset-note").display
+
+            # Column 1 displays human-readable field names (not raw TOML key); right header shows raw TOML key
+            first_col = str(table.get_row("tui.theme")[0])
+            assert first_col != "tui.theme"
+            header_text = str(panel.query_one("#config-field-header", Static).content)
+            assert "tui.theme" in header_text
+
+            # Live Bug 2: placeholder is concise and does NOT repeat #config-edit-hint
+            _select_field(panel, "tui.theme")
+            await pilot.pause()
+            inp = panel.query_one("#config-edit-input", Input)
+            hint = str(panel.query_one("#config-edit-hint", Static).content)
+            assert inp.placeholder in ("输入新值…", "Enter value…")
+            assert inp.placeholder != hint
+
+            # Create second conflict so #config-next-conflict is visible, and check geometry across sizes
+            child.write_text(
+                'model = "gpt-5"\n'
+                'model_reasoning_effort = "low"\n'
+                '[tui]\n'
+                'theme = "beta"\n'
+                'raw_output_mode = true\n'
+            )
+            panel.refresh_snapshot()
+            await pilot.pause(0.2)
+            _select_field(panel, "tui.theme")
+            await pilot.pause()
+
+            for width, height in ((120, 34), (100, 30), (80, 24), (50, 20)):
+                await pilot.resize_terminal(width, height)
+                await pilot.pause()
+                next_btn = panel.query_one("#config-next-conflict", Button)
+                sync_btn = panel.query_one("#config-sync-from-source", Button)
+                right_pane = panel.query_one("#config-right-pane")
+                assert next_btn.display and next_btn.region.width > 0
+                assert next_btn.region.right <= right_pane.content_region.right
+                assert sync_btn.region.right <= right_pane.content_region.right
+                assert cell_len(str(next_btn.label)) <= next_btn.content_size.width
+
+            # Toggling #config-show-unset reveals unset fields at the bottom
+            show_unset.value = True
+            await pilot.pause()
+            assert len(table.rows) > 5
+            assert str(list(table.rows)[-1].value) != "tui.theme"
+
+    asyncio.run(run())
+
+
+def test_config_all_unset_fallback_keeps_table_nonempty(config_homes):
+    async def run():
+        app = ConfigHarness("zh")
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+            assert panel.query_one("#config-show-unset", Checkbox).value is False
+            table = panel.query_one("#config-field-table", DataTable)
+            assert len(table.rows) > 0
+            note = panel.query_one("#config-unset-note", Static)
+            assert note.display and "暂无已设置项" in str(note.content)
 
     asyncio.run(run())
