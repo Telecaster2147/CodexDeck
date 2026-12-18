@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sqlite3
@@ -254,6 +255,144 @@ def scan_visibility_alignment(
 def _split_active_archived(items: list[dict[str, Any]]) -> tuple[int, int]:
     active = sum(1 for item in items if not item.get("archived"))
     return active, len(items) - active
+
+
+def cmd_align(args: argparse.Namespace, *, catalog=None) -> int:
+    target_provider, provider_source = detect_target_provider(args.codex_home, args.provider)
+    current_acct = detect_current_account_id(args.codex_home)
+    clear_account = not args.keep_account
+    check_index = not args.no_index
+
+    scan = scan_visibility_alignment(
+        args.codex_home,
+        target_provider,
+        active_only=args.active_only,
+        clear_account=clear_account,
+        check_index=check_index,
+        catalog=catalog,
+    )
+    state_db: Path = scan["state_db"]
+    db_prov = scan["db_provider_fixes"]
+    db_acct = scan["db_account_fixes"]
+    roll_fixes = scan["rollout_fixes"]
+    roll_errs = scan["rollout_errors"]
+    idx_issues = scan["index_issues"]
+
+    total_fixes = len(db_prov) + len(db_acct) + len(roll_fixes) + int(idx_issues["bad_lines"])
+
+    if not args.execute:
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "mode": "dry-run",
+                        "action": "align",
+                        "codex_home": str(args.codex_home),
+                        "state_db": str(state_db),
+                        "target_provider": target_provider,
+                        "provider_source": provider_source,
+                        "current_account_id": current_acct,
+                        "active_only": args.active_only,
+                        "clear_account": clear_account,
+                        "check_index": check_index,
+                        "total_scanned": scan["total_scanned"],
+                        "total_pending_fixes": total_fixes,
+                        "db_provider_fixes": db_prov,
+                        "db_account_fixes": db_acct,
+                        "rollout_fixes": roll_fixes,
+                        "rollout_errors": roll_errs,
+                        "index_issues": idx_issues,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 1 if roll_errs else 0
+
+        prov_a, prov_ar = _split_active_archived(db_prov)
+        acct_a, acct_ar = _split_active_archived(db_acct)
+        roll_a, roll_ar = _split_active_archived(roll_fixes)
+
+        print("模式：预览（零修改）  |  指令：align（会话可见性对齐）")
+        print(f"Codex 目录：{args.codex_home}  (DB: {state_db.name}, 扫描 {scan['total_scanned']} 条)")
+        print(f"目标 model_provider：{target_provider}（来源：{provider_source}）")
+        print(f"当前登录 account_id：{current_acct or '未检测到'}")
+        print(f"处理范围：{'仅活跃会话' if args.active_only else '活跃 + 归档会话'}  |  旧账号解绑：{'启用' if clear_account else '跳过(--keep-account)'}")
+        print("─" * 76)
+        print(f"  DB model_provider 需对齐      : {len(db_prov):>4} 条（活跃 {prov_a} / 归档 {prov_ar}）")
+        print(f"  DB 旧账号绑定需清除           : {len(db_acct):>4} 条（活跃 {acct_a} / 归档 {acct_ar}）")
+        print(f"  Rollout 第 1 行账号绑定需清除 : {len(roll_fixes):>4} 个（活跃 {roll_a} / 归档 {roll_ar}，原地等长无损）")
+        if check_index:
+            print(
+                f"  session_index.jsonl 异常行    : {idx_issues['bad_lines']:>4} 行"
+                f"（NUL={idx_issues['nul_lines']} / 空行={idx_issues['blank_lines']} / 坏JSON={idx_issues['invalid_json_lines']}）"
+            )
+
+        if roll_errs:
+            print(f"\n警告：有 {len(roll_errs)} 个 rollout 第 1 行检查失败：", file=sys.stderr)
+            for err in roll_errs[:10]:
+                print(f"  - {err['id'][:12]} ({err['label']}): {err['error']}", file=sys.stderr)
+
+        combined: dict[str, dict[str, Any]] = {}
+        for item in db_prov:
+            combined.setdefault(item["id"], {**item, "reasons": []})["reasons"].append(
+                f"provider:{item['model_provider'] or '-'}→{target_provider}"
+            )
+        for item in db_acct:
+            combined.setdefault(item["id"], {**item, "reasons": []})["reasons"].append("db_account")
+        for item in roll_fixes:
+            combined.setdefault(item["id"], {**item, "reasons": []})["reasons"].append("rollout_meta")
+
+        if combined:
+            sample = list(combined.values())[:15]
+            print(f"\n待对齐会话样本（显示 {len(sample)} / {len(combined)} 条）：")
+            for item in sample:
+                tag = "归档" if item["archived"] else (item["thread_source"] or "active")
+                print(
+                    f"  • [{tag:<12}] {item['id'][:12]}  {item['label']:<18}  "
+                    f"{', '.join(item['reasons'])}  {item['cwd'] or '-'}"
+                )
+
+        if total_fixes == 0 and not roll_errs:
+            print("\n所有会话可见性已对齐，无需修复。")
+        else:
+            extra_flags: list[str] = []
+            if args.provider:
+                extra_flags.append(f"--provider {target_provider}")
+            if args.active_only:
+                extra_flags.append("--active-only")
+            if args.keep_account:
+                extra_flags.append("--keep-account")
+            if args.no_index:
+                extra_flags.append("--no-index")
+            flag_str = (" " + " ".join(extra_flags)) if extra_flags else ""
+            print(f"\n仅预览；确认无误后执行：codex-sessions align -e{flag_str}")
+        return 1 if roll_errs else 0
+
+    if total_fixes == 0 and not roll_errs:
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "mode": "execute",
+                        "action": "align",
+                        "codex_home": str(args.codex_home),
+                        "target_provider": target_provider,
+                        "db_provider_updated": 0,
+                        "db_account_cleared": 0,
+                        "rollouts_patched": 0,
+                        "rollout_failed": [],
+                        "index_removed_lines": 0,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            print("所有会话可见性已对齐，无需修复。")
+        return 0
+
+    return _apply_alignment(args, scan, target_provider, provider_source)
 
 
 def _apply_alignment(args, scan, target_provider: str, provider_source: str) -> int:
