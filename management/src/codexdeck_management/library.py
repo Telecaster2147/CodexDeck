@@ -18,14 +18,17 @@ from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
 from . import library_data, maintenance_backend
 from .i18n import MAINT, op_description, op_label
 from .library_data import Entry, Library, entry_display_name
+from .library_tree import _compact_ts as _compact_ts
+from .library_tree import _subagent_badge as _subagent_badge
 from .library_tree import _tree as _tree
 from .library_tree import _tree_branches as _tree_branches
 from .library_tree import _tree_prefixes as _tree_prefixes
+from .library_tree import _truncate_cells as _truncate_cells
 from .library_tree import _unique_prefix as _unique_prefix
 from .maintenance import present_plans
 from .page_help import category_hint
 from .panel_common import MarkedCheckbox
-from .sessions import fmt_size, fmt_ts
+from .sessions import fmt_size
 from .tasks import submit
 
 CATEGORIES_ZH = {
@@ -105,61 +108,6 @@ def _operation_options(lang: str) -> list[tuple[str, str]]:
 def _operation_desc(key: str, lang: str) -> str:
     descs = _OPERATION_DESCRIPTIONS["en" if lang == "en" else "zh"]
     return descs.get(key) or op_description(key, lang)
-
-
-def _truncate_cells(text: str, max_cells: int, *, middle: bool = False) -> str:
-    if max_cells <= 0:
-        return ""
-    if cell_len(text) <= max_cells:
-        return text
-    if max_cells == 1:
-        return "…"
-    if not middle:
-        out = []
-        used = 0
-        for ch in text:
-            w = cell_len(ch)
-            if used + w > max_cells - 1:
-                break
-            out.append(ch)
-            used += w
-        return "".join(out) + "…"
-    # Middle truncation keeps the path basename visible when space is tight.
-    budget = max_cells - 1
-    head_budget = max(1, budget // 3)
-    tail_budget = max(1, budget - head_budget)
-    head = []
-    used = 0
-    for ch in text:
-        w = cell_len(ch)
-        if used + w > head_budget:
-            break
-        head.append(ch)
-        used += w
-    tail = []
-    used = 0
-    for ch in reversed(text):
-        w = cell_len(ch)
-        if used + w > tail_budget:
-            break
-        tail.append(ch)
-        used += w
-    return "".join(head) + "…" + "".join(reversed(tail))
-
-
-def _compact_ts(ts: int) -> str:
-    raw = fmt_ts(ts)
-    return raw[5:16] if len(raw) >= 16 else raw
-
-
-def _subagent_badge(count: int, expanded: bool, lang: str, *, compact: bool) -> str:
-    prefix = "" if expanded else "+"
-    if compact:
-        return f"({prefix}{count})"
-    if lang == "en":
-        noun = "subagent" if count == 1 else "subagents"
-        return f"({prefix}{count} {noun})"
-    return f"({prefix}{count} 子代理)"
 
 
 class LibraryTable(DataTable):
