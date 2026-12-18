@@ -30,15 +30,23 @@ def test_resume_scans_each_header_once_without_a_subagent(tmp_path, monkeypatch,
     library(tmp_path, 1, size=50)
     read = backend.read_rollout_header
     opened = Counter()
+    scan = backend.session_files
+    scans = []
 
     def count(path):
         opened[path] += 1
         return read(path)
 
+    def count_scan(home, **kwargs):
+        scans.append(home)
+        return scan(home, **kwargs)
+
     monkeypatch.setattr(backend, "read_rollout_header", count)
+    monkeypatch.setattr(backend, "session_files", count_scan)
     assert backend.main(["repair-spawn-index", MAIN, "-e", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["edges"] == 0
     assert len(opened) == 50 and set(opened.values()) == {1}
+    assert scans == [tmp_path / ".codex"]
 
 
 @pytest.mark.parametrize("mutation", ["append", "replace", "add_child"])
