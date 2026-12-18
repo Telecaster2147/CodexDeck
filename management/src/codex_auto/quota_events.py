@@ -134,7 +134,7 @@ def read_exit_quota(
         return None
 
 
-def _log_version(path: Path) -> tuple:
+def sqlite_version(path: Path) -> tuple:
     def version(file: Path) -> tuple:
         info = file.stat()
         return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
@@ -165,7 +165,7 @@ class QuotaLogReader:
                 self.key = None
                 return None
             try:
-                before = _log_version(path)
+                before = sqlite_version(path)
                 key = (path, before[0][:2], thread_id, turn_id)
                 if self.key == key and self.version == before:
                     return None
@@ -177,7 +177,7 @@ class QuotaLogReader:
                             and sequence > self.sequence):
                         after = self.sequence
                     result = _read_quota(db, self.started_ns, thread_id, turn_id, after=after)
-                if result is None and before == _log_version(path):
+                if result is None and before == sqlite_version(path):
                     self.key, self.version, self.sequence = key, before, sequence
                 else:
                     self.key = None

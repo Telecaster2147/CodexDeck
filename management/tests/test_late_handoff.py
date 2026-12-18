@@ -40,6 +40,19 @@ def tree(tmp_path, monkeypatch):
     return old, new, parent, child, leaf, turn
 
 
+def test_quiet_source_skips_repeated_scans_until_late_failure(tree, monkeypatch):
+    old, new, parent, _, _, turn = tree
+    children = Mock(wraps=handoff._children)
+    monkeypatch.setattr(handoff, "_children", children)
+    poller = handoff.Handoff(old, new, parent, lambda: True, since=101)
+    assert poller.poll("current") is None
+    assert poller.poll("current") is None
+    assert children.call_count == 1
+    turn(old, completed=102, ordinal=2)
+    assert poller.poll("current") is not None
+    assert poller.poll("current") is None
+
+
 def test_nested_stop_and_initial_report_deduplicate_by_turn(tree):
     old, new, parent, _, leaf, turn = tree
     assert handoff.late_stops(old, new, parent, 100) == {leaf}

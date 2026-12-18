@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from codexdeck_management.sessions import find_history_dbs, find_state_db
 
-from .quota_events import _quota_error
+from .quota_events import _quota_error, sqlite_version
 from .storage import log_note
 
 
@@ -102,11 +102,37 @@ class Handoff:
         self.repair = repair
         self.seen: set[tuple[str, str]] = set(reported)
         self.ids: set[str] = set()
+        self._quiet_source: tuple | None = None
+
+    def _source_version(self) -> tuple:
+        state = find_state_db(self.source)
+        history = find_history_dbs(self.source)[0]
+        return state, sqlite_version(state), history, sqlite_version(history)
+
+    def _has_recent_failure(self) -> bool:
+        # Only cache absence on the source. A target may change ownership or
+        # repair a missing path without any change to the source database.
+        version = self._source_version()
+        if version == self._quiet_source:
+            return False
+        self._quiet_source = None
+        children = _children(self.source, self.parent)
+        with closing(_reader(version[2])) as db:
+            db.execute("BEGIN")
+            for tid in children:
+                latest = _latest(db, tid)
+                if latest and latest[1] == "failed" and latest[2] and latest[2] >= self.since:
+                    return True
+        if version == self._source_version():
+            self._quiet_source = version
+        return False
 
     def poll(self, turn: str) -> dict | None:
         if time.monotonic() > self.deadline:
             return None
         try:
+            if not self._has_recent_failure():
+                return None
             failed = _late_turns(self.source, self.target, self.parent, self.since) - self.seen
             if not failed or not self.repair():
                 return None
