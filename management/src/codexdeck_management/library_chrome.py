@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from textual.widgets import Button, DataTable, Select
+
 from .i18n import op_description, op_label
 
 CATEGORIES_ZH = {
@@ -96,3 +98,81 @@ class LibraryChromeMixin:
         if self.is_attached and self.app.size.width:
             return self.app.size.width
         return 120
+
+    def _is_wide(self) -> bool:
+        return self._layout_width() >= 100
+
+    def _table_inner_width(self) -> int:
+        table = self.query_one(DataTable)
+        if table.scrollable_content_region.width > 0:
+            return max(30, table.scrollable_content_region.width - 1)
+        if table.size.width > 0:
+            return max(30, table.size.width - 1)
+        width = self._layout_width()
+        if width >= 100:
+            return max(30, ((width - 2) * 3 // 5) - 3)
+        return max(30, width - 5)
+
+    def _table_col_spec(self) -> tuple[tuple[str, str, int], ...]:
+        avail = self._table_inner_width()
+        en = self._lang == "en"
+        sel_h = "Sel" if en else "选"
+        sess_h = "Session" if en else "会话"
+        ws_h = "Workspace" if en else "工作区"
+        act_h = "Active" if en else "活动"
+        if avail >= 64:
+            rem = avail - 32  # 5 cols * 2 pad + (3 + 8 + 11)
+            ws_w = max(10, min(20, rem * 2 // 5))
+            sess_w = max(14, rem - ws_w)
+            return (
+                ("sel", sel_h, 3),
+                ("session", sess_h, sess_w),
+                ("id", "ID", 8),
+                ("ws", ws_h, ws_w),
+                ("active", act_h, 11),
+            )
+        if avail >= 48:
+            sess_w = max(16, avail - 30)  # 4 cols * 2 pad + (3 + 8 + 11)
+            return (
+                ("sel", sel_h, 3),
+                ("session", sess_h, sess_w),
+                ("id", "ID", 8),
+                ("active", act_h, 11),
+            )
+        sess_w = max(14, avail - 17)  # 3 cols * 2 pad + (3 + 8)
+        return (
+            ("sel", sel_h, 3),
+            ("session", sess_h, sess_w),
+            ("id", "ID", 8),
+        )
+
+    def _ensure_table_columns(self) -> None:
+        table = self.query_one(DataTable)
+        spec = self._table_col_spec()
+        if spec == self._col_spec and table.columns:
+            return
+        self._col_spec = spec
+        table.clear(columns=True)
+        for key, title, width in spec:
+            table.add_column(title, width=width, key=key)
+
+    def _in_main_tree(self) -> bool:
+        return self.query_one("#library-category", Select).value == "main"
+
+    def _is_tight(self) -> bool:
+        return self._layout_width() < 72
+
+    def _is_narrow_bar(self) -> bool:
+        return self._layout_width() < 96
+
+    def _sync_responsive_classes(self) -> None:
+        width = self._layout_width()
+        self.set_class(width < 100, "library-compact")
+        self.set_class(width < 96, "library-narrow-bar")
+        self.set_class(width < 72, "library-tight")
+
+    def _set_button_label(self, selector: str, label: str) -> None:
+        button = self.query_one(selector, Button)
+        if str(button.label) != label:
+            button.label = label
+            button.refresh(layout=True)
