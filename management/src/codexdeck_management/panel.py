@@ -111,19 +111,19 @@ class QuotaPage(Vertical):
         Binding("k", "cursor_up", "上一行", show=False),
         Binding("comma", "cycle_group(-1)", "上一组", show=False),
         Binding("full_stop", "cycle_group(1)", "下一组", show=False),
-        Binding("o", "toggle_outsiders", "组外", show=False),
-        Binding("R", "refresh_one", "刷新当前 Home", show=False),
-        Binding("w", "wake_one", "唤醒当前 Home", show=False),
-        Binding("r", "refresh_quota", "只查额度", show=False),
-        Binding("W", "wake_quota", "查询并唤醒", show=False),
+        Binding("o", "toggle_outsiders", "其他 Home", show=False),
+        Binding("R", "refresh_one", "查此 Home", show=False),
+        Binding("w", "wake_one", "唤醒此 Home", show=False),
+        Binding("r", "refresh_quota", "查当前页额度", show=False),
+        Binding("W", "wake_quota", "唤醒 5h 窗口", show=False),
         Binding("d", "set_default", "设为默认", show=False),
-        Binding("c", "clear_marker", "清除标记", show=False),
+        Binding("c", "clear_marker", "解除限额标记", show=False),
         Binding("n", "create_home", "新建 Home", show=False),
         Binding("x", "delete_home", "删除 Home", show=False),
         Binding("t", "toggle_rotation", "自动轮换", show=False),
-        Binding("g", "pick_group", "轮换组", show=False),
+        Binding("g", "pick_group", "组管理", show=False),
         Binding("h", "show_history", "轮换记录", show=False),
-        Binding("i", "show_settings", "Auto 配置", show=False),
+        Binding("i", "show_settings", "环境与对齐", show=False),
     ]
 
     def __init__(self, directory: Path | None = None) -> None:
@@ -200,11 +200,13 @@ class QuotaPage(Vertical):
         width = self._width()
         wide = width >= 100
         mini = width < 60
+        compact_bar = width < 76
         short_h = 0 < self.size.height <= 18
         tight_h = 0 < self.size.height < 18
         self.set_class(wide, "quota-wide")
         self.set_class(not wide, "quota-narrow")
         self.set_class(mini, "quota-mini")
+        self.set_class(compact_bar, "quota-compact-bar")
         self.set_class(short_h, "quota-short-h")
         self.set_class(tight_h, "quota-tight-h")
         self._sync_columns(width)
@@ -256,64 +258,59 @@ class QuotaPage(Vertical):
         if not self.is_mounted:
             return
         en = self._en()
-        mini = self._width() < 70
+        mini = self._width() < 90
+        is_group = bool(self._view and self._view.group in self._groups)
+        narrow_running = self._width() < 60 and self._query_running
         if en:
             labels = {
-                "#quota-refresh-one": "Check 1 R",
-                "#quota-refresh": "Check all r",
-                "#quota-wake": "Wake all W",
-                "#quota-guide": "Guide",
-                "#quota-stop": "Stop ^K",
-                "#quota-default": "Default d",
-                "#quota-clear": "Clear c",
-                "#quota-create": "New n",
-                "#quota-delete": "Delete x",
+                "#quota-create-group": "+ Group",
+                "#quota-groups": "Groups g",
+                "#quota-create": "New Home n",
                 "#quota-history": "History h",
-                "#quota-settings": "Settings i",
+                "#quota-settings": "Auto Info i",
+                "#quota-refresh": "Check r" if narrow_running else ("Check Group r" if is_group else "Check All r"),
+                "#quota-wake": "Wake W" if narrow_running else "Wake 5h W",
+                "#quota-stop": "Stop ^K",
+                "#quota-activate": "Activate",
+                "#quota-edit": "Edit" if narrow_running else "Edit Group",
+                "#quota-refresh-one": "Check Home R",
+                "#quota-wake-one": "Wake Home w",
+                "#quota-default": "Set Default d",
+                "#quota-clear": "Clear Limit c",
+                "#quota-copy": "Copy Path",
+                "#quota-delete": "Remove Home x",
             }
-            detail_title = "Home Details"
-            guide_tip = "3-step onboarding & 5h wake explanation"
         else:
             labels = {
-                "#quota-refresh-one": "刷新额度 R",
-                "#quota-refresh": "只查额度 r",
-                "#quota-wake": "查询并唤醒 W",
-                "#quota-guide": "用法",
-                "#quota-stop": "停止 ^K",
-                "#quota-default": "设为默认 d",
-                "#quota-clear": "清除标记 c",
-                "#quota-create": "新建 n",
-                "#quota-delete": "删除 x",
+                "#quota-create-group": "+ 建组",
+                "#quota-groups": "组管理 g",
+                "#quota-create": "新建 Home n",
                 "#quota-history": "轮换记录 h",
-                "#quota-settings": "配置 i",
+                "#quota-settings": "环境与对齐 i",
+                "#quota-refresh": "查额度 r" if narrow_running else ("查本组额度 r" if is_group else "查全部额度 r"),
+                "#quota-wake": "唤醒 W" if narrow_running else ("唤醒本组5h W" if is_group else "唤醒全部5h W"),
+                "#quota-stop": "停止 ^K",
+                "#quota-activate": "启用" if narrow_running else "启用本组",
+                "#quota-edit": "编辑" if narrow_running else "编辑本组",
+                "#quota-refresh-one": "查此 Home R",
+                "#quota-wake-one": "唤醒此 Home w",
+                "#quota-default": "设为默认 d",
+                "#quota-clear": "解除限额标记 c",
+                "#quota-copy": "复制路径",
+                "#quota-delete": "删除 Home x",
             }
-            detail_title = "Home 详情"
-            guide_tip = "查看三步上手流程与 5h 窗口唤醒说明"
 
-        labels.update({
-            "#quota-activate": "Activate" if en else "启用本组",
-            "#quota-edit": "Edit group" if en else "编辑本组",
-            "#quota-copy": "Copy path" if en else "复制路径",
-            "#quota-wake-one": "Wake 1 w" if en else "单独唤醒 w",
-        })
         for selector, text in labels.items():
             btn = self.query_one(selector, Button)
             if str(btn.label) != text:
                 btn.label = text
-        self.query_one("#quota-guide", Button).tooltip = guide_tip
-        self._update_text("quota-detail-title", detail_title)
         self.query_one("#quota-more-tabs", Button).tooltip = "Browse groups" if en else "浏览全部轮换组"
-
-        self.query_one("#quota-create-group", Button).tooltip = "New group" if en else "新建轮换组"
+        self.query_one("#quota-create-group", Button).tooltip = "New rotation group" if en else "新建轮换组"
 
         toggle_text = self._rotation_toggle_label(en=en, mini=mini)
-        group_text = "Manage g" if en else "管理 g"
         toggle_btn = self.query_one("#quota-toggle", Button)
         if str(toggle_btn.label) != toggle_text:
             toggle_btn.label = toggle_text
-        group_btn = self.query_one("#quota-groups", Button)
-        if str(group_btn.label) != group_text:
-            group_btn.label = group_text
 
     def on_mount(self) -> None:
         self._sync_layout()
@@ -366,42 +363,42 @@ class QuotaPage(Vertical):
         en = norm_lang(lang) == "en"
         if en:
             return [
-                ("Home: Refresh (R)", "Only the selected Home", self.action_refresh_one),
-                ("Home: Wake (w)", "Check one Home and confirm before sending hi", self.action_wake_one),
-                ("Home: Copy path", "Copy the selected Home path", lambda: copy_path(self)),
+                ("Home: Check Home (R)", "Probe quota for the selected Home only", self.action_refresh_one),
+                ("Home: Wake Home (w)", "Check one Home and confirm before sending hi", self.action_wake_one),
+                ("Home: Copy Path", "Copy the selected Home path", lambda: copy_path(self)),
                 ("Home: Membership", "Join or leave the displayed group", lambda: change_membership(self)),
-                ("Quota: Outside Homes (o)", "Toggle out-of-group rows", self.action_toggle_outsiders),
-                ("Quota: Refresh quota (r)", "Probe remaining 5h & week quota across Homes", self.action_refresh_quota),
-                ("Quota: Refresh and wake (W)", "Probe quota and wake eligible Homes", self.action_wake_quota),
+                ("Quota: Other Homes (o)", "Toggle Homes outside the current group", self.action_toggle_outsiders),
+                ("Quota: Check Scope Quota (r)", "Probe remaining 5h & week quota across displayed Homes", self.action_refresh_quota),
+                ("Quota: Wake 5h Window (W)", "Probe quota and wake eligible Homes", self.action_wake_quota),
                 ("Quota: Stop running query", "Cancel active quota probe while keeping confirmed results", self._stop_query),
-                ("Quota: Set selected Home as default (d)", "Set highlighted Home as next default launch Home", self.action_set_default),
-                ("Quota: Clear quota marker (c)", "Clear blocked marker on highlighted Home", self.action_clear_marker),
-                ("Quota: Create managed Home (n)", "Create a new isolated Home under ~/.multicodex", self.action_create_home),
-                ("Quota: Delete managed Home (x)", "Choose archive or permanent removal", self.action_delete_home),
-                ("Quota: Rotation groups (g)", "Select, create, reorder, or delete rotation groups", self.action_pick_group),
-                ("Quota: Toggle auto rotation (t)", "Enable or disable automatic Home rotation", self.action_toggle_rotation),
-                ("Quota: Rotation history (h)", "View recent rotation events for highlighted Home", self.action_show_history),
-                ("Quota: Auto settings & status (i)", "View Auto configuration, overrides, and paths", self.action_show_settings),
-                ("Quota: Home details (Enter)", "Open detailed view for highlighted Home", self._show_detail_dialog),
+                ("Quota: Set Default Home (d)", "Set highlighted Home as next default launch Home", self.action_set_default),
+                ("Quota: Clear Limit (c)", "Clear limit/cooldown marker on highlighted Home", self.action_clear_marker),
+                ("Quota: New Home (n)", "Create a new isolated Home under ~/.multicodex", self.action_create_home),
+                ("Quota: Remove Home (x)", "Choose archive or permanent removal", self.action_delete_home),
+                ("Quota: Rotation Groups (g)", "Select, create, reorder, or delete rotation groups", self.action_pick_group),
+                ("Quota: Toggle Auto-Rotation (t)", "Enable or disable automatic Home rotation", self.action_toggle_rotation),
+                ("Quota: Rotation History (h)", "View recent rotation events for highlighted Home", self.action_show_history),
+                ("Quota: Auto Info (i)", "View Auto configuration, env overrides, and new-Home alignment", self.action_show_settings),
+                ("Quota: Home Details (Enter)", "Open detailed view for highlighted Home", self._show_detail_dialog),
                 ("Quota: Usage guide", "View 3-step onboarding and 5h wake guide", lambda: show_quota_help(self)),
             ]
         return [
-            ("Home: 刷新额度 (R)", "仅查询选中 Home", self.action_refresh_one),
-            ("Home: 单独唤醒 (w)", "确认后尝试唤醒选中 Home", self.action_wake_one),
+            ("Home: 查此 Home (R)", "仅查询选中 Home", self.action_refresh_one),
+            ("Home: 唤醒此 Home (w)", "确认后尝试唤醒选中 Home", self.action_wake_one),
             ("Home: 复制路径", "复制选中的 Home 路径", lambda: copy_path(self)),
-            ("Home: 组成员", "加入或移出当前查看的组", lambda: change_membership(self)),
-            ("额度: 组外 Home (o)", "展开或收起组外成员", self.action_toggle_outsiders),
-            ("额度: 只查额度 (r)", "并发探测各 Home 的 5h 与周剩余额度", self.action_refresh_quota),
-            ("额度: 查询并唤醒 (W)", "探测额度并唤醒符合条件的 Home", self.action_wake_quota),
+            ("Home: 加入或移出本组", "加入或移出当前查看的组", lambda: change_membership(self)),
+            ("额度: 其他 Home (o)", "展开或收起不在当前组内的 Home", self.action_toggle_outsiders),
+            ("额度: 查当前页额度 (r)", "并发探测当前标签下各 Home 的 5h 与周剩余额度", self.action_refresh_quota),
+            ("额度: 唤醒 5h 窗口 (W)", "探测额度并确认后唤醒符合条件的 Home", self.action_wake_quota),
             ("额度: 停止正在进行的查询", "中断当前额度探测并保留已确认结果", self._stop_query),
-            ("额度: 设为默认 Home (d)", "将当前选中 Home 设为下次默认启动目录", self.action_set_default),
-            ("额度: 清除额度标记 (c)", "清除当前选中 Home 的受限标记", self.action_clear_marker),
+            ("额度: 设为默认 (d)", "将当前选中 Home 设为下次默认启动目录", self.action_set_default),
+            ("额度: 解除限额标记 (c)", "清除当前选中 Home 的限额冷却标记", self.action_clear_marker),
             ("额度: 新建 Home (n)", "在 ~/.multicodex 下新建独立管理 Home", self.action_create_home),
             ("额度: 删除 Home (x)", "选择归档或彻底删除子 Home（需输入名称确认）", self.action_delete_home),
-            ("额度: 选择或编辑轮换组 (g)", "切换、创建、排序或删除轮换组", self.action_pick_group),
+            ("额度: 组管理 (g)", "切换、创建、排序或删除轮换组", self.action_pick_group),
             ("额度: 开关自动轮换 (t)", "切换 Auto 自动轮换开关", self.action_toggle_rotation),
-            ("额度: 查看轮换记录 (h)", "查看当前选中 Home 的近期轮换事件", self.action_show_history),
-            ("额度: Auto 配置详情 (i)", "查看 Auto 配置、环境变量覆盖与目录路径", self.action_show_settings),
+            ("额度: 轮换记录 (h)", "查看当前选中 Home 的近期轮换事件", self.action_show_history),
+            ("额度: 环境与对齐 (i)", "查看 Auto 配置、环境变量覆盖与新建对齐开关", self.action_show_settings),
             ("额度: 查看当前 Home 详情 (Enter)", "弹窗展示当前选中 Home 的完整信息", self._show_detail_dialog),
             ("额度: 用法说明", "查看三步上手流程与 5h 窗口唤醒说明", lambda: show_quota_help(self)),
         ]
@@ -572,7 +569,7 @@ class QuotaPage(Vertical):
         if running and outside:
             name_cell.stylize(self._semantic_style("cyan"), 0, 1)
         if is_default:
-            name_cell.append(" [def]" if lang == "en" else " [默]", style="dim")
+            name_cell.append(" [default]" if lang == "en" else " [默认]", style="dim")
         s_style = self._semantic_style(status_style(raw_status, in_scope=not outside))
         short_stale = failed or row.short is None
         week_stale = failed or row.week is None
@@ -713,9 +710,13 @@ class QuotaPage(Vertical):
     def _show_detail(self) -> None:
         row = self._rows.get(self._selected_name() or "")
         update_memberships(self, row)
+        en = self._en()
         if row is None:
-            self._update_text("quota-detail", "No Homes found" if self._en() else "暂无 Home")
+            self._update_text("quota-detail-title", "── Current Home ──" if en else "── 当前 Home ──")
+            self._update_text("quota-detail", "No Homes found" if en else "暂无 Home")
             return
+        title = f"── Current Home: {row.name} ──" if en else f"── 当前 Home: {row.name} ──"
+        self._update_text("quota-detail-title", title)
         wide = self._width() >= 100
         if getattr(self, "_detail_name", None) != row.name:
             self._detail_name = row.name
@@ -733,8 +734,13 @@ class QuotaPage(Vertical):
         stopper = self.query_one("#quota-stop", Button)
         stopper.display = running
         stopper.disabled = not running
-        self.query_one("#quota-group-actions").display = valid
+        activate_btn = self.query_one("#quota-activate", Button)
+        activate_btn.display = valid and group != self._active_group
+        edit_btn = self.query_one("#quota-edit", Button)
+        edit_btn.display = valid
         has_marker = bool(selected and selected.name in self._blocked_names)
+        clear_btn = self.query_one("#quota-clear", Button)
+        clear_btn.display = has_marker
         for key, disabled in (
             ("refresh", batch_blocked),
             ("wake-one", running or not loaded or not has_home),
@@ -1603,8 +1609,6 @@ class QuotaPage(Vertical):
             self._start_query(False)
         elif button == "quota-wake":
             self._confirm_wake()
-        elif button == "quota-guide":
-            show_quota_help(self)
         elif button == "quota-stop":
             self._stop_query()
         else:
