@@ -6,7 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
@@ -16,7 +16,7 @@ THREAD_ID = "00000000-0000-7000-8000-000000000001"
 
 
 @pytest.mark.skipif(not NATIVE, reason="set CODEXDECK_TEST_TUI to a native Codex binary")
-@pytest.mark.parametrize("mode", ["picker", "state-db"])
+@pytest.mark.parametrize("mode", ["picker", "state-db", "bridge"])
 def test_running_native_lists_shared_session_changes(tmp_path, mode):
     # A fresh interpreter also isolates module-level path constants from other tests.
     runtime = tmp_path / "run"
@@ -88,9 +88,45 @@ def _threads(client, *, archived=False, provider=None):
     return {thread["id"]: thread for thread in client._rpc("thread/list", params)["data"]}
 
 
+@contextmanager
+def _client(binary, home):
+    from websockets.sync.client import unix_connect
+
+    from codex_auto.local_server import native_server
+    from codexdeck_management.session.rpc import AppServerClient
+
+    if sys.argv[1] != "bridge":
+        with AppServerClient(binary, home, timeout=10) as client:
+            yield client
+        return
+
+    class Client:
+        number = 0
+
+        def _rpc(self, method, params):
+            self.number += 1
+            conn.send(json.dumps({"id": self.number, "method": method, "params": params}))
+            while True:
+                reply = json.loads(conn.recv(timeout=10))
+                if reply.get("id") == self.number:
+                    assert "error" not in reply, reply
+                    return reply["result"]
+
+    env = dict(os.environ, CODEX_HOME=str(home))
+    with native_server(str(binary), env, rotate=False, reuse_daemon=False) as (sock, _):
+        with unix_connect(sock, uri="ws://localhost", close_timeout=1) as conn:
+            client = Client()
+            client._rpc("initialize", {"clientInfo": {"name": "fixture", "version": "1"}})
+            conn.send(json.dumps({"method": "initialized"}))
+            yield client
+
+
 def _run_native():
     from codex_auto.session_sync import refresh
-    from codexdeck_management.session.rpc import AppServerClient
+
+    def prepare(home):
+        if sys.argv[1] != "bridge":
+            assert refresh(home)
 
     workspace = Path.home()
     source = workspace / ".codex"
@@ -111,11 +147,11 @@ wire_api="responses"
         (source / name).mkdir()
         (target / name).symlink_to(source / name)
 
-    with AppServerClient(binary, target, timeout=10) as reader:
+    with _client(binary, target) as reader:
         _wait_for_backfill(target)
         assert _threads(reader) == {}
         rollout = _write_session(source, workspace)
-        with AppServerClient(binary, source, timeout=10) as writer:
+        with _client(binary, source) as writer:
             _wait_for_backfill(source)
             assert _threads(writer)[THREAD_ID]["preview"] == "Fixture prompt"
             # Inspect the target DB before the first native lookup, since the
@@ -124,7 +160,7 @@ wire_api="responses"
             with closing(sqlite3.connect(find_state_db(target))) as db:
                 assert db.execute("SELECT id FROM threads").fetchall() == []
             shared_before = rollout.read_bytes()
-            assert refresh(target)
+            prepare(target)
             assert rollout.read_bytes() == shared_before
             row = _threads(reader, provider="fixture_target")[THREAD_ID]
             assert row["preview"] == "Fixture prompt"
@@ -134,18 +170,18 @@ wire_api="responses"
             assert _threads(writer)[THREAD_ID]["modelProvider"] == "fixture_source"
 
             writer._rpc("thread/name/set", {"threadId": THREAD_ID, "name": "Renamed fixture"})
-            assert refresh(target)
+            prepare(target)
             assert _threads(reader)[THREAD_ID]["name"] == "Renamed fixture"
 
             writer._rpc("thread/archive", {"threadId": THREAD_ID})
-            assert refresh(target)
+            prepare(target)
             assert THREAD_ID not in _threads(reader)
             archived = _threads(reader, archived=True)[THREAD_ID]
             assert archived["name"] == "Renamed fixture"
             assert Path(archived["path"]).resolve() == source / "archived_sessions" / rollout.name
 
             writer._rpc("thread/unarchive", {"threadId": THREAD_ID})
-            assert refresh(target)
+            prepare(target)
             assert THREAD_ID not in _threads(reader, archived=True)
             row = _threads(reader)[THREAD_ID]
             assert Path(row["path"]).resolve() == rollout.resolve()
