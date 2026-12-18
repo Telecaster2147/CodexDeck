@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from codexdeck.codex.terminal import TerminalStore
+from codexdeck.codex.terminal import TerminalStore, TerminalUpdate
 from codexdeck.models import ChildProcessActivity, ProcessIdentity, TerminalCapability
 
 
@@ -84,4 +84,74 @@ class ChildReconciliationTests(unittest.TestCase):
         self.assertTrue(all(item.cwd == "/workspace" for item in current))
 
         self.assertTrue(store.reconcile_children("session", (children[-1],), 31.0))
+        self.assertEqual(store.current_summaries("session"), [])
+
+    def test_process_reconciliation_matches_shell_wrapped_command(self) -> None:
+        store = TerminalStore()
+        store.apply(
+            "session",
+            (
+                TerminalUpdate(
+                    "running",
+                    1.0,
+                    process_id="cell-1",
+                    command="python worker.py",
+                    status="running",
+                    terminal_candidate=True,
+                ),
+            ),
+        )
+        child = ChildProcessActivity(
+            ProcessIdentity(42, 7),
+            command="/bin/bash -c python worker.py",
+            state="S",
+        )
+
+        store.reconcile_children("session", (child,), 2.0)
+
+        terminal = store.current_summaries("session")[0]
+        self.assertEqual(terminal.process_id, "cell-1")
+        self.assertTrue(terminal.process_active)
+
+    def test_process_reconciliation_matches_expanded_shell_c_script(self) -> None:
+        command = (
+            'sh -c \'printf "codexdeck-live-probe-start\\n"; sleep 90; '
+            'printf "codexdeck-live-probe-end\\n"\''
+        )
+        child_command = (
+            '/sandbox -- /bin/bash -c sh -c printf "codexdeck-live-probe-start\\n"; '
+            'sleep 90; printf "codexdeck-live-probe-end\\n"'
+        )
+
+        self.assertTrue(TerminalStore._command_matches_child(command, child_command))
+        self.assertFalse(
+            TerminalStore._command_matches_child(
+                "sh -c 'printf other-probe; sleep 30'",
+                child_command,
+            )
+        )
+
+    def test_process_reconciliation_does_not_match_shared_runtime_tokens(self) -> None:
+        store = TerminalStore()
+        store.apply(
+            "session",
+            (
+                TerminalUpdate(
+                    "old-suite",
+                    1.0,
+                    process_id="cell-old",
+                    command="python -m unittest discover -s tests -v",
+                    status="running",
+                    terminal_candidate=True,
+                ),
+            ),
+        )
+        child = ChildProcessActivity(
+            ProcessIdentity(42, 7),
+            command="python -m unittest tests.test_tui -q",
+            state="S",
+        )
+
+        store.reconcile_children("session", (child,), 2.0)
+
         self.assertEqual(store.current_summaries("session"), [])
