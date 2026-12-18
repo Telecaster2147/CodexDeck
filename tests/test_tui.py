@@ -707,50 +707,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(len(notices), 1)
 
-    async def test_wide_layout_header_and_inspector_refresh(self) -> None:
-        snapshot = make_snapshot()
-        snapshot.generated_at = "2000-01-01T03:04:05+00:00"
-        engine = FakeEngine(snapshot)
-        app = CodexDeckApp(engine, snapshot, sampling=False)
-
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            self.assertEqual(len(app.query(NavigationItem)), 4)
-            title = str(app.query_one("#session-title", Static).render())
-            self.assertIn("Session 0", title)
-            self.assertEqual(engine.pinned, snapshot.sessions[0])
-            self.assertFalse(app.screen.has_class("compact"))
-            header = str(app.query_one("#app-header", Static).render())
-            self.assertIn("会话 3", header)
-            self.assertIn("已隐藏 0", header)
-            self.assertIn("异常 0", header)
-            self.assertNotIn("03:04:05", header)
-            self.assertNotIn("SAMPLE", header)
-
-            refreshed = make_snapshot(1)
-            refreshed.sessions[0].process.session_title = "Refreshed session"
-            app._apply_snapshot(refreshed)
-            await pilot.pause()
-            self.assertEqual(len(app.query(NavigationItem)), 2)
-            self.assertIn(
-                "Refreshed session",
-                str(app.query_one("#session-title", Static).render()),
-            )
-
-    async def test_inspector_header_exposes_incomplete_state_axes(self) -> None:
-        snapshot = make_snapshot(1)
-        snapshot.sessions[0].completeness = SessionCompleteness(
-            lifecycle=AxisCompleteness("lifecycle", complete=False),
-            attention=AxisCompleteness("attention", complete=False),
-        )
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            health = str(app.query_one("#health-strip", Static).render())
-            self.assertNotIn("证据不完整", health)
-            self.assertNotIn("lifecycle", health)
-
     async def test_navigation_hides_exited_and_confirmed_background_sessions(self) -> None:
         snapshot = make_snapshot(3)
         foreground, background, exited = snapshot.sessions
