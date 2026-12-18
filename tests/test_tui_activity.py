@@ -555,3 +555,81 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         self.assertNotIn("hidden output", render_plain(line))
+
+    def test_activity_folds_completed_tool_boundaries(self) -> None:
+        session = make_snapshot(1).sessions[0]
+        session.events = [
+            NormalizedEvent(
+                1.0,
+                "TOOL_RUNNING",
+                "工具正在运行",
+                source_id="start",
+                metadata={
+                    "call_id": "call-1",
+                    "display_name": "Shell 命令",
+                    "tool_name": "exec_command",
+                    "command": "uv run tests",
+                },
+            ),
+            NormalizedEvent(
+                3.0,
+                "TOOL_COMPLETED",
+                "工具已返回",
+                source_id="done",
+                metadata={
+                    "call_id": "call-1",
+                    "display_name": "custom_tool_call_output",
+                    "display_name_is_fallback": True,
+                },
+            ),
+        ]
+
+        operational = timeline_entries(session)
+
+        self.assertEqual([_kind(item) for item in operational], ["TOOL_COMPLETED"])
+        self.assertEqual(operational[0].metadata["duration_seconds"], 2.0)
+        self.assertEqual(operational[0].metadata["display_name"], "Shell 命令")
+        self.assertEqual(operational[0].metadata["tool_name"], "exec_command")
+        rendered = render_plain(_timeline_line(operational[0]))
+        self.assertIn("Shell 命令 调用完成", rendered)
+        self.assertIn("工具", rendered)
+        self.assertIn("exec_command", rendered)
+        self.assertNotIn("custom_tool_call_output", rendered)
+        self.assertIn("TOOL", render_plain(_timeline_line(operational[0], language="en")))
+
+    def test_execution_trace_renders_command_and_pending_file(self) -> None:
+        line = _timeline_line(
+            NormalizedEvent(
+                10.0,
+                "TOOL_RUNNING",
+                "工具正在运行",
+                "exec",
+                metadata={
+                    "display_name": "exec",
+                    "command": "uv run tests",
+                    "cwd": "/workspace/project",
+                    "files": ["/workspace/project/src/app.py"],
+                },
+            )
+        )
+
+        self.assertIn("写入", render_plain(line))
+        self.assertIn("$ uv run tests", render_plain(line))
+        self.assertIn("PENDING  /workspace/project/src/app.py", render_plain(line))
+        en_rendered = render_plain(_timeline_line(
+            NormalizedEvent(
+                10.0,
+                "TOOL_RUNNING",
+                "工具正在运行",
+                "exec",
+                metadata={
+                    "display_name": "exec",
+                    "command": "uv run tests",
+                    "cwd": "/workspace/project",
+                    "files": ["/workspace/project/src/app.py"],
+                },
+            ),
+            language="en",
+        ))
+        self.assertIn("WRITE", en_rendered)
+        self.assertIn("FILE", en_rendered)
