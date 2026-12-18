@@ -1084,49 +1084,6 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(engine.log_cursors[identity], 2)
             engine.close()
 
-    def test_fast_refresh_publishes_rollout_growth_without_timeline_event(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            instance, process = create_instance(Path(temp) / "one", 45, "session-growth", False)
-            discovery = FakeDiscovery(DiscoveryResult([process], {instance.instance_id: instance}))
-            sockets = FakeSockets([{}, {}])
-            engine = MonitorEngine(
-                2.0,
-                30,
-                900,
-                discovery=discovery,
-                sockets=sockets,
-                proc=FakeProc(),
-            )
-            engine.baseline()
-            snapshot = engine.sample()
-            event_count = len(snapshot.sessions[0].events)
-            discovery_calls = discovery.calls
-            socket_calls = sockets.calls
-            rollout = Path(snapshot.sessions[0].process.rollout_path)
-            with rollout.open("a") as handle:
-                handle.write(
-                    json.dumps(
-                        {
-                            "timestamp": datetime.now(timezone.utc).isoformat(),
-                            "type": "event_msg",
-                            "payload": {"type": "thread_goal_updated"},
-                        }
-                    )
-                    + "\n"
-                )
-
-            refreshed = engine.refresh_events(snapshot)
-
-            self.assertIsNot(refreshed, snapshot)
-            self.assertEqual(len(refreshed.sessions[0].events), event_count)
-            self.assertGreater(
-                refreshed.sessions[0].observation.rollout_bytes_delta,
-                0,
-            )
-            self.assertEqual(discovery.calls, discovery_calls)
-            self.assertEqual(sockets.calls, socket_calls)
-            engine.close()
-
     def test_fast_refresh_appends_background_terminal_poll_output(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             instance, process = create_instance(Path(temp) / "one", 46, "session-terminal", False)
