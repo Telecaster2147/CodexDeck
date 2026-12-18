@@ -11,23 +11,30 @@ import re
 import shutil
 import stat as stat_mode
 import tempfile
+import tomllib
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from .sessions_catalog import home_map, library_key, session_catalogs
+from .sessions_catalog import home_map, library_key, session_catalogs, session_files
 from .sessions_goals import sync_goal_catalog, sync_goals
 from .sessions_history import repair_spawn_history
 from .sessions_index import (
     align_thread_names,
+    collect_thread_names,
+    import_missing_indexes,
     missing_session_ids,
+    portable_index_rows,
     rebuild_session_index,
     repair_rollout_locations,
     scoped_thread_names,
 )
 from .sessions_scope import (
     SHARED_SESSION_DIRS,
+    atomic_json,
     check_local_databases,
+    linked_home_registry,
     managed_session_homes,
+    registered_homes,
     related_homes,
     require_idle_homes,
 )
@@ -247,3 +254,101 @@ def sync_home_scope(args: argparse.Namespace) -> list[Path]:
     if any(home in other.parents for home in homes for other in homes):
         raise ValueError("Codex Home 不能互相嵌套")
     return homes
+
+
+def cmd_sync_homes(args: argparse.Namespace) -> int:
+    source, *targets = homes = sync_home_scope(args)
+    if not args.execute:
+        plans = _sync_plan(source, targets)
+        if args.json:
+            catalogs = session_catalogs(homes)
+            print(json.dumps({
+                "source": str(source), "homes": [str(home) for home in homes],
+                "links": [{"entry": str(entry), "root": str(root),
+                           "preserve_directory": entry.is_dir() and any(entry.iterdir()),
+                           "files": [str(rel) for rel in sorted(additions)]}
+                          for entry, root, additions in plans],
+                "with_subagent_history": args.with_subagent_history,
+                "missing_indexes": {str(home): len(ids) for home, ids in
+                                    home_map(homes, lambda home: missing_session_ids(home, catalogs[home])).items()},
+            }, ensure_ascii=False))
+            return 0
+        print(f"预览：共享源 {source}")
+        for entry, root, additions in plans:
+            print(f"  {entry} → {root}（合入 {len(additions)} 个文件）")
+        print("执行时将为每个 Home 更新本地索引、会话名称和 Goal。"
+              "子代理分页历史按会话恢复，或通过 --with-subagent-history 全量补齐。使用 -e 执行。")
+        return 0
+
+    if os.environ.get("CODEX_SQLITE_HOME"):
+        raise ValueError("请取消 CODEX_SQLITE_HOME 覆盖，以便各 Home 使用自己的数据库")
+    for home in homes:
+        config = home / "config.toml"
+        if config.exists() and "sqlite_home" in tomllib.loads(config.read_text(encoding="utf-8")):
+            raise ValueError(f"请先取消 sqlite_home 覆盖：{config}")
+        for path in home.glob("*.sqlite*"):
+            info = path.lstat()
+            if not stat_mode.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                raise ValueError(f"数据库须为独立的本地文件：{path}")
+    binary = resolve_codex_bin(args.codex_bin, source)
+    if binary is None:
+        raise FileNotFoundError("找不到原生 Codex")
+    require_idle_homes(list(dict.fromkeys(peer for home in homes for peer in related_homes(home))))
+    plans = _sync_plan(source, targets)
+    backups = _install_session_links(plans)
+    if not args.json:
+        for backup in backups:
+            print(f"原目录已保留：{backup}")
+    known = set(registered_homes())
+    managed = Path.home() / ".multicodex"
+    custom = {home for home in homes if home != (Path.home() / ".codex").resolve()
+              and home.parent != managed}
+    if custom - known:
+        atomic_json(linked_home_registry(), sorted(str(home) for home in known | custom))
+    indexes, authoritative = collect_thread_names(homes)
+    catalog = session_files(source)
+    unresolved = (set().union(*indexes.values()) & catalog.keys()) - authoritative.keys()
+    if unresolved and not args.json:
+        print(f"保留未决会话名称 {len(unresolved)} 条，未按时间覆盖。")
+    if not args.json:
+        print(f"检查 {len(homes)} 个 Home，共享会话 {len(catalog)} 条，正在核对 Goal…", flush=True)
+    goals = sync_goal_catalog(homes, catalog)
+    # Large SQLite result sets contend on Python row conversion. Parallelize
+    # independent import transactions, not iteration over every existing row.
+    missing = {home: missing_session_ids(home, catalog) for home in homes}
+    needed = sorted(set().union(*missing.values()))
+    candidates = portable_index_rows(homes, catalog, needed) if needed else {}
+
+    def import_local(home):
+        added = import_missing_indexes(home, missing[home], candidates, catalog)
+        return added, missing_session_ids(home, missing[home]) if added else missing[home]
+
+    imports = home_map((home for home in homes if missing[home]), import_local)
+    for index, home in enumerate(homes, 1):
+        added, remaining = imports.get(home, (0, set()))
+        if not args.json:
+            print(f"[{index}/{len(homes)}] {home.name} · 补入 {added} 条，原生补建 {len(remaining)} 条", flush=True)
+        rebuild_session_index(home, binary, remaining)
+        repair_rollout_locations(home, execute=True, catalog=catalog)
+    names_updated = home_map(homes if authoritative else [], lambda home: align_thread_names(
+        home, authoritative, indexes[home], execute=True,
+    ))
+    goal_entries = {tid: paths for tid, paths in catalog.items()
+                    if len(paths) == 1 and paths[0][0] in goals}
+    synced = []
+    for home in homes:
+        renamed = names_updated.get(home, 0)
+        copied = sync_goals(home, goals, binary, execute=True, catalog=goal_entries)
+        if not args.json:
+            print(f"已更新本地索引：{home}（会话名称 {renamed} 条，Goal {copied} 条）")
+        history, conflicts = 0, 0
+        if args.with_subagent_history:
+            history, conflicts = repair_spawn_history(home, None, binary, execute=True)
+            if not args.json:
+                print(f"子代理分页历史 {history} 条，保留有冲突的历史 {conflicts} 条")
+        synced.append({"codex_home": str(home), "names": renamed, "goals": copied,
+                       "history": history, "conflicts": conflicts})
+    if args.json:
+        print(json.dumps({"homes": synced, "unresolved_names": len(unresolved), "retained": [str(path) for path in backups]},
+                         ensure_ascii=False))
+    return 0
