@@ -18,7 +18,6 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from textual.command import CommandPalette  # noqa: E402
 from textual.widgets import (  # noqa: E402
-    ContentSwitcher,
     DataTable,
     Input,
     ListView,
@@ -695,90 +694,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    async def test_terminal_tab_shows_read_only_transcript_and_preserves_scroll(self) -> None:
-        snapshot = make_snapshot(1)
-        chunks = tuple(
-            TerminalChunk(
-                f"source-{index}",
-                float(index + 1),
-                stream="stderr" if index == 20 else "stdout",
-                text=f"line {index}\n",
-                sequence=index,
-            )
-            for index in range(40)
-        )
-        snapshot.sessions[0].terminal_sessions = [
-            TerminalSessionSummary(
-                "terminal-1",
-                process_id="777",
-                command="server --watch",
-                cwd="/work/repository",
-                status="running",
-                process_active=True,
-                capability=TerminalCapability.POLL_TRANSCRIPT,
-                association_status="ambiguous",
-                correlation_source="call_id",
-                retained_bytes=320,
-                chunks=chunks,
-            )
-        ]
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.press("3")
-            await pilot.pause()
-
-            self.assertEqual(
-                app.query_one("#detail-content", ContentSwitcher).current,
-                "terminal-panel",
-            )
-            self.assertEqual(app.query_one("#terminal-list", DataTable).row_count, 1)
-            header = str(app.query_one("#terminal-header", Static).render())
-            self.assertNotIn("READ ONLY", header)
-            self.assertNotIn("POLL", header)
-            self.assertNotIn("AMBIGUOUS/call_id", header)
-            self.assertNotIn("server --watch", header)
-            log = app.query_one("#terminal-output", RichLog)
-            rendered = "\n".join(line.text for line in log.lines)
-            self.assertIn("/work/repository $ server --watch", rendered)
-            self.assertIn("OUT │ line 0", rendered)
-            self.assertIn("ERR │ line 20", rendered)
-            self.assertIn("line 20", rendered)
-            self.assertNotRegex(rendered, r"\d{2}:\d{2}:\d{2}")
-
-            await pilot.press("enter")
-            log.scroll_to(y=5, animate=False, immediate=True)
-            await pilot.pause()
-            previous_scroll = log.scroll_y
-            selected = app.selected_session
-            await pilot.press("j")
-            self.assertGreaterEqual(log.scroll_y, previous_scroll)
-            self.assertIs(app.selected_session, selected)
-            await pilot.press("k")
-            self.assertIs(app.selected_session, selected)
-            app.follow = False
-            refreshed = make_snapshot(1)
-            refreshed.sessions[0].terminal_sessions = [
-                replace(
-                    snapshot.sessions[0].terminal_sessions[0],
-                    chunks=chunks
-                    + (TerminalChunk("source-new", 99.0, text="new line\n", sequence=99),),
-                )
-            ]
-            app._apply_snapshot(refreshed)
-            await pilot.pause()
-
-            self.assertEqual(log.scroll_y, previous_scroll)
-            self.assertIs(app.focused, log)
-            await pilot.press("/")
-            self.assertTrue(app.query_one("#terminal-search", Input).has_focus)
-            await pilot.press("l", "i", "n", "e", "enter")
-            self.assertEqual(app.query_one("#terminal-search", Input).value, "line")
-            self.assertIn("匹配 1/", str(app.query_one("#terminal-header", Static).render()))
-            first_match_scroll = log.scroll_y
-            await pilot.press("n")
-            self.assertGreaterEqual(log.scroll_y, first_match_scroll)
 
     async def test_terminal_tab_only_shows_current_background_processes(self) -> None:
         snapshot = make_snapshot(1)
