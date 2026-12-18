@@ -35,7 +35,6 @@ from codexdeck.codex.thread_relations import ThreadAncestor, ThreadRelation  # n
 from codexdeck.models import (  # noqa: E402
     AttentionRequest,
     AttentionState,
-    AxisCompleteness,
     CodexPaths,
     CurrentOperationSummary,
     FailureInfo,
@@ -47,8 +46,6 @@ from codexdeck.models import (  # noqa: E402
     NormalizedEvent,
     ProcessIdentity,
     ProcessInfo,
-    RecoveryState,
-    SessionCompleteness,
     SessionHealth,
     TerminalCapability,
     TerminalChunk,
@@ -76,9 +73,6 @@ from codexdeck.presentation.tui.textual_app import (  # noqa: E402
     ensure_wt_truecolor,
     keyboard_reference,
     run_textual_tui,
-    session_hidden_label,
-    session_marker,
-    session_status,
     startup_renderable,
     timeline_entries,
 )
@@ -704,72 +698,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    def test_session_status_and_markers_preserve_live_phase(self) -> None:
-        session = make_snapshot(1).sessions[0]
-        session.phase = "模型正在生成"
-        session.alert = "PRE_REQUEST_STALL"
-        session.alert_level = "警告"
-
-        self.assertEqual(session_status(session), "模型正在生成")
-        self.assertEqual(session_marker(session)[0], "△")
-
-        session.alert = None
-        session.alert_level = ""
-        session.lifecycle = LifecycleState.COMPACTING
-        session.phase = "正在压缩上下文"
-
-        self.assertEqual(session_status(session), "正在压缩上下文")
-        self.assertEqual(session_marker(session)[0], "C")
-
-        session.lifecycle = LifecycleState.RUNNING_TOOL
-        session.phase = "工具正在运行"
-        session.current_operation = CurrentOperationSummary(
-            "write",
-            "写入文件",
-            "workspace-a/result.txt",
-        )
-
-        self.assertEqual(session_status(session), "工具正在运行 · 写入文件")
-
-        session.protocol_uncertain = True
-        session.phase = "协议状态不确定"
-        self.assertEqual(session_status(session), "状态更新中")
-        self.assertEqual(session_marker(session)[0], "~")
-
-        session.protocol_uncertain = False
-        session.phase = "工具正在运行"
-        previous_marker = session_marker(session)
-        session.completeness = SessionCompleteness(
-            lifecycle=AxisCompleteness("lifecycle", complete=False)
-        )
-        self.assertEqual(
-            session_status(session),
-            "工具正在运行 · 写入文件",
-        )
-        self.assertEqual(session_marker(session), previous_marker)
-
-    def test_state_symbols_remain_distinct_without_color(self) -> None:
-        session = make_snapshot(1).sessions[0]
-        session.attention = AttentionState.APPROVAL
-        session.attention_request = AttentionRequest(AttentionState.APPROVAL)
-        self.assertEqual(session_marker(session)[0], "?")
-
-        session.attention_request = None
-        session.current_failure = FailureInfo("failure", "failed")
-        self.assertEqual(session_marker(session)[0], "×")
-
-        session.current_failure = None
-        session.recovery = RecoveryState.RECONNECTING
-        self.assertEqual(session_marker(session)[0], "↻")
-
-        session.recovery = RecoveryState.NONE
-        session.network.state = NetworkState.STALLED
-        self.assertEqual(session_marker(session)[0], "!")
-
-        session.process_exited = True
-        session.events.append(NormalizedEvent(30.0, "SESSION_CLOSED", "会话已由 /new 关闭"))
-        self.assertEqual(session_hidden_label(session), "已关闭")
 
     async def test_responsive_breakpoints_rows_and_terminal_floor(self) -> None:
         for size, compact in (

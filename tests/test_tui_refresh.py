@@ -14,6 +14,7 @@ from codexdeck.models import (
     AttentionState,
     AxisCompleteness,
     CurrentOperationSummary,
+    FailureInfo,
     LifecycleState,
     NetworkEvidence,
     NetworkState,
@@ -26,7 +27,9 @@ from codexdeck.presentation.tui.textual_app import (
     NavigationItem,
     SampleCompleted,
     SessionInspector,
+    session_hidden_label,
     session_marker,
+    session_status,
 )
 from codexdeck.state_machine import SessionStateMachine
 from tests.test_tui import FakeEngine, make_snapshot
@@ -447,3 +450,69 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
                 "COLLECTOR ERROR",
                 str(app.query_one("#status-line", Static).render()),
             )
+
+    def test_session_status_and_markers_preserve_live_phase(self) -> None:
+        session = make_snapshot(1).sessions[0]
+        session.phase = "模型正在生成"
+        session.alert = "PRE_REQUEST_STALL"
+        session.alert_level = "警告"
+
+        self.assertEqual(session_status(session), "模型正在生成")
+        self.assertEqual(session_marker(session)[0], "△")
+
+        session.alert = None
+        session.alert_level = ""
+        session.lifecycle = LifecycleState.COMPACTING
+        session.phase = "正在压缩上下文"
+
+        self.assertEqual(session_status(session), "正在压缩上下文")
+        self.assertEqual(session_marker(session)[0], "C")
+
+        session.lifecycle = LifecycleState.RUNNING_TOOL
+        session.phase = "工具正在运行"
+        session.current_operation = CurrentOperationSummary(
+            "write",
+            "写入文件",
+            "workspace-a/result.txt",
+        )
+
+        self.assertEqual(session_status(session), "工具正在运行 · 写入文件")
+
+        session.protocol_uncertain = True
+        session.phase = "协议状态不确定"
+        self.assertEqual(session_status(session), "状态更新中")
+        self.assertEqual(session_marker(session)[0], "~")
+
+        session.protocol_uncertain = False
+        session.phase = "工具正在运行"
+        previous_marker = session_marker(session)
+        session.completeness = SessionCompleteness(
+            lifecycle=AxisCompleteness("lifecycle", complete=False)
+        )
+        self.assertEqual(
+            session_status(session),
+            "工具正在运行 · 写入文件",
+        )
+        self.assertEqual(session_marker(session), previous_marker)
+
+    def test_state_symbols_remain_distinct_without_color(self) -> None:
+        session = make_snapshot(1).sessions[0]
+        session.attention = AttentionState.APPROVAL
+        session.attention_request = AttentionRequest(AttentionState.APPROVAL)
+        self.assertEqual(session_marker(session)[0], "?")
+
+        session.attention_request = None
+        session.current_failure = FailureInfo("failure", "failed")
+        self.assertEqual(session_marker(session)[0], "×")
+
+        session.current_failure = None
+        session.recovery = RecoveryState.RECONNECTING
+        self.assertEqual(session_marker(session)[0], "↻")
+
+        session.recovery = RecoveryState.NONE
+        session.network.state = NetworkState.STALLED
+        self.assertEqual(session_marker(session)[0], "!")
+
+        session.process_exited = True
+        session.events.append(NormalizedEvent(30.0, "SESSION_CLOSED", "会话已由 /new 关闭"))
+        self.assertEqual(session_hidden_label(session), "已关闭")
