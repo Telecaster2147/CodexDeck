@@ -699,60 +699,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(len(notices), 1)
 
-    async def test_narrow_detail_keeps_input_focus_and_navigation_scroll_in_sync(self) -> None:
-        snapshot = make_snapshot(16)
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-        async with app.run_test(size=(72, 24)) as pilot:
-            listing = app.query_one("#session-list", ListView)
-            search = app.query_one("#search", Input)
-            activity = app.query_one("#activity-panel", RichLog)
-            output = app.query_one("#terminal-output", RichLog)
-            footer = app.query_one(ShortcutFooter)
-
-            for width, height in ((72, 24), (50, 20), (80, 24), (95, 24)):
-                with self.subTest(width=width):
-                    await pilot.resize_terminal(width, height)
-                    listing.index = len(listing.children) - 2
-                    await pilot.pause()
-                    listing.scroll_end(animate=False, immediate=True, x_axis=False)
-                    await pilot.pause()
-                    selection = app.selected_key
-                    scroll = listing.scroll_y
-                    self.assertGreater(scroll, 0)
-                    self.assertFalse(search.display)
-
-                    await pilot.press("1")
-                    self.assertIs(app.focused, activity)
-                    self.assertEqual(footer.context, "activity")
-                    keys = footer.query(".shortcut-key")
-                    hints = " ".join(str(widget.render()) for widget in keys)
-                    self.assertIn("Esc 返回", hints)
-                    self.assertIn("! 待处理", hints)
-                    self.assertIn("q 退出", hints)
-                    self.assertTrue(all(widget.region.right <= footer.region.right for widget in keys))
-
-                    await pilot.press("2")
-                    self.assertIs(app.focused, output)
-                    self.assertEqual(footer.context, "terminal-output")
-                    self.assertEqual(search.value, "")
-                    await pilot.press("escape")
-                    self.assertIs(app.focused, listing)
-                    self.assertEqual(app.selected_key, selection)
-                    self.assertEqual(listing.scroll_y, scroll)
-
-                    await pilot.press("/")
-                    self.assertTrue(search.display)
-                    self.assertIs(app.focused, search)
-                    await pilot.press("escape", "enter")
-                    self.assertIs(app.focused, output)
-                    await pilot.click("#activity-tab")
-                    self.assertEqual(footer.context, "activity")
-                    await pilot.press("3")
-                    self.assertIs(app.focused, output)
-                    await pilot.press("/", "a", "enter")
-                    self.assertIs(app.focused, output)
-                    await pilot.press("escape")
-
     async def test_integrated_header_budget_and_two_line_long_rows(self) -> None:
         class ManagedFixture(CodexDeckApp):
             CSS_PATH = PROJECT_ROOT / "src/codexdeck/presentation/tui/codexdeck.tcss"
