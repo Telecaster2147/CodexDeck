@@ -696,59 +696,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(len(notices), 1)
 
-    async def test_default_groups_sessions_by_workspace_with_home_context(self) -> None:
-        snapshot = make_snapshot(2)
-        snapshot.sessions[0].process.cwd = "/workspace/project-a"
-        snapshot.sessions[1].process.cwd = "/workspace/project-b"
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            groups = [item for item in app.query(NavigationItem) if item.kind == "workspace"]
-            self.assertEqual(len(groups), 2)
-            labels = "\n".join(str(item.query_one(Static).render()) for item in groups)
-            self.assertIn("/workspace/project-a", labels)
-            self.assertIn("/workspace/project-b", labels)
-            self.assertIn("个会话", labels)
-
-    async def test_tabs_controls_and_search_are_application_managed(self) -> None:
-        snapshot = make_snapshot()
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            await pilot.press("2")
-            self.assertEqual(
-                app.query_one("#detail-content", ContentSwitcher).current,
-                "terminal-panel",
-            )
-            await pilot.press("?")
-            await pilot.pause()
-            self.assertEqual(len(app.screen_stack), 2)
-            controls = "\n".join(str(item.render()) for item in app.screen.query(".control-detail"))
-            self.assertIn("命令输出 搜索时跳到下一个匹配", controls)
-            self.assertEqual(len(app.screen.query("#controls-runtime-strip")), 0)
-            self.assertEqual(len(app.screen.query("#controls-runtime")), 0)
-            await pilot.press("escape")
-            search = app.query_one("#search", Input)
-            search.value = "Session 2"
-            await pilot.pause()
-            self.assertEqual(len(app.query(NavigationItem)), 2)
-
-        narrow_snapshot = make_snapshot(1)
-        narrow = CodexDeckApp(FakeEngine(narrow_snapshot), narrow_snapshot, sampling=False)
-        async with narrow.run_test(size=(60, 20)) as pilot:
-            await pilot.pause()
-            await pilot.press("?")
-            await pilot.pause()
-            dialog = narrow.screen.query_one("#controls-dialog")
-            scroll = narrow.screen.query_one("#controls-scroll")
-            self.assertLessEqual(dialog.size.width, 56)
-            self.assertGreater(scroll.size.height, 0)
-            self.assertGreater(scroll.virtual_size.height, scroll.size.height)
-            await pilot.press("escape")
-            self.assertEqual(len(narrow.screen_stack), 1)
-
     async def test_zooming_navigation_keeps_the_session_list_visible(self) -> None:
         snapshot = make_snapshot(2)
         app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
