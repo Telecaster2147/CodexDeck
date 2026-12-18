@@ -24,7 +24,7 @@ from .i18n import (
     op_label,
     prune_hint,
 )
-from .maintenance_confirm import PlanScreen as _PlanScreen
+from .maintenance_confirm import PlanScreen as PlanScreen
 from .maintenance_guidance import next_steps, result_heading
 from .maintenance_summary import _app_lang as _app_lang
 from .maintenance_summary import _collect_protected as _collect_protected
@@ -73,39 +73,6 @@ def _refresh_select_options(selector: Select, options: list[tuple[str, str]], ta
             selector.query_one("SelectCurrent").update(label)
         except NoMatches:
             pass
-
-
-class PlanScreen(_PlanScreen):
-
-    def on_mount(self) -> None:
-        self._update_size_class(self.app.size.width)
-        if self.phrase and not self.blocked:
-            self.query_one("#plan-phrase", Input).focus()
-        else:
-            self.query_one("#plan-cancel", Button).focus()
-
-    def on_resize(self, event: events.Resize) -> None:
-        self._update_size_class(event.size.width)
-
-    def _update_size_class(self, width: int) -> None:
-        self.set_class(width < 76, "narrow")
-        self.set_class(_is_monochrome(self), "monochrome")
-
-    @on(Input.Changed, "#plan-phrase")
-    def phrase_changed(self, event: Input.Changed) -> None:
-        matched = not self.blocked and event.value.strip() == self.phrase
-        self.query_one("#plan-apply", Button).disabled = (
-            self.blocked or self.readonly or not matched
-        )
-        strings = MAINT[self._lang()]
-        state_widget = self.query_one("#plan-phrase-state", Static)
-        state_widget.update(strings["phrase_unlocked"] if matched else strings["phrase_locked"])
-        state_widget.set_class(matched, "unlocked")
-
-    @on(Button.Pressed)
-    def choose(self, event: Button.Pressed) -> None:
-        if event.button.id in {"plan-cancel", "plan-retry", "plan-apply"}:
-            self.dismiss(event.button.id.removeprefix("plan-"))
 
 
 def present_plans(

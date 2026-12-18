@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from rich.text import Text
+from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -19,6 +20,7 @@ from .maintenance_summary import (
     _format_plan_cli,
     _format_step_detail,
     _info_only_plan,
+    _is_monochrome,
     _plan_metrics,
     _readonly_plan,
     _theme_colors,
@@ -170,3 +172,33 @@ class PlanScreen(ModalScreen[str]):
                     variant="warning",
                     disabled=self.blocked or self.readonly or bool(self.phrase),
                 )
+
+    def on_mount(self) -> None:
+        self._update_size_class(self.app.size.width)
+        if self.phrase and not self.blocked:
+            self.query_one("#plan-phrase", Input).focus()
+        else:
+            self.query_one("#plan-cancel", Button).focus()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._update_size_class(event.size.width)
+
+    def _update_size_class(self, width: int) -> None:
+        self.set_class(width < 76, "narrow")
+        self.set_class(_is_monochrome(self), "monochrome")
+
+    @on(Input.Changed, "#plan-phrase")
+    def phrase_changed(self, event: Input.Changed) -> None:
+        matched = not self.blocked and event.value.strip() == self.phrase
+        self.query_one("#plan-apply", Button).disabled = (
+            self.blocked or self.readonly or not matched
+        )
+        strings = MAINT[self._lang()]
+        state_widget = self.query_one("#plan-phrase-state", Static)
+        state_widget.update(strings["phrase_unlocked"] if matched else strings["phrase_locked"])
+        state_widget.set_class(matched, "unlocked")
+
+    @on(Button.Pressed)
+    def choose(self, event: Button.Pressed) -> None:
+        if event.button.id in {"plan-cancel", "plan-retry", "plan-apply"}:
+            self.dismiss(event.button.id.removeprefix("plan-"))
