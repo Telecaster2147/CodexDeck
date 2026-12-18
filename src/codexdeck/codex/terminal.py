@@ -550,62 +550,6 @@ class TerminalStore(TerminalProcessMixin):
             )
         ]
 
-    @classmethod
-    def _representative_job_command(
-        cls,
-        children: tuple[object, ...],
-        root_pid: int,
-    ) -> str:
-        child_by_pid = {
-            pid: child
-            for child in children
-            if isinstance(
-                pid := getattr(getattr(child, "identity", None), "pid", None),
-                int,
-            )
-        }
-        descendants = cls._descendant_pids(children, root_pid)
-        wrappers = {
-            "bash",
-            "bwrap",
-            "codex-linux-sandbox",
-            "dash",
-            "env",
-            "sh",
-            "time",
-            "timeout",
-            "zsh",
-        }
-
-        def depth(pid: int) -> int:
-            value = 0
-            current = pid
-            seen: set[int] = set()
-            while current not in seen:
-                seen.add(current)
-                parent = getattr(child_by_pid.get(current), "parent_pid", None)
-                if not isinstance(parent, int) or parent not in descendants:
-                    break
-                value += 1
-                current = parent
-            return value
-
-        ranked: list[tuple[int, int, str]] = []
-        for pid in descendants:
-            child = child_by_pid.get(pid)
-            if child is None:
-                continue
-            command = str(getattr(child, "command", "") or "")
-            if command:
-                ranked.append(
-                    (
-                        int(cls._command_executable(command) not in wrappers),
-                        depth(pid),
-                        command,
-                    )
-                )
-        return max(ranked, key=lambda item: (item[0], item[1]))[2] if ranked else ""
-
     def _reconcile_os_jobs(
         self,
         session_key: str | SessionIdentity,
