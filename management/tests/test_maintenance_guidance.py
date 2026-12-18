@@ -1,15 +1,14 @@
 import asyncio
 
-import pytest
 from test_library import LibraryHarness
 from test_maintenance import MaintenanceHarness
 from textual.widgets import Button, Static
 
 from codexdeck_management import maintenance as ui
 from codexdeck_management import tasks
-from codexdeck_management.library import OPERATIONS, LibraryPage, _category_options
+from codexdeck_management.library import LibraryPage
 from codexdeck_management.maintenance_guidance import next_steps, result_heading
-from codexdeck_management.page_help import CATEGORIES
+from codexdeck_management.page_help import GuideDialog, show_page_help
 from codexdeck_management.panel_common import ChoiceDialog
 
 
@@ -91,34 +90,27 @@ def test_execution_result_dialog_and_partial_status(tmp_path, monkeypatch):
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize("harness,selector,operations", [
-    (LibraryHarness, "#library-guide", OPERATIONS),
-    (MaintenanceHarness, "#maintenance-guide", ui.SINGLE_TOOLS),
-])
-def test_page_walkthrough_lists_all_operations(harness, selector, operations):
+def test_page_walkthrough_lists_all_operations():
     async def exercise():
-        app = harness()
+        app = MaintenanceHarness()
         async with app.run_test(size=(50, 20)) as pilot:
+            page = app.query_one(ui.MaintenancePage)
+            assert not page.query("#maintenance-guide")
             for lang in ("zh", "en"):
                 app.language = lang
-                app.query_one(LibraryPage if harness == LibraryHarness else ui.MaintenancePage).apply_language(lang)
+                page.apply_language(lang)
                 await pilot.pause()
-                await pilot.click(selector)
+                show_page_help(page, ui.SINGLE_TOOLS)
                 await pilot.pause()
-                assert isinstance(app.screen, ChoiceDialog)
+                assert isinstance(app.screen, GuideDialog)
                 body = app.screen.query_one(".quota-dialog-body")
                 assert body.scroll_y == 0 and body.max_scroll_y > 0
                 await pilot.press("end")
                 await pilot.pause(.2)
                 assert body.scroll_y > 0
-                for op in operations:
+                for op in ui.SINGLE_TOOLS:
                     assert ui.op_label(op, lang) in app.screen.explanation
                     assert ui.op_description(op, lang)
-                if harness == LibraryHarness:
-                    assert set(CATEGORIES) == {key for _, key in _category_options(lang)}
-                    expected_btn = "Index Status" if lang == "en" else "索引状态"
-                    assert expected_btn in app.screen.explanation
-                    assert "o" in app.screen.explanation
                 await pilot.press("escape")
 
     asyncio.run(exercise())

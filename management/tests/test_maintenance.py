@@ -648,3 +648,68 @@ def test_maintenance_narrow_layout_notifications_and_status_language_switch(monk
             assert app.screen is app.default_screen
 
     asyncio.run(check())
+
+
+def test_full_history_suboption_only_active_with_sync_or_align(sandbox):
+    primary, other = sandbox
+
+    async def check():
+        app = MaintenanceHarness()
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            page = app.query_one(MaintenancePage)
+            history_cb = page.query_one("#maint-full-history", Checkbox)
+            combine_btn = page.query_one("#maintenance-combine", Button)
+
+            # Combo defaults remain unchecked; full-history disabled & unchecked; combine disabled at 0
+            for op in backend.COMBINATION:
+                assert page.query_one(f"#maintenance-step-{op}", Checkbox).value is False
+            assert history_cb.disabled is True and history_cb.value is False
+            assert combine_btn.disabled is True and "(0)" in str(combine_btn.label)
+
+            # Focusing unrelated tools keeps full-history disabled
+            page.query_one("#maint-preview-clean", Button).focus()
+            await pilot.pause()
+            assert history_cb.disabled is True and history_cb.value is False
+
+            # Checking sync enables full-history
+            sync_cb = page.query_one("#maintenance-step-sync", Checkbox)
+            sync_cb.value = True
+            await pilot.pause()
+            assert history_cb.disabled is False
+            assert not combine_btn.disabled and "(1)" in str(combine_btn.label)
+            history_cb.value = True
+            await pilot.pause()
+            assert history_cb.value is True
+
+            # Unchecking sync and moving focus away auto-disables and unchecks full-history
+            sync_cb.value = False
+            page.query_one("#maint-preview-recover", Button).focus()
+            await pilot.pause()
+            assert history_cb.disabled is True and history_cb.value is False
+            assert combine_btn.disabled is True and "(0)" in str(combine_btn.label)
+
+            # Focusing align enables full-history even without checking align
+            page.query_one("#maint-preview-align", Button).focus()
+            await pilot.pause()
+            assert history_cb.disabled is False
+            history_cb.value = True
+            await pilot.pause()
+
+            # Moving focus to an unrelated task while align is unchecked resets full-history
+            page.query_one("#maint-preview-clean", Button).focus()
+            await pilot.pause()
+            assert history_cb.disabled is True and history_cb.value is False
+
+            # Main Home blocks sync and prevents full-history from staying enabled via sync alone
+            home_select = page.query_one("#maintenance-home", Select)
+            home_select.set_options([("All", ""), ("Main", str(primary)), ("Peer", str(other))])
+            sync_cb.value = True
+            await pilot.pause()
+            history_cb.value = True
+            home_select.value = str(primary)
+            await pilot.pause()
+            assert sync_cb.disabled is True
+            assert history_cb.disabled is True and history_cb.value is False
+
+    asyncio.run(check())

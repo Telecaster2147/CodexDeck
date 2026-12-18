@@ -20,28 +20,22 @@ def test_history_tools_require_explicit_restore_scope(monkeypatch):
             page = app.query_one(MaintenancePage)
             home = page.query_one("#maintenance-home", Select)
             home.set_options([("All", ""), ("Fixture", "/fixture/home")])
-            tool = page.query_one("#maintenance-single", Select)
             thread = page.query_one("#maintenance-history-thread", Input)
-            assert not thread.display
+            restore_btn = page.query_one("#maint-preview-restore-history", Button)
+            assert thread.display and thread.region.width > 0
             for operation in ("history-stats", "prune-history", "recover"):
-                tool.value = operation
-                page.action_preview_single()
+                page.action_preview_single(operation)
                 assert requests.pop() == {"op": operation, "home": None}
 
-            tool.value = "restore-history"
-            await pilot.pause()
-            label = page.query_one("#maintenance-history-label")
-            preview_btn = page.query_one("#maintenance-preview", Button)
-            assert label.display and thread.display and thread.region.width > 0
-            assert preview_btn.disabled
+            assert restore_btn.disabled
             thread.value = MAIN
-            page.action_preview_single()
+            page.action_preview_single("restore-history")
             assert not requests
             home.value = "/fixture/home"
             await pilot.pause()
-            assert not preview_btn.disabled
+            assert not restore_btn.disabled
             thread.value = "invalid"
-            page.action_preview_single()
+            page.action_preview_single("restore-history")
             assert not requests
             thread.value = MAIN
             thread.focus()
