@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from codexdeck.config import EVENT_LABELS
+from codexdeck.config import (
+    ALERT_HTTP_RESPONSE,
+    ALERT_KEEPALIVE_ONLY,
+    ALERT_POST_TOOL,
+    ALERT_PRE_REQUEST,
+    ALERT_THRESHOLDS,
+    EVENT_LABELS,
+)
 from codexdeck.models import (
     Confidence,
     LifecycleState,
@@ -205,3 +212,79 @@ class ObservationMixin(SummaryDerivationMixin):
             pulse.last_evidence_at,
             "info",
         )
+
+    def _derive_alert(
+        self,
+        state: SessionHealth,
+        events: list[NormalizedEvent],
+        now: float,
+    ) -> None:
+        turn_start = self._latest(events, "TURN_STARTED")
+        request = self._latest(events, "REQUEST_SENT")
+        response = self._latest(events, "RESPONSE_STARTED")
+        model = self._latest(
+            events,
+            "MODEL_PROGRESS",
+            "REASONING_SUMMARY",
+            "PLAN_UPDATED",
+            "TOOL_RUNNING",
+            "FILE_CHANGE_APPLIED",
+            "FILE_CHANGE_FAILED",
+            "TURN_COMPLETED",
+            "TURN_FAILED",
+        )
+        tool_done = self._latest(events, "TOOL_COMPLETED")
+        keepalive = self._latest(events, "KEEPALIVE")
+        request_progress = self._latest(
+            events,
+            "REQUEST_SENT",
+            "RESPONSE_STARTED",
+            "MODEL_PROGRESS",
+            "REASONING_SUMMARY",
+            "PLAN_UPDATED",
+            "TOOL_RUNNING",
+            "TOOL_COMPLETED",
+            "FILE_CHANGE_APPLIED",
+            "FILE_CHANGE_FAILED",
+            "COMPACTING",
+            "COMPACT_COMPLETED",
+        )
+        alert = ""
+        since = 0.0
+        reason = ""
+        if turn_start and not request_progress:
+            alert, since, reason = (
+                ALERT_PRE_REQUEST,
+                turn_start.timestamp,
+                "turn 已开始但尚未进入模型请求",
+            )
+        elif request and (not response or response.timestamp < request.timestamp):
+            alert = ALERT_HTTP_RESPONSE
+            since = request.timestamp
+            reason = "请求已发出但尚未收到 response.created"
+        elif (
+            tool_done
+            and response
+            and response.timestamp > tool_done.timestamp
+            and (not model or model.timestamp < response.timestamp)
+        ):
+            alert, since, reason = (
+                ALERT_POST_TOOL,
+                response.timestamp,
+                "工具结果返回后没有新的模型进展",
+            )
+        elif response:
+            last_semantic = model or response
+            if keepalive and keepalive.timestamp > last_semantic.timestamp:
+                alert = ALERT_KEEPALIVE_ONLY
+                since = last_semantic.timestamp
+                reason = "持续收到 keepalive，但没有模型语义进展"
+        if not alert:
+            return
+        age = max(0, int(now - since))
+        warning, severe = ALERT_THRESHOLDS[alert]
+        if age >= warning:
+            state.alert = alert
+            state.alert_level = "严重" if age >= severe else "警告"
+            state.alert_reason = reason
+            state.alert_age_seconds = age
