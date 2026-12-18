@@ -23,8 +23,6 @@ from . import config_panel_view as view
 from .config_panel_fields import (
     _ALL_TARGETS,
     ConfigFieldsMixin,
-    _refresh_select,
-    _theme_colors,
 )
 from .i18n import normalize_lang
 from .panel_common import Choice, ChoiceDialog, MarkedCheckbox
@@ -449,85 +447,6 @@ class ConfigPanel(ConfigFieldsMixin, Vertical):
         self.query_one("#config-sync-from-source", Button).disabled = locked or not can_sync_source
         self.query_one("#config-reveal-preset", Button).disabled = self._working
         self.query_one("#config-next-conflict", Button).disabled = self._working
-
-    def _sample_value_for_editor(self, row: config_edit.FieldRow) -> object:
-        if self._snapshot is None:
-            return config_edit.UNSET
-        if self._edit_target != _ALL_TARGETS:
-            return self._snapshot.value_for(self._edit_target, row.key)
-        if row.present_homes:
-            return row.values[row.present_homes[0]]
-        return config_edit.UNSET
-
-    def _populate_editor_inputs(
-        self, row: config_edit.FieldRow, spec: config_edit.FieldSpec
-    ) -> None:
-        edit_select = self.query_one("#config-edit-select", Select)
-        edit_input = self.query_one("#config-edit-input", Input)
-        self._syncing_editor = True
-        try:
-            if not spec.editable:
-                edit_select.display = False
-                edit_input.display = False
-                return
-            sample = self._sample_value_for_editor(row)
-            if spec.kind in ("bool", "enum"):
-                edit_select.display = True
-                edit_input.display = False
-                choices = ("true", "false") if spec.kind == "bool" else spec.choices
-                options = [(choice, choice) for choice in choices]
-                prefill = config_edit.format_editable_input(row.key, sample)
-                target_val = prefill if prefill in choices else Select.NULL
-                _refresh_select(edit_select, options, target_val)
-            else:
-                edit_select.display = False
-                edit_input.display = True
-                prefill = config_edit.format_editable_input(row.key, sample)
-                with edit_input.prevent(Input.Changed):
-                    edit_input.value = prefill
-                    edit_input.placeholder = self._text("edit_input_placeholder")
-        finally:
-            self._syncing_editor = False
-
-    def _render_sync_preview(self) -> None:
-        if not self.is_mounted:
-            return
-        widget = self.query_one("#config-sync-preview", Static)
-        if self._plan is None:
-            current = str(widget.content)
-            empty_texts = {
-                view.config_text("zh", "sync_preview_empty"),
-                view.config_text("en", "sync_preview_empty"),
-            }
-            if not current or current in empty_texts:
-                widget.update(self._text("sync_preview_empty"))
-            return
-        colors = _theme_colors(self)
-        widget.update(
-            view.sync_preview_text(
-                self._snapshot,
-                self._plan,
-                revealed_field=self._revealed_field,
-                lang=self._lang,
-                colors=colors,
-            )
-        )
-        widget.remove_class("stale")
-
-    def _clear_sync_preview(self) -> None:
-        self._plan = None
-        self._conflict_options.clear()
-        self._resolutions.clear()
-        self._source_picks.clear()
-        widget = self.query_one("#config-sync-preview", Static)
-        widget.update(self._text("sync_preview_empty"))
-        widget.remove_class("stale")
-
-    def _clear_edit_preview(self) -> None:
-        self._edit_plan = None
-        box = self.query_one("#config-edit-preview-box", Static)
-        box.update("")
-        box.display = False
 
     def _scroll_widget_into_view(self, widget_id: str) -> None:
         try:
