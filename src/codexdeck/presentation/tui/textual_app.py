@@ -22,23 +22,20 @@ from textual.message import Message
 from textual.timer import Timer
 from textual.widgets import DataTable, Input, ListView, RichLog, Static, Tabs
 
-from codexdeck.config import TUI_CLOCK_INTERVAL, TUI_EVENT_POLL_INTERVAL, VERSION
+from codexdeck.config import TUI_CLOCK_INTERVAL, TUI_EVENT_POLL_INTERVAL
 from codexdeck.engine import MonitorEngine
 from codexdeck.models import MonitorSnapshot, SessionHealth, SilenceState
 from codexdeck.preferences import (
     CodexDeckPreferences,
     load_preferences,
     preferences_path,
-    save_preferences,
 )
 from codexdeck.presentation.attention import attention_queue
-from codexdeck.presentation.source_location import clipboard_terminal_location
 from codexdeck.presentation.tui.activity import _timeline_line as _timeline_line
 from codexdeck.presentation.tui.activity import timeline_entries as timeline_entries
 from codexdeck.presentation.tui.controls import (
     APP_BINDINGS,
     DeckCommandProvider,
-    SettingsScreen,
     ShortcutFooter,
     build_monitor_palette_commands,
 )
@@ -589,91 +586,6 @@ class CodexDeckApp(MonitorNavigation):
     def action_toggle_language(self) -> None:
         next_lang = "en" if self.language == "zh" else "zh"
         self._apply_live_preferences(replace(self.preferences, language=next_lang))
-
-    def action_settings(self) -> None:
-        self.push_screen(
-            SettingsScreen(
-                preferences=self.preferences,
-                version=VERSION,
-                on_change=self._apply_live_preferences,
-            ),
-            self._on_settings_closed,
-        )
-
-    def _on_settings_closed(self, _: CodexDeckPreferences | None) -> None:
-        if self._is_mounted and not self._monitor_closing:
-            self._update_shortcut_footer()
-
-    def _apply_live_preferences(self, preferences: CodexDeckPreferences | None) -> str:
-        if preferences is None:
-            return ""
-        if self.preferences_file is not None:
-            try:
-                save_preferences(preferences, self.preferences_file)
-            except OSError as error:
-                self._set_status_message(
-                    t("status.settings_save_failed", self.language, error=error)
-                )
-                return str(error)
-        previous_language = self.language
-        self.preferences = preferences
-        self.language = normalize_language(preferences.language)
-        self.startup_animation_enabled = preferences.startup_animation
-        self.notifications_enabled = preferences.notifications
-        self.grouped = preferences.group_sessions and not self._flat_override
-        self.show_hidden = preferences.show_hidden_sessions
-        self.follow = preferences.follow_output
-        self.theme = preferences.theme
-        if self._is_mounted:
-            try:
-                self.query_one("#activity-panel", RichLog).auto_scroll = self.follow
-                self.query_one("#terminal-output", TerminalLog).auto_scroll = self.follow
-            except NoMatches:
-                pass
-            if self.language != previous_language:
-                self._on_language_changed()
-            else:
-                self._header_signature = None
-                self._update_header()
-                self._update_status_line()
-                self._show_selected_session()
-                self.call_later(self._rebuild_navigation)
-        self._set_status_message(t("status.settings_saved", self.language))
-        return ""
-
-    def _save_settings(self, preferences: CodexDeckPreferences | None) -> None:
-        self._apply_live_preferences(preferences)
-
-    def action_copy_location(self) -> None:
-        if self.selected_session is None:
-            self._set_status_message(t("status.no_session_selected", self.language))
-            return
-        location = clipboard_terminal_location(
-            self.selected_session.process,
-            language=self.language,
-        )
-        self.copy_to_clipboard(location)
-        self._set_status_message(
-            t(
-                "status.copied_location",
-                self.language,
-                location=operator_text(location, max_cells=48),
-            )
-        )
-
-    def action_search(self) -> None:
-        if self.screen.has_class("too-small"):
-            return
-        if self._footer_context().startswith("terminal-"):
-            self.query_one(TerminalPanel).action_search()
-            return
-        if self.compact and self.compact_detail:
-            self._return_to_navigation()
-        elif self.zoom_mode == "inspector":
-            self._set_zoom("")
-        search = self.query_one("#search", Input)
-        search.remove_class("settled")
-        self.screen.set_focus(search)
 
     def action_cursor_down(self) -> None:
         focused = self.focused
