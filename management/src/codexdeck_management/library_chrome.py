@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
 
 from .i18n import op_description, op_label
@@ -323,3 +325,81 @@ class LibraryChromeMixin:
             ("y", "Copy ID" if en else "复制ID", "y"),
             ("?", "Help" if en else "帮助", "question_mark"),
         )
+
+    def palette_commands(self, lang: str) -> list[tuple[str, str, Callable[[], object]]]:
+        en = lang == "en"
+
+        def switch_category(cat: str) -> None:
+            self.query_one("#library-category", Select).value = cat
+
+        return [
+            (
+                "Library: Refresh index (r)" if en else "会话库: 刷新索引 (r)",
+                "Rescan rollout files and SQLite indexes" if en else "重新扫描正文与 SQLite 索引",
+                self.action_refresh_library,
+            ),
+            (
+                "Library: Filter workspace (/)" if en else "会话库: 搜索工作区 (/)",
+                "Focus workspace search input" if en else "聚焦工作区筛选输入框",
+                self.action_focus_search,
+            ),
+            (
+                "Library: Toggle row selection (Space)" if en else "会话库: 选中/取消当前行 (Space)",
+                "Mark or unmark highlighted session" if en else "勾选或取消当前高亮会话",
+                self.action_toggle_row,
+            ),
+            (
+                "Library: Select visible (a)" if en else "会话库: 选中可见行 (a)",
+                "Mark rows currently visible in viewport" if en else "选中当前视口内可见的会话",
+                self.action_select_visible,
+            ),
+            (
+                "Library: Select all matching (A)" if en else "会话库: 选全部匹配 (A)",
+                "Mark all sessions matching current filter" if en else "选中当前筛选条件下全部会话",
+                self.action_select_all_matching,
+            ),
+            (
+                "Library: Clear selection (u)" if en else "会话库: 清空选择 (u)",
+                "Clear all marked sessions" if en else "取消全部勾选",
+                self.action_clear_selection,
+            ),
+            (
+                "Library: Toggle branch subagents (e)" if en else "会话库: 展开/收起当前子代理 (e)",
+                "Expand or collapse subagents under selected main session"
+                if en
+                else "展开或收起当前主会话的子代理分支",
+                self.action_toggle_branch,
+            ),
+            (
+                "Library: Expand/collapse all subagents (E)" if en else "会话库: 全部展开/收起子代理 (E)",
+                "Toggle all subagent branches in main tree" if en else "切换主会话树中全部子代理展开状态",
+                self.action_toggle_all_branches,
+            ),
+            (
+                "Library: Preview operation (p)" if en else "会话库: 预览操作 (p)",
+                "Open safe preview plan before execution" if en else "打开当前维护或空会话清理安全预览",
+                self.action_preview_action,
+            ),
+            (
+                "Library: Copy thread ID (y)" if en else "会话库: 复制会话 ID (y)",
+                "Copy full thread UUID to clipboard" if en else "复制完整线程 UUID 到剪贴板",
+                self.action_copy_id,
+            ),
+            (
+                "Library: Copy resume command (Y)" if en else "会话库: 复制恢复命令 (Y)",
+                "Copy codex-auto resume command" if en else "复制 codex-auto 恢复命令",
+                self.action_copy_resume,
+            ),
+            (
+                "Library: View Main Threads" if en else "会话库: 切换至主会话（含子代理）",
+                "Show main sessions and grouped subagents" if en else "查看主会话与可折叠子代理树",
+                lambda: switch_category("main"),
+            ),
+            (
+                "Library: View Empty Sessions" if en else "会话库: 切换至空会话（可单独清理）",
+                "Inspect empty initialization-only sessions (24h protected)"
+                if en
+                else "查看仅初始化无回合的空会话（24h 保护）",
+                lambda: switch_category("empty"),
+            ),
+        ]
