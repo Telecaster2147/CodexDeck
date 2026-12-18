@@ -422,6 +422,11 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("AMBIGUOUS/call_id", header)
             self.assertNotIn("server --watch", header)
             log = app.query_one("#terminal-output", RichLog)
+            # The tab switches before Textual lays out and paints the deferred transcript.
+            for _ in range(40):
+                if log.lines:
+                    break
+                await pilot.pause(0.02)
             rendered = "\n".join(line.text for line in log.lines)
             self.assertIn("/work/repository $ server --watch", rendered)
             self.assertIn("OUT │ line 0", rendered)
