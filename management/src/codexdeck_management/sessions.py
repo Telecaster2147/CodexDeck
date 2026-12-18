@@ -20,7 +20,6 @@ import io
 import json
 import os
 import re
-import select
 import shutil
 import sqlite3 as sqlite3
 import stat as stat_mode
@@ -180,82 +179,6 @@ class AppServerClient(_AppServerClient):
     never starves on lines already buffered in Python's TextIOWrapper, and
     drains stderr in a daemon thread so the 64 KB OS pipe buffer never deadlocks.
     """
-
-    def _readline_with_deadline(self, deadline: float, method: str) -> str:
-        assert self.proc is not None and self.proc.stdout is not None
-        fd = self.proc.stdout.fileno()
-        while True:
-            nl = self._buf.find(b"\n")
-            if nl != -1:
-                raw_line = bytes(self._buf[:nl])
-                del self._buf[: nl + 1]
-                return raw_line.decode("utf-8", errors="replace").strip()
-
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                tail = self.stderr_summary()
-                raise TimeoutError(
-                    f"codex app-server RPC '{method}' 超时（>{self.timeout:.0f}s）"
-                    + (f"；stderr: {tail}" if tail else "")
-                )
-
-            ready, _, _ = select.select([fd], [], [], min(remaining, 0.25))
-            if not ready:
-                if self.proc.poll() is not None:
-                    raise RuntimeError(
-                        f"codex app-server 提前退出（code={self.proc.returncode}）：{self.stderr_summary()}"
-                    )
-                continue
-
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                raise RuntimeError(
-                    f"codex app-server stdout 关闭：{self.stderr_summary()}"
-                )
-            self._buf.extend(chunk)
-
-    def _record_notification(self, msg: dict[str, Any]) -> None:
-        if msg.get("method") == "thread/deleted":
-            params = msg.get("params")
-            if isinstance(params, dict):
-                tid = params.get("threadId")
-                if isinstance(tid, str) and tid:
-                    self.deleted_notifications.add(tid)
-
-    def drain_notifications(self, wait_seconds: float = 0.0) -> None:
-        """Consume any buffered or ready stdout notification lines (e.g. thread/deleted)."""
-        if self.proc is None or self.proc.stdout is None:
-            return
-        fd = self.proc.stdout.fileno()
-        first_wait = max(0.0, wait_seconds)
-        while True:
-            while True:
-                nl = self._buf.find(b"\n")
-                if nl == -1:
-                    break
-                raw_line = bytes(self._buf[:nl])
-                del self._buf[: nl + 1]
-                text = raw_line.decode("utf-8", errors="replace").strip()
-                if not text:
-                    continue
-                try:
-                    msg = json.loads(text)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(msg, dict) and "id" not in msg:
-                    self._record_notification(msg)
-
-            ready, _, _ = select.select([fd], [], [], first_wait)
-            first_wait = 0.0
-            if not ready:
-                break
-            try:
-                chunk = os.read(fd, 65536)
-            except OSError:
-                break
-            if not chunk:
-                break
-            self._buf.extend(chunk)
 
     def _rpc(self, method: str, params: dict[str, Any], req_id: int | None = None) -> Any:
         if req_id is None:
