@@ -19,8 +19,8 @@ Unlike F1's observation filters, **F3 Library** covers `~/.codex`, all managed s
 | `y` / `Y` | `y` copy thread ID; `Y` copy resume command (run in your work terminal) |
 | `r` / `o` / `p` | `r` refresh; `o` narrow screen: toggle action options; `p` preview selected action |
 
-- **Tree expansion**: In **Main Tree**, click an expandable main session or press `e` to toggle its subagents. Workspace or text searches matching a subagent automatically expand that branch.
-- **Category selector**: Offers `Main Tree`, `All Sessions`, `Empty`, `Archived`, `Guardian Review`, `Side Chat`, `Missing file` (ghost sessions), `Fork Ancestor`, `Other`, and `Unindexed`. Switching categories clears selections, details, and resume commands that are no longer visible.
+- **Tree expansion**: In **Main Threads**, click an expandable main session or press `e` to toggle its subagents. Workspace or text searches matching a subagent automatically expand that branch.
+- **Category selector**: Offers `Main Threads`, `All Active (excl. empty)`, `Empty`, `Archived`, `Guardian Review`, `Side Chat`, `Missing file` (ghost sessions), `Fork Ancestor`, `Other`, and `Unindexed`. Switching categories clears selections, details, and resume commands that are no longer visible.
 - **Index status toggle**: In the details pane, click **Index Status** (`Idx` on narrow screens) to expand or collapse per-Home index consistency details for the selected session.
 - **Quitting from Library**: While typing in the search field, `q` enters text; press `Esc` or switch back to F1 before pressing `q` to quit.
 
@@ -60,7 +60,7 @@ codex-s prune-empty --id FULL_THREAD_ID
 codex-s prune-empty -e
 ```
 
-- **Hidden from normal views**: F3 `Main Tree` and `All Sessions`, standard `codex-s list` / `--main` / `--all` / standard JSON output, and regular `codex-s prune` all exclude empty sessions. View them explicitly in F3 `Empty` or with `codex-s list --category empty` (cannot be combined with `--main` or `--all`). The Empty view shows counts and sizes without resume commands.
+- **Hidden from normal views**: F3 `Main Threads` and `All Active (excl. empty)`, standard `codex-s list` / `--main` / `--all` / standard JSON output, and regular `codex-s prune` all exclude empty sessions. View them explicitly in F3 `Empty` or with `codex-s list --category empty` (cannot be combined with `--main` or `--all`). The Empty view shows counts and sizes without resume commands.
 - **24-hour grace period**: Newly opened empty threads appear immediately in the Empty list, but are protected for at least 24 hours from the latest of metadata creation time, file mtime, and linked DB timestamps (retained if creation time cannot be verified).
 - **Preview & execute**: In F3 `Empty`, select rows (or leave unselected to preview all matches in scope) and click **Preview empty cleanup**, or run `codex-s prune-empty` (repeatable `--id FULL_UUID`, `-e` to apply). Preview shows protection reasons and affected Homes. Execution stops if an active client, write lock, or target change is detected; shared rollouts are deleted once while each linked Home clears its own index.
 
@@ -98,7 +98,7 @@ codexdeck auto dedup-installs -e
 
 Press `c` in F4 for [Shared Config](guide.en.md#f4--maintenance). Its batch sync covers all managed Homes.
 
-**Maintenance Tools** provides a scope selector (`All Homes` or a specific Home), **Combo Maintenance** (all checkboxes off by default; `p` previews in fixed step order: `clean` → `sync` → `align` → `vacuum`), **Single Tool** (`o` previews the selected tool), **Last Run Summary**, and editor CLI integration status (`code` / `codium` / `cursor`).
+Choose a Home or All Homes in **Maintenance Tools**. The task list groups cleanup, synchronization and recovery. Press `o` for the focused task or `p` for checked steps. Batch execution follows the order `clean` → `sync` → `align` → `vacuum`. All steps start unchecked. The page also shows the last run and local editor integration status.
 
 - **Concurrent tasks**: During quota checks or wakes, change defaults, groups and toggles, browse F3, rescan F4 or individually preview deletion, cleanup, deduplication, vacuum and history statistics. Sync, alignment, combined previews, additional probes, clearing markers, Home creation/removal and maintenance writes must wait.
 - **Progress and cancellation**: Switching pages keeps tasks running. `Ctrl+K` stops only a cancellable task on this page. Committed changes remain. On exit, wait for all tasks or cancel eligible tasks and wait for the rest.

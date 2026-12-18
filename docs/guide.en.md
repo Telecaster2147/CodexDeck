@@ -133,7 +133,7 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 
 | Control or message | What it does |
 | --- | --- |
-| Main Tree / All Sessions | Group subagents under parents or list all nonempty records. |
+| Main Threads / All Active (excl. empty) | Group subagents under parents or list nonempty records. |
 | Empty / Preview empty cleanup | Initialization only. Preview checked entries or all matches if none are checked. Recent entries (24h), history and dependencies are protected. |
 | Archived / Guardian Review / Side Chat | Archived conversations, automatic reviews and side discussions. |
 | Missing file / Unindexed | For missing files, check directory access. For a file lacking an index, preview alignment. |
@@ -143,13 +143,9 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 
 | Control or message | What it does |
 | --- | --- |
-| Merge and share sessions | Merge into the main Home and link directories. For one target select a sub-Home. |
-| Align session indexes | Repair indexes, aliases, paths and Goals. Shared metadata may change. Full history adds subagent history to either operation above. |
 | Repair Subagent Index | Repair parent links and missing history without restarting agents. |
 | Delete subagent sessions | Remove agents and verified reviews, keeping roots. For both agent tools, This tree uses the cursor’s tree. Uncheck for all trees in scope. |
 | Delete selection | Use checked rows or the current row if none. Subagents includes descendants. Select forks separately. |
-| Default prune (4 types) | Delete reviews, side chats, archives and missing-file records. All Homes corresponds to `codex-s prune -e` after confirmation. Ignores row checks and workspace filters. Empty sessions and agents have separate actions. |
-| Delete reviews only / Delete side chats only / Delete archives only / Remove missing-file entries | Clean one category across the selected scope. Filters and checks do not limit it. Archive deletion is permanent. |
 
 ### F4 · Maintenance
 
@@ -157,7 +153,7 @@ Press `c` to switch between **Maintenance Tools** and **Shared Config**. The too
 
 | Shared Config | What it does |
 | --- | --- |
-| Categories / Refresh | Checked categories filter the field list and batch preview. Select a field to compare values across Homes. Refresh reloads local files. |
+| Categories / Refresh | Filter the fields and batch preview. When values exist, the table hides unset fields by default and puts conflicts first. Refresh reloads local files. |
 | Show body / Hide body | Reveal a preset only when needed. Hide it before sharing the screen. |
 | Source / Target / Preview Sync Field | For presets and key bindings, select a source and copy one field to a specific Home or all Homes. Review the preview before Apply Edit. |
 | Direct Edit / Clear | Choose a target, enter a supported value or clear the field. Preview Edit, then Apply Edit. |
@@ -169,12 +165,16 @@ Press `c` to switch between **Maintenance Tools** and **Shared Config**. The too
 | Control or message | What it does |
 | --- | --- |
 | Scope / Rescan r | Select all Homes or one and rescan directories. Check shared library scope. |
-| Single Tool / Preview o | Use only the dropdown action. Stop Daemons checks idle services and retains conversations. Merge, alignment and default prune match F3. |
+| Preview Focused o | Focus a task or use its Preview button. The step guide shows the scope and expected changes. Stopping idle daemons preserves conversations. |
+| Merge and share sessions | Merge into the main Home and link directories. For one target select a sub-Home. |
+| Align session indexes | Repair indexes, aliases, paths and Goals. Shared metadata may change. Full history adds subagent history to either operation above. |
+| Default prune (4 types) | Delete reviews, side chats, archives and missing-file records. All Homes corresponds to `codex-s prune -e` after confirmation. Ignores row checks and workspace filters. Empty sessions and agents have separate actions. |
+| Delete reviews only / Delete side chats only / Delete archives only / Remove missing-file entries | Clean one category across the selected scope. Check the Home scope before confirming. Archive deletion is permanent. |
 | Vacuum DBs / Deduplicate Installs | Reclaim unused SQLite pages or hardlink matching static files. |
 | Pagination Stats / Remove duplicate history | Inspect storage or prune verified cold copies, keeping the main Home and a complete source. |
 | Restore Pagination / UUID | Select a target Home and paste the full ID copied with y on F3 to restore missing history from a complete copy. |
 | Finalize Interrupted Deletions | Review pending deletions and finish index cleanup. Deleted files cannot be restored here. |
-| Combo Maintenance / Preview p | Run checked steps in order (stop, merge, align, vacuum). Default prune is excluded. A failure stops later steps. Earlier changes remain. |
+| Maintenance Task List / Preview Selected p | Run checked steps in order (stop, merge, align, vacuum). Default prune is excluded. A failure stops later steps. Earlier changes remain. |
 | Full subagent history | Adds time and storage costs to merge and alignment in either mode. |
 | Last Run Summary / Environment | See recent results and detected editor integrations. |
 
