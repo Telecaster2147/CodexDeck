@@ -14,6 +14,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 from pathlib import Path
@@ -52,12 +53,26 @@ def _plain(data: bytes) -> str:
 
 
 def run_fixture(case: dict[str, object]) -> dict[str, object]:
+    with tempfile.TemporaryDirectory(prefix="codexdeck-pty-") as directory:
+        return _run_fixture(case, Path(directory) / "state.jsonl")
+
+
+def _read_state(path: Path) -> dict[str, object]:
+    if not path.exists():
+        return {}
+    # The app appends records concurrently. Ignore a potentially incomplete final line.
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    return next((json.loads(line) for line in reversed(lines) if line.endswith("\n")), {})
+
+
+def _run_fixture(case: dict[str, object], state_path: Path) -> dict[str, object]:
     master, slave = pty.openpty()
     width = int(case["width"])
     height = int(case["height"])
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
     environment = {**os.environ, "TERM": "xterm-256color", "PYTHONPATH": str(PROJECT_ROOT / "src")}
     environment["CODEXDECK_PTY_THREAD_HIERARCHY"] = "1" if case.get("thread_hierarchy") else "0"
+    environment["CODEXDECK_PTY_STATE"] = str(state_path)
     process = subprocess.Popen(
         [sys.executable, str(PROJECT_ROOT / "tools/pty_fixture_app.py")],
         cwd=PROJECT_ROOT,
@@ -74,6 +89,14 @@ def run_fixture(case: dict[str, object]) -> dict[str, object]:
         time.monotonic() + 5.0,
         stop_tokens=(expected_tokens[0],),
     )
+    captured += _read_available(master, time.monotonic() + 0.5)
+    observations = [_read_state(state_path)]
+    for value in case["input_bytes"]:
+        key = bytes.fromhex(str(value))
+        os.write(master, key)
+        # RichLog's End binding animates across the transcript before settling.
+        captured += _read_available(master, time.monotonic() + (1.2 if key == b"\x1b[F" else 0.5))
+        observations.append(_read_state(state_path))
     for resize in case.get("resize_sequence", []):
         resize_width = int(resize["width"])
         resize_height = int(resize["height"])
@@ -84,9 +107,7 @@ def run_fixture(case: dict[str, object]) -> dict[str, object]:
         )
         process.send_signal(signal.SIGWINCH)
         captured += _read_available(master, time.monotonic() + 0.5)
-    for value in case["input_bytes"]:
-        os.write(master, bytes.fromhex(str(value)))
-        captured += _read_available(master, time.monotonic() + 0.5)
+        observations.append(_read_state(state_path))
     remaining = tuple(token for token in expected_tokens if token not in _plain(captured))
     if remaining:
         captured += _read_available(
@@ -94,6 +115,8 @@ def run_fixture(case: dict[str, object]) -> dict[str, object]:
             time.monotonic() + 5.0,
             stop_tokens=remaining,
         )
+    captured += _read_available(master, time.monotonic() + 2.2)
+    observations.append(_read_state(state_path))
     os.write(master, b"q")
     captured += _read_available(master, time.monotonic() + 1.0)
     try:
@@ -106,7 +129,9 @@ def run_fixture(case: dict[str, object]) -> dict[str, object]:
     expected_tokens = list(expected_tokens)
     missing = [token for token in expected_tokens if token not in plain]
     unexpected = [str(token) for token in case.get("forbidden_tokens", []) if str(token) in plain]
-    valid = not missing and not unexpected and process.returncode == 0
+    actual, conflicts = compare_observations(case, observations)
+    visible = not missing and not unexpected and process.returncode == 0
+    valid = visible and not conflicts
     return {
         "fixture_id": case["fixture_id"],
         "observed_at": time.time(),
@@ -115,19 +140,57 @@ def run_fixture(case: dict[str, object]) -> dict[str, object]:
         "input_bytes": list(case["input_bytes"]),
         "expected_terminal_identity": case["expected_terminal_identity"],
         "expected_state": case["expected_state"],
+        "observations": observations,
         "actual_state": {
             "expected_tokens_visible": not missing,
             "missing_tokens": missing,
             "unexpected_tokens": unexpected,
             "process_exit_code": process.returncode,
             "captured_bytes": len(captured),
-            "focus_preserved": "PTY_FIXTURE_OUTPUT" in plain,
-            "scroll_preserved": "PTY Fixture Active" in plain,
+            **actual,
         },
-        "visibility_result": "PASS" if valid else "FAIL",
-        "domain_correctness_result": "PASS",
+        "visibility_result": "PASS" if visible else "FAIL",
+        "domain_correctness_result": "FAIL" if conflicts else "PASS",
+        "conflicts": conflicts,
         "valid": valid,
     }
+
+
+def compare_observations(case: dict, observations: list[dict]) -> tuple[dict, list[str]]:
+    expected_steps = 2 + len(case["input_bytes"]) + len(case.get("resize_sequence", []))
+    if len(observations) != expected_steps or not all(observations):
+        return {}, ["missing widget state"]
+    before, final = observations[-2:]
+    actual = {key: final.get(key) for key in case["expected_state"]}
+    actual.update({
+        "focus_preserved": [state["focus"] for state in observations] == case["expected_focus"],
+        "scroll_preserved": final["scroll_y"] == before["scroll_y"]
+        and final["max_scroll_y"] > 0
+        and (final["scroll_y"] == final["max_scroll_y"] if final["follow"]
+             else 0 < final["scroll_y"] < final["max_scroll_y"]),
+        "background_refresh": final["full_refreshes"] > before["full_refreshes"]
+        and final["refresh_completed_at"] > before["refresh_completed_at"],
+        "search_visible": any(state["search_visible"] and state["matches"] > 0
+                              for state in observations),
+    })
+    if resizes := case.get("resize_sequence"):
+        initial_scroll = observations[len(case["input_bytes"])]["scroll_y"]
+        states = observations[-len(resizes)-1:-1]
+        actual["resize_preserved"] = all(
+            state["size"] == [resize["width"], resize["height"]]
+            and state["selected_terminal"] == final["selected_terminal"]
+            and 0 < state["scroll_y"] == initial_scroll < state["max_scroll_y"]
+            for state, resize in zip(states, resizes, strict=True)
+        )
+    identity = {"session_id": final["selected_session"], "terminal_id": final["selected_terminal"],
+                "process_id": final["process_id"], "workspace": final["workspace"]}
+    actual["terminal_identity"] = identity
+    conflicts = [key for key, expected in case["expected_state"].items() if actual[key] != expected]
+    if identity != case["expected_terminal_identity"]:
+        conflicts.append("terminal_identity")
+    if final["visible_tab"] != "terminal-tab" or not final["terminal_visible"]:
+        conflicts.append("terminal_visibility")
+    return actual, conflicts
 
 
 def main() -> int:

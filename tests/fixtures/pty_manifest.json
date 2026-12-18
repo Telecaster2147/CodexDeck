@@ -26,9 +26,7 @@
       "fixture_id": "PTY-WIDE-001",
       "width": 120,
       "height": 30,
-      "input_bytes": [
-        "33"
-      ],
+      "input_bytes": ["33", "6b", "0d", "1b5b46"],
       "expected_tokens": [
         "PTY Fixture Active",
         "PTY Fixture Retained",
@@ -46,20 +44,20 @@
       "expected_state": {
         "row_count": 2,
         "active_lifecycle": "RUNNING_TOOL",
-        "retained_lifecycle": "IDLE",
+        "retained_lifecycle": "COMPLETED",
         "exit_retained": true,
         "focus_preserved": true,
-        "scroll_preserved": true
-      }
+        "scroll_preserved": true,
+        "background_refresh": true,
+        "follow": true
+      },
+      "expected_focus": ["session-list", "terminal-list", "terminal-list", "terminal-output", "terminal-output", "terminal-output"]
     },
     {
       "fixture_id": "PTY-NARROW-001",
       "width": 80,
       "height": 24,
-      "input_bytes": [
-        "0d",
-        "33"
-      ],
+      "input_bytes": ["0d", "33", "6b", "0d", "1b5b46"],
       "expected_tokens": [
         "PTY Fixture Active",
         "PTY Fixture Retained",
@@ -76,11 +74,14 @@
       "expected_state": {
         "row_count": 2,
         "active_lifecycle": "RUNNING_TOOL",
-        "retained_lifecycle": "IDLE",
+        "retained_lifecycle": "COMPLETED",
         "exit_retained": true,
         "focus_preserved": true,
-        "scroll_preserved": true
-      }
+        "scroll_preserved": true,
+        "background_refresh": true,
+        "follow": true
+      },
+      "expected_focus": ["session-list", "activity-panel", "terminal-list", "terminal-list", "terminal-output", "terminal-output", "terminal-output"]
     },
     {
       "fixture_id": "PTY-RESIZE-001",
@@ -96,9 +97,7 @@
           "height": 30
         }
       ],
-      "input_bytes": [
-        "33"
-      ],
+      "input_bytes": ["33", "6b", "0d", "1b5b46", "66", "6b"],
       "expected_tokens": [
         "PTY Fixture Active",
         "PTY Fixture Retained",
@@ -115,26 +114,21 @@
       "expected_state": {
         "row_count": 2,
         "active_lifecycle": "RUNNING_TOOL",
-        "retained_lifecycle": "IDLE",
+        "retained_lifecycle": "COMPLETED",
         "exit_retained": true,
         "focus_preserved": true,
         "scroll_preserved": true,
         "resize_preserved": true,
-        "background_refresh": true
-      }
+        "background_refresh": true,
+        "follow": false
+      },
+      "expected_focus": ["session-list", "terminal-list", "terminal-list", "terminal-output", "terminal-output", "terminal-output", "terminal-output", "terminal-output", "terminal-output", "terminal-output"]
     },
     {
       "fixture_id": "PTY-SEARCH-001",
       "width": 120,
       "height": 30,
-      "input_bytes": [
-        "33",
-        "2f",
-        "5054595f46495854555245",
-        "0d",
-        "66",
-        "09"
-      ],
+      "input_bytes": ["33", "6b", "0d", "2f", "73796e746865746963206c696e65203135", "0d", "66", "6b", "09"],
       "expected_tokens": [
         "PTY Fixture Active",
         "PROCESS_4101",
@@ -150,24 +144,22 @@
       "expected_state": {
         "row_count": 2,
         "active_lifecycle": "RUNNING_TOOL",
-        "retained_lifecycle": "IDLE",
+        "retained_lifecycle": "COMPLETED",
         "exit_retained": true,
         "focus_preserved": true,
         "scroll_preserved": true,
         "search_visible": true,
-        "background_refresh": true
-      }
+        "background_refresh": true,
+        "follow": false
+      },
+      "expected_focus": ["session-list", "terminal-list", "terminal-list", "terminal-output", "terminal-search", "terminal-search", "terminal-output", "terminal-output", "terminal-output", "session-list", "session-list"]
     },
     {
       "fixture_id": "PTY-THREAD-WIDE-001",
       "width": 120,
       "height": 30,
       "thread_hierarchy": true,
-      "input_bytes": [
-        "20",
-        "5d",
-        "32"
-      ],
+      "input_bytes": ["20", "5d", "32", "1b5b46"],
       "expected_tokens": [
         "PTY Fixture Active",
         "子代理 1",
@@ -187,19 +179,19 @@
       "expected_state": {
         "exit_retained": true,
         "focus_preserved": true,
-        "scroll_preserved": true
-      }
+        "scroll_preserved": true,
+        "background_refresh": true,
+        "follow": true,
+        "row_count": 3
+      },
+      "expected_focus": ["session-list", "session-list", "session-list", "terminal-output", "terminal-output", "terminal-output"]
     },
     {
       "fixture_id": "PTY-THREAD-NARROW-001",
       "width": 80,
       "height": 24,
       "thread_hierarchy": true,
-      "input_bytes": [
-        "20",
-        "5d",
-        "32"
-      ],
+      "input_bytes": ["20", "5d", "32", "1b5b46"],
       "expected_tokens": [
         "PTY Fixture Active",
         "子代理 1",
@@ -219,8 +211,12 @@
       "expected_state": {
         "exit_retained": true,
         "focus_preserved": true,
-        "scroll_preserved": true
-      }
+        "scroll_preserved": true,
+        "background_refresh": true,
+        "follow": true,
+        "row_count": 3
+      },
+      "expected_focus": ["session-list", "session-list", "activity-panel", "terminal-output", "terminal-output", "terminal-output"]
     }
   ]
 }

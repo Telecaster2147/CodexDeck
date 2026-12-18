@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from tools.verify_pty import run_fixture
+from tools.verify_pty import compare_observations, run_fixture
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,6 +40,13 @@ class PtyEvidenceTests(unittest.TestCase):
                 self.assertEqual(result["domain_correctness_result"], "PASS")
                 self.assertGreater(result["observed_at"], 0)
                 self.assertGreater(result["actual_state"]["captured_bytes"], 0)
+                observations = result["observations"]
+                observations[-1]["focus"] = "search"
+                observations[-1]["scroll_y"] = -1
+                observations[-1]["selected_terminal"] = "different"
+                _, conflicts = compare_observations(case, observations)
+                self.assertTrue({"focus_preserved", "scroll_preserved", "terminal_identity"}
+                                <= set(conflicts))
 
 
 if __name__ == "__main__":
