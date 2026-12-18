@@ -204,6 +204,21 @@ ConfigPanel.config-very-narrow #config-right-pane {
     overflow-y: hidden;
 }
 
+#config-list-header {
+    layout: horizontal;
+    height: 1;
+    align-vertical: middle;
+}
+
+#config-list-title {
+    width: 1fr;
+}
+
+#config-show-unset {
+    width: auto;
+    margin-left: 1;
+}
+
 .config-pane-title,
 .config-section-title {
     height: 1;
@@ -291,9 +306,16 @@ ConfigPanel.config-very-narrow .config-section {
     height: auto;
 }
 
-.config-hint,
-#config-edit-hint,
 #config-conflict-note {
+    width: 1fr;
+    min-width: 6;
+    height: auto;
+    margin-right: 1;
+    color: $text-muted;
+}
+
+.config-hint,
+#config-edit-hint {
     color: $text-muted;
 }
 
@@ -303,9 +325,23 @@ ConfigPanel.config-very-narrow .config-section {
 }
 
 #config-conflict-actions {
+    layout: horizontal;
     height: auto;
     margin-top: 0;
     align-vertical: middle;
+}
+
+#config-next-conflict {
+    margin-right: 0;
+}
+
+ConfigPanel.config-very-narrow #config-conflict-actions {
+    layout: vertical;
+    align-vertical: top;
+}
+
+ConfigPanel.config-very-narrow #config-conflict-actions Button {
+    margin-right: 0;
 }
 
 #config-edit-scope-row {

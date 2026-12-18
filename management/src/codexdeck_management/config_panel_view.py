@@ -46,23 +46,28 @@ _STATUS_LABELS: dict[str, tuple[str, str]] = {
 _TEXT: dict[str, tuple[str, str]] = {
     "auto": ("启动时自动同步", "Auto-sync on launch"),
     "refresh": ("刷新", "Refresh"),
-    "preview": ("预览同步", "Preview Sync"),
-    "apply": ("确认同步", "Confirm Sync"),
-    "save": ("保存偏好", "Save Prefs"),
+    "preview": ("批量预览同步", "Preview All Sync"),
+    "apply": ("确认批量同步", "Apply All Sync"),
+    "save": ("保存自动同步设置", "Save Auto-Sync"),
     "close": ("关闭 (Esc)", "Close (Esc)"),
-    "ready": ("选择配置项查看各 Home 值、直接编辑或预览同步。", "Select a field to inspect, edit, or preview sync."),
+    "show_unset": ("显示未设置项", "Show unset"),
+    "all_unset_note": (
+        "当前类别暂无已设置项，已展示可配置项。",
+        "No fields set yet; showing available options.",
+    ),
+    "ready": ("选择配置项查看各 Home 值、单字段修改或批量预览同步。", "Select a field to inspect, edit, or preview batch sync."),
     "empty_groups": ("请至少选择一个同步类别。", "Select at least one category."),
-    "review": ("请核对同步预览。", "Review the sync preview."),
-    "refresh_needed": ("已选定冲突来源，请重新预览同步。", "Source selected. Click Preview Sync to review."),
-    "group_changed": ("类别已变更，请重新预览同步。", "Categories changed. Preview sync again."),
+    "review": ("请核对批量同步预览。", "Review the batch sync preview."),
+    "refresh_needed": ("已选定冲突来源，请点击「批量预览同步」重新生成预览。", "Source selected. Click Preview All Sync to refresh."),
+    "group_changed": ("类别已变更，请重新「批量预览同步」。", "Categories changed. Preview all sync again."),
     "working": ("正在处理…", "Working…"),
     "busy": ("已有管理任务，请稍后重试。", "Another management task is running. Retry shortly."),
     "failed": ("操作未完成。请重试，或用下方命令诊断。", "Operation incomplete. Retry or use the CLI below."),
-    "saved": ("已保存偏好。", "Preferences saved."),
-    "applied": ("已同步本次预览中的可执行项。", "Reviewed changes synced."),
-    "edit_preview_ready": ("请核对修改预览后点击「确认写入」。", "Review edit diff, then click Apply Edit."),
+    "saved": ("已保存自动同步设置。", "Auto-sync settings saved."),
+    "applied": ("已同步本次批量预览中的可执行项。", "Reviewed batch changes synced."),
+    "edit_preview_ready": ("请核对单字段变更预览后点击「确认写入」。", "Review single-field diff, then click Apply Edit."),
     "edit_noop": ("目标 Home 均已为该值，无需写入。", "Target Homes already match; nothing to write."),
-    "edit_applied": ("配置修改已写入并更新同步基线。", "Config updated and sync baseline refreshed."),
+    "edit_applied": ("单字段修改已写入并更新同步基线。", "Config updated and sync baseline refreshed."),
     "edit_stale": ("输入或目标已变更，请重新预览修改。", "Target or input changed. Preview edit again."),
     "unchanged": ("没有设置需要同步。", "No settings to sync."),
     "homes": ("预览覆盖 {count} 个 Home", "Preview covers {count} Homes"),
@@ -74,11 +79,11 @@ _TEXT: dict[str, tuple[str, str]] = {
         "After choosing a source, preview again. Unresolved fields are skipped.",
     ),
     "conflicts_list": ("未解决冲突 ({count}): {fields}", "Unresolved conflicts ({count}): {fields}"),
-    "more_conflicts": ("另有 {count} 项冲突待选来源", "{count} more conflict(s) pending"),
+    "more_conflicts": ("余 {count} 项", "{count} more"),
     "next_conflict": ("下一冲突", "Next Conflict"),
     "source": ("选择来源 (Home · 值)", "Choose source (Home · value)"),
     "conflict_title": ("冲突来源选择", "Conflict Resolution"),
-    "sync_source_title": ("同步来源选择", "Sync Source"),
+    "sync_source_title": ("从来源 Home 同步此项", "Sync From Source Home"),
     "sync_field_btn": ("预览同步此项", "Preview Sync Field"),
     "enable": ("启用自动同步", "Enable auto-sync"),
     "expand": ("确认自动同步范围", "Confirm auto-sync scope"),
@@ -86,7 +91,7 @@ _TEXT: dict[str, tuple[str, str]] = {
         "启动时会在所有受管 Home 之间自动同步所选类别。"
         "如果选了预设，私密提示也可能同步。是否保存？",
         "On launch, the selected categories will sync across all managed Homes. "
-        "Selecting Presets can also sync private prompts. Save these preferences?",
+        "Selecting Presets can also sync private prompts. Save these settings?",
     ),
     "list_title": ("配置项 ({count})", "Fields ({count})"),
     "col_field": ("配置项", "Field"),
@@ -95,22 +100,35 @@ _TEXT: dict[str, tuple[str, str]] = {
     "homes_title": ("各 Home 当前值", "Per-Home Values"),
     "reveal_preset": ("查看正文", "Show body"),
     "hide_preset": ("隐藏正文", "Hide body"),
-    "edit_title": ("直接编辑", "Direct Edit"),
-    "edit_title_sync_only": ("同步与清除", "Sync & Clear"),
+    "edit_title": ("单字段变更预览", "Single-Field Change"),
+    "edit_title_sync_only": ("单字段同步与清除", "Single-Field Sync & Clear"),
     "edit_target_label": ("目标", "Target"),
     "all_managed_homes": ("全部受管 Home", "All managed Homes"),
     "edit_preview_btn": ("预览修改", "Preview Edit"),
     "edit_apply_btn": ("确认写入", "Apply Edit"),
     "edit_clear_btn": ("清除该项", "Clear"),
     "edit_select_prompt": ("选择值", "Choose value"),
-    "sync_preview_title": ("同步变更预览", "Sync Preview"),
-    "sync_preview_empty": ("点击「预览同步」查看跨 Home 变更与冲突。", "Click Preview Sync to inspect cross-Home changes."),
+    "edit_input_placeholder": ("输入新值…", "Enter value…"),
+    "sync_preview_title": ("批量同步变更预览", "Batch Sync Preview"),
+    "sync_preview_empty": ("点击顶部「批量预览同步」查看跨 Home 变更与冲突。", "Click Preview All Sync above to inspect cross-Home changes."),
     "no_field_selected": ("未选中配置项。", "No field selected."),
     "no_homes": ("未检测到受管 Home。", "No managed Homes detected."),
     "cli_hint": ("CLI: codex-a config-sync", "CLI: codex-a config-sync"),
     "edit_invalid": ("输入值无效，请按提示格式填写。", "Invalid value; check the expected format."),
     "edit_clear_noop": ("目标 Home 均未设置该项。", "Field is already unset in target Homes."),
 }
+
+
+def field_display_name(row: FieldRow, lang: str) -> str:
+    """Return a concise human-readable field label for the left table."""
+    spec = config_edit.field_spec(row.key)
+    if row.group == "presets":
+        slot = row.key.rsplit(".", 1)[-1]
+        return f"Preset {slot}" if lang == "en" else f"快捷预设 {slot}"
+    if row.group == "keymap":
+        suffix = row.key.removeprefix("tui.keymap.")
+        return f"Keymap: {suffix}" if lang == "en" else f"键位: {suffix}"
+    return spec.description(lang) or row.key
 
 
 def config_text(lang: str, key: str) -> str:
@@ -160,11 +178,14 @@ def field_header_text(
     palette = colors or state_colors(True)
     spec = config_edit.field_spec(row.key)
     header = Text()
-    header.append(operator_text(row.key), style="bold")
-    header.append(f"  [{group_tag(row.group, lang)}]", style=palette["info"])
     desc = spec.description(lang)
     if desc:
-        header.append(f"\n{operator_text(desc)}", style="dim")
+        header.append(operator_text(desc), style="bold")
+        header.append(f"  [{group_tag(row.group, lang)}]", style=palette["info"])
+        header.append(f"\n{operator_text(row.key)}", style="dim")
+    else:
+        header.append(operator_text(row.key), style="bold")
+        header.append(f"  [{group_tag(row.group, lang)}]", style=palette["info"])
     return header
 
 

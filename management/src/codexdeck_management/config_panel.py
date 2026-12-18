@@ -42,6 +42,7 @@ _STATUS_CLASSES = {
 }
 _ALL_STATUS_CLASSES = ("status-error", "status-warning", "status-success", "status-info")
 _ALL_TARGETS = "__all__"
+_STATUS_PRIORITY = {"conflict": 0, "partial": 1, "same": 2, "unset": 3}
 
 
 def _theme_colors(widget: Any) -> Mapping[str, str]:
@@ -111,6 +112,7 @@ class ConfigPanel(Vertical):
 
         self._edit_plan: config_edit.EditPlan | None = None
         self._edit_target: str = _ALL_TARGETS
+        self._show_unset: bool = False
 
         self._status_key: str = "ready"
         self._status_raw: str | None = None
@@ -160,12 +162,20 @@ class ConfigPanel(Vertical):
 
             with Horizontal(id="config-workspace"):
                 with Vertical(id="config-left-pane"):
-                    yield Static(
-                        self._text("list_title").format(count=0),
-                        id="config-list-title",
-                        classes="config-pane-title",
-                        markup=False,
-                    )
+                    with Horizontal(id="config-list-header"):
+                        yield Static(
+                            self._text("list_title").format(count=0),
+                            id="config-list-title",
+                            classes="config-pane-title",
+                            markup=False,
+                        )
+                        yield MarkedCheckbox(
+                            self._text("show_unset"),
+                            self._show_unset,
+                            compact=True,
+                            id="config-show-unset",
+                        )
+                    yield Static("", id="config-unset-note", classes="config-hint", markup=False)
                     yield _FieldTable(
                         id="config-field-table",
                         cursor_type="row",
@@ -245,7 +255,10 @@ class ConfigPanel(Vertical):
                                 compact=True,
                                 id="config-edit-select",
                             )
-                            yield Input(placeholder="", id="config-edit-input")
+                            yield Input(
+                                placeholder=self._text("edit_input_placeholder"),
+                                id="config-edit-input",
+                            )
                             yield Static("", id="config-edit-hint", markup=False)
                         with Horizontal(id="config-edit-actions"):
                             yield Button(
@@ -287,6 +300,7 @@ class ConfigPanel(Vertical):
             self.ensure_loaded()
 
     def _hide_dynamic_sections(self) -> None:
+        self.query_one("#config-unset-note").display = False
         self.query_one("#config-reveal-row").display = False
         self.query_one("#config-conflict-section").display = False
         self.query_one("#config-edit-preview-box").display = False
@@ -358,6 +372,7 @@ class ConfigPanel(Vertical):
                 group, self._lang
             )
         self.query_one("#config-auto", Checkbox).label = self._text("auto")
+        self.query_one("#config-show-unset", Checkbox).label = self._text("show_unset")
         self.query_one("#config-refresh", Button).label = self._text("refresh")
         self.query_one("#config-preview", Button).label = self._text("preview")
         self.query_one("#config-apply", Button).label = self._text("apply")
@@ -377,6 +392,9 @@ class ConfigPanel(Vertical):
         )
         self.query_one("#config-conflict-select", Select).prompt = self._text("source")
         self.query_one("#config-edit-select", Select).prompt = self._text("edit_select_prompt")
+        self.query_one("#config-edit-input", Input).placeholder = self._text(
+            "edit_input_placeholder"
+        )
 
         self._sync_target_options()
         self._rebuild_table(preserve_selection=True)
@@ -479,19 +497,43 @@ class ConfigPanel(Vertical):
         w_value = max(6, usable - w_status - w_field)
         return w_field, w_status, w_value
 
-    def _visible_fields(self) -> tuple[config_edit.FieldRow, ...]:
+    def _visible_fields_with_note(self) -> tuple[tuple[config_edit.FieldRow, ...], bool]:
         if self._snapshot is None:
-            return ()
+            return (), False
         active = set(self._groups())
         if not active:
-            return ()
-        return tuple(row for row in self._snapshot.fields if row.group in active)
+            return (), False
+        in_scope = [row for row in self._snapshot.fields if row.group in active]
+        configured = [row for row in in_scope if row.status != "unset"]
+        if self._show_unset:
+            selected_rows = in_scope
+            used_fallback = False
+        elif configured:
+            selected_rows = configured
+            used_fallback = False
+        else:
+            selected_rows = in_scope
+            used_fallback = bool(in_scope)
+        ordered = tuple(
+            row
+            for _, row in sorted(
+                enumerate(selected_rows),
+                key=lambda item: (_STATUS_PRIORITY.get(item[1].status, 9), item[0]),
+            )
+        )
+        return ordered, used_fallback
+
+    def _visible_fields(self) -> tuple[config_edit.FieldRow, ...]:
+        return self._visible_fields_with_note()[0]
 
     def _rebuild_table(self, *, preserve_selection: bool) -> None:
         table = self.query_one("#config-field-table", DataTable)
         title = self.query_one("#config-list-title", Static)
-        rows = self._visible_fields()
+        unset_note = self.query_one("#config-unset-note", Static)
+        rows, used_fallback = self._visible_fields_with_note()
         title.update(self._text("list_title").format(count=len(rows)))
+        unset_note.update(self._text("all_unset_note") if used_fallback else "")
+        unset_note.display = used_fallback
 
         colors = _theme_colors(self)
         w_field, w_status, w_value = self._table_column_widths()
@@ -516,8 +558,9 @@ class ConfigPanel(Vertical):
                 )
                 # Keep table values masked for presets by default (privacy boundary)
                 summary = config_edit.field_summary(row, reveal_presets=False, lang=self._lang)
+                label = view.field_display_name(row, self._lang)
                 table.add_row(
-                    operator_text(row.key, max_cells=w_field),
+                    operator_text(label, max_cells=w_field),
                     badge,
                     operator_text(summary, max_cells=w_value),
                     key=row.key,
@@ -703,7 +746,7 @@ class ConfigPanel(Vertical):
                 prefill = config_edit.format_editable_input(row.key, sample)
                 with edit_input.prevent(Input.Changed):
                     edit_input.value = prefill
-                    edit_input.placeholder = spec.hint(self._lang)
+                    edit_input.placeholder = self._text("edit_input_placeholder")
         finally:
             self._syncing_editor = False
 
@@ -712,7 +755,12 @@ class ConfigPanel(Vertical):
             return
         widget = self.query_one("#config-sync-preview", Static)
         if self._plan is None:
-            if not str(widget.content):
+            current = str(widget.content)
+            empty_texts = {
+                view.config_text("zh", "sync_preview_empty"),
+                view.config_text("en", "sync_preview_empty"),
+            }
+            if not current or current in empty_texts:
                 widget.update(self._text("sync_preview_empty"))
             return
         colors = _theme_colors(self)
@@ -1063,6 +1111,12 @@ class ConfigPanel(Vertical):
     def _on_checkbox_changed(self, event: Checkbox.Changed) -> None:
         event.stop()
         cb_id = event.checkbox.id or ""
+        if cb_id == "config-show-unset":
+            self._show_unset = bool(event.value)
+            self._rebuild_table(preserve_selection=True)
+            self._render_detail()
+            self._controls()
+            return
         if cb_id.startswith("config-group-"):
             had_preview = self._plan is not None or bool(self._conflict_options)
             self._clear_sync_preview()
