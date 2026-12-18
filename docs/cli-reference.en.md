@@ -64,6 +64,19 @@ codexdeck auto resume
   - `--auto-account-switch` / `--auto-no-account-switch`: enable or disable rotation for one run.
   - `--auto-help` / `--auto-codex-help`.
 
+#### Automatic session index sync
+
+Managed interactive clients sync by default when their Homes share both the active and archived session directories. F2 Auto settings and option 8 in `codex-a` control this independently of new-Home alignment and configuration sync.
+
+```bash
+codex-a session-sync status
+codex-a session-sync off
+codex-a session-sync on
+codex-a session-sync check
+```
+
+`status` and `codex-auto show` display the last check, pending items and conflicts. `check` performs a fresh **write** to the selected Home even when automatic sync is off. Retry receipts and rebuildable fingerprints live under the Auto state directory in `session-sync.json` and `session-sync/`. They contain no conversation text.
+
 #### Cross-Home configuration
 
 `codexdeck auto config-sync` and `codex-a config-sync` use the same local service as F4. With no flags, preview the saved categories. Choose a comma-separated subset with `--groups`. Add `-e` to apply the unambiguous changes and record a baseline. Repeat `--resolve FIELD=HOME` for conflicts, substituting an offered source for `work`. A deletion source removes the field everywhere. The command can succeed with unresolved fields skipped.

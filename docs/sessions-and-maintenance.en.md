@@ -24,6 +24,14 @@ Unlike F1's observation filters, **F3 Library** covers `~/.codex`, all managed s
 - **Index status toggle**: In the details pane, click **Index Status** (`Idx` on narrow screens) to expand or collapse per-Home index consistency details for the selected session.
 - **Quitting from Library**: While typing in the search field, `q` enters text; press `Esc` or switch back to F1 before pressing `q` to quit.
 
+### Seeing the same conversations after a Home switch
+
+With automatic session sync enabled, changing the default Home prepares its local index. Auto checks again at interactive startup and before the first page of each resume picker. New conversations, forks, renames, completions, archives and restores trigger background updates. A plain native client bypasses these hooks. Reopen the managed picker to catch changes made elsewhere.
+
+Only managed Homes sharing both physical directories participate. The indexer verifies file headers and local database pointers. Independent copies, conflicting names and busy writers are protected. A native deletion can hide a stale picker entry only after confirmation and checks for both a missing source row and missing file. No files or index rows are automatically deleted. Use F4 to review residual records.
+
+Manual and automatic resume prepare the selected thread, subagent history, names and Goal on demand. Manual resume can warn and fall back to Codex. Quota rotation checks the source and target file and can try another Home. Only verified interruptions qualify for automatic continuation. Turning off automatic index sync leaves existing resume safeguards in place.
+
 ## Shared Session Directories: sync vs. align
 
 New sub-Homes symlink `sessions` and `archived_sessions` to `~/.codex` by default, keeping credentials, configuration, `state_*.sqlite` indexes, Goals, and paged history databases separate. Exit affected Codex clients before syncing or aligning.

@@ -64,6 +64,19 @@ codexdeck auto resume
   - `--auto-account-switch` / `--auto-no-account-switch`：覆盖本次自动轮换开关。
   - `--auto-help` / `--auto-codex-help`。
 
+#### 自动会话索引同步
+
+受管交互客户端默认对同时共享会话和归档目录的 Home 开启。F2 的 Auto 设置或 `codex-a` 菜单第 8 项可切换，与新建 Home 时的对齐和共享配置同步相互独立。
+
+```bash
+codex-a session-sync status
+codex-a session-sync off
+codex-a session-sync on
+codex-a session-sync check
+```
+
+`status` 和 `codex-auto show` 显示最近同步时间、待同步项和冲突数。`check` 会重新检查并**写入**当前选中的 Home，即使自动同步已关闭也会执行。待重试记录和可重建的指纹分别存储在 Auto 状态目录的 `session-sync.json` 与 `session-sync/`，不存储对话正文。
+
 #### 跨 Home 配置同步
 
 `codexdeck auto config-sync` 与 `codex-a config-sync` 共用 F4 的本地同步逻辑。默认预览已保存类别，`--groups` 以逗号分隔本次范围，`-e` 应用无冲突项并记录基线。可重复使用 `--resolve 字段=Home`，将示例中的 `work` 换成预览给出的来源。选择标为删除的来源会在所有 Home 删除该字段。即使部分冲突跳过，命令也可能成功退出。
