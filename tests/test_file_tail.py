@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from codexdeck.codex.file_tail import RegularFileTailCollector
+from codexdeck.codex.terminal import TerminalStore
 from codexdeck.models import ChildProcessActivity, ProcessIdentity, TerminalCapability
 
 
@@ -167,3 +168,65 @@ class FileTailTests(unittest.TestCase):
             "".join(update.output for update in second if update.process_id == "os:42:8"),
             "second\n",
         )
+
+    def test_regular_file_tail_inode_change_opens_a_new_terminal_generation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace-a"
+            workspace.mkdir()
+            log = workspace / "server.log"
+            log.write_text("first\n")
+            descriptor = root / "proc" / "42" / "fd" / "1"
+            descriptor.parent.mkdir(parents=True)
+            descriptor.symlink_to(log)
+            child = ChildProcessActivity(ProcessIdentity(42, 7), command="server")
+            collector = RegularFileTailCollector(root / "proc")
+            store = TerminalStore()
+
+            store.apply("session", collector.read("session", str(workspace), (child,), 1.0))
+            replacement = workspace / "replacement.log"
+            replacement.write_text("second\n")
+            replacement.replace(log)
+            store.apply("session", collector.read("session", str(workspace), (child,), 2.0))
+
+        summaries = store.summaries("session")
+        self.assertEqual(len(summaries), 2)
+        transcript_sets = [{chunk.text for chunk in item.chunks} for item in summaries]
+        self.assertIn({"first\n"}, transcript_sets)
+        self.assertIn({"second\n"}, transcript_sets)
+
+    def test_regular_file_tail_proc_disappearance_does_not_publish_completion(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace-a"
+            workspace.mkdir()
+            log = workspace / "server.log"
+            log.write_text("first\n")
+            descriptor = root / "proc" / "42" / "fd" / "1"
+            descriptor.parent.mkdir(parents=True)
+            descriptor.symlink_to(log)
+            child = ChildProcessActivity(ProcessIdentity(42, 7), command="server")
+            collector = RegularFileTailCollector(root / "proc")
+            collector.read("session", str(workspace), (child,), 1.0)
+            descriptor.unlink()
+
+            updates = collector.read("session", str(workspace), (child,), 2.0)
+
+        self.assertEqual(updates, ())
+        self.assertIn("descriptor_unavailable", {item.reason for item in collector.diagnostics})
+        self.assertTrue(collector.cursors)
+
+    def test_regular_file_tail_diagnostics_are_bounded(self) -> None:
+        collector = RegularFileTailCollector()
+        for index in range(100):
+            collector._diagnose(
+                "session",
+                float(index),
+                42,
+                7,
+                {1},
+                "opened_identity_mismatch",
+            )
+
+        self.assertEqual(len(collector.diagnostics), 64)
+        self.assertEqual(collector.diagnostics[0].observed_at, 36.0)
