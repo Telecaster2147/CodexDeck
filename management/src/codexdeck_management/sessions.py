@@ -31,7 +31,7 @@ import uuid
 from contextlib import ExitStack, closing, contextmanager, redirect_stdout
 from pathlib import Path
 
-from codexdeck.xdg import cache_home, private_directory
+from codexdeck.xdg import private_directory
 
 from . import sessions_delete_journal, sessions_delete_recovery
 from .sessions_catalog import _rollout_metadata as _rollout_metadata
@@ -48,11 +48,12 @@ from .sessions_deletion import cleanup_sqlite_fallback as cleanup_sqlite_fallbac
 from .sessions_deletion import execute_shared_deletions as execute_shared_deletions
 from .sessions_goals import (
     GoalClear,
-    goal_clear_time,
+    cmd_sync_goal,
     goal_revision,
 )
 from .sessions_goals import collect_goals as collect_goals
 from .sessions_goals import read_goals as read_goals
+from .sessions_goals import sync_goal_catalog as sync_goal_catalog
 from .sessions_goals import sync_goals as sync_goals
 from .sessions_guards import MaintenanceBusy
 from .sessions_index import align_thread_names as align_thread_names
@@ -561,36 +562,6 @@ def cmd_preserve_home(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_sync_goal(args: argparse.Namespace) -> int:
-    target = args.codex_home
-    homes = related_homes(target)
-    for home in homes:
-        check_local_databases(home)
-    if args.clear_shared:
-        thread_id = str(uuid.UUID(args.thread_id))
-        files = session_files(target).get(thread_id, [])
-        stamp = goal_clear_time(target, thread_id)
-        if len(files) != 1 or stamp < 0:
-            raise ValueError(f"找不到已确认的 Goal 清除记录：{thread_id}")
-        clears = {files[0][0].resolve(): GoalClear(stamp)}
-        count, failed = 0, False
-        for home in homes:
-            try:
-                count += sync_goals(home, clears, None, execute=True, lock_target_thread=True)
-            except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
-                failed = True
-                print(f"Goal 清除待同步：{home} · {exc}", file=sys.stderr)
-        if count:
-            print(f"已清除旧 Goal：{count} 条")
-        return 2 if failed else 0
-    goals = collect_goals(homes, args.thread_id)
-    count = sync_goals(target, goals, resolve_codex_bin(args.codex_bin, target),
-                       execute=True, activate=args.resume_after_limit, lock_target_thread=True)
-    if count:
-        print(f"已同步 Goal：{count} 条")
-    return 0
-
-
 def cmd_align_homes(args: argparse.Namespace) -> int:
     known = managed_session_homes()
     homes = known if args.align_all else [args.codex_home]
@@ -675,23 +646,6 @@ def cmd_align_homes(args: argparse.Namespace) -> int:
     if args.json and results:
         print(json.dumps(results if args.align_all else results[0], ensure_ascii=False, indent=2))
     return status
-
-
-def sync_goal_catalog(homes, catalog, *, catalogs=None, persist=True):
-    path = cache_home() / "codex-sessions" / "goal-offsets-v1.json"
-    try:
-        previous = json.loads(path.read_bytes())
-    except (OSError, ValueError):
-        previous = {}
-    updated = {}
-    goals = collect_goals(homes, catalog=catalog, catalogs=catalogs, cache=(previous if isinstance(previous, dict) else {}, updated))
-    if persist and updated != previous:
-        try:
-            private_directory(path.parent)
-            atomic_json(path, updated)
-        except OSError:
-            print("Goal 索引缓存未保存，下次将重新扫描正文。", file=sys.stderr)
-    return goals
 
 
 def sync_home_scope(args: argparse.Namespace) -> list[Path]:
