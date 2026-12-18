@@ -10,7 +10,7 @@ from codexdeck.models import MonitorSnapshot
 from codexdeck.presentation.privacy import public_value
 
 SCHEMA_VERSION = 1
-NULLABLE_STRING_FIELDS = {
+NULLABLE_STRING_FIELDS = frozenset({
     "alert",
     "alert_level",
     "alert_reason",
@@ -45,21 +45,13 @@ NULLABLE_STRING_FIELDS = {
     "transcript",
     "turn_id",
     "wait_channel",
-}
-
-
-def _normalize_nulls(value: object, field: str = "") -> object:
-    if isinstance(value, dict):
-        return {key: _normalize_nulls(item, key) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_normalize_nulls(item, field) for item in value]
-    if value == "" and field in NULLABLE_STRING_FIELDS:
-        return None
-    return value
+})
 
 
 def snapshot_dict(snapshot: MonitorSnapshot, *, show_auxiliary: bool = False) -> dict[str, object]:
-    instances = cast(list[dict[str, Any]], _normalize_nulls(public_value(snapshot.instances)))
+    instances = cast(
+        list[dict[str, Any]], public_value(snapshot.instances, nullable=NULLABLE_STRING_FIELDS)
+    )
     if not show_auxiliary:
         for instance in instances:
             instance["processes"] = [

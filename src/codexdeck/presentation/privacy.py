@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import fields, is_dataclass
 from enum import Enum
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -702,74 +703,92 @@ def _bounded_string(value: str) -> str:
     return redacted[:MAX_PUBLIC_STRING] + "...[truncated]"
 
 
-def _event_metadata(value: object) -> dict[str, Any]:
-    if not isinstance(value, dict):
-        return {}
-    return {
-        str(key): public_value(item)
-        for key, item in value.items()
-        if str(key) in EVENT_METADATA_FIELDS
-    }
+def _public_fields(cls: type[Any]) -> tuple[str, ...]:
+    available = {item.name for item in fields(cls)}
+    return tuple(name for name in PUBLIC_FIELDS_BY_TYPE.get(cls.__name__, ()) if name in available)
 
 
-def _rollout_activity(value: object) -> list[dict[str, Any]]:
-    if not isinstance(value, (list, tuple)):
-        return []
-    return [
-        {
-            str(key): public_value(item)
-            for key, item in row.items()
-            if str(key) in ROLLOUT_ACTIVITY_FIELDS
-        }
-        for row in value[:MAX_PUBLIC_COLLECTION]
-        if isinstance(row, dict)
-    ]
+class _Projection:
+    """Keep repeated short strings local to a single redaction pass."""
 
+    def __init__(self, nullable: frozenset[str]) -> None:
+        self.nullable = nullable
+        self.strings: dict[str, str] = {}
+        self.record_fields: dict[type, tuple[str, ...]] = {}
 
-def public_rollout_activity(value: object) -> list[dict[str, Any]]:
-    return _rollout_activity(value)
+    def _string(self, value: str) -> str:
+        if len(value) > 128:
+            return _bounded_string(value)
+        if value in self.strings:
+            return self.strings[value]
+        result = _bounded_string(value)
+        if len(self.strings) < 4096:
+            self.strings[value] = result
+        return result
 
-
-def public_value(value: Any) -> Any:
-    """Project a value through explicit public fields and bounded redaction."""
-
-    if isinstance(value, Enum):
-        return value.value
-    if isinstance(value, Path):
-        return _bounded_string(str(value))
-    if isinstance(value, str):
-        return _bounded_string(value)
-    if is_dataclass(value):
-        type_name = type(value).__name__
-        allowed = PUBLIC_FIELDS_BY_TYPE.get(type_name)
-        if allowed is None:
-            return {}
-        available = {item.name for item in fields(value)}
+    def _record(self, value: Any) -> dict[str, Any]:
         projected: dict[str, Any] = {}
-        for name in allowed:
-            if name not in available:
-                continue
+        record_type = type(value)
+        if record_type not in self.record_fields:
+            self.record_fields[record_type] = _public_fields(record_type)
+        for name in self.record_fields[record_type]:
             item = getattr(value, name)
             if isinstance(value, NormalizedEvent) and name == "metadata":
-                projected[name] = _event_metadata(item)
-            elif type_name == "InstanceSnapshot" and name == "rollout_activity":
-                projected[name] = _rollout_activity(item)
-            elif type_name == "InstanceSnapshot" and name == "diagnostics":
+                projected[name] = self._selected(item, EVENT_METADATA_FIELDS)
+            elif type(value).__name__ == "InstanceSnapshot" and name == "rollout_activity":
+                projected[name] = self.rollout_activity(item)
+            elif type(value).__name__ == "InstanceSnapshot" and name == "diagnostics":
                 from codexdeck.diagnostics import normalize_diagnostic
 
-                projected[name] = public_value(
+                projected[name] = self.visit(
                     tuple(normalize_diagnostic(entry, source="instance") for entry in item)
                 )
             elif isinstance(value, ToolExecutionSummary) and name == "output":
                 projected[name] = None
             else:
-                projected[name] = public_value(item)
+                projected[name] = self.visit(item, name)
         return projected
-    if isinstance(value, dict):
+
+    def _selected(self, value: object, allowed: frozenset[str]) -> dict[str, Any]:
+        if not isinstance(value, dict):
+            return {}
         return {
-            _bounded_string(str(key)): public_value(item)
-            for key, item in list(value.items())[:MAX_PUBLIC_COLLECTION]
+            str(key): self.visit(item, str(key))
+            for key, item in value.items() if str(key) in allowed
         }
-    if isinstance(value, (list, tuple)):
-        return [public_value(item) for item in value[:MAX_PUBLIC_COLLECTION]]
-    return value
+
+    def rollout_activity(self, value: object) -> list[dict[str, Any]]:
+        if not isinstance(value, (list, tuple)):
+            return []
+        return [
+            self._selected(row, ROLLOUT_ACTIVITY_FIELDS)
+            for row in value[:MAX_PUBLIC_COLLECTION] if isinstance(row, dict)
+        ]
+
+    def visit(self, value: Any, field: str = "") -> Any:
+        if value is None or type(value) in (int, bool, float):
+            return value
+        if isinstance(value, Enum):
+            return None if value.value == "" and field in self.nullable else value.value
+        if isinstance(value, (str, Path)):
+            text = str(value)
+            return None if not text and field in self.nullable else self._string(text)
+        if is_dataclass(value):
+            return self._record(value)
+        if isinstance(value, dict):
+            return {
+                (name := self._string(str(key))): self.visit(item, name)
+                for key, item in islice(value.items(), MAX_PUBLIC_COLLECTION)
+            }
+        if isinstance(value, (list, tuple)):
+            return [self.visit(item, field) for item in value[:MAX_PUBLIC_COLLECTION]]
+        return value
+
+
+def public_rollout_activity(value: object) -> list[dict[str, Any]]:
+    return _Projection(frozenset()).rollout_activity(value)
+
+
+def public_value(value: Any, *, nullable: frozenset[str] = frozenset()) -> Any:
+    """Project a value through explicit public fields and bounded redaction."""
+    return _Projection(nullable).visit(value)

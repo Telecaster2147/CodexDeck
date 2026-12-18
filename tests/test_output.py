@@ -151,6 +151,25 @@ def snapshot_with_summaries() -> MonitorSnapshot:
 
 
 class OutputTests(unittest.TestCase):
+    def test_repeated_redaction_is_local_to_one_projection(self) -> None:
+        from unittest.mock import patch
+
+        from codexdeck.presentation import privacy
+
+        sample = "authorization: bearer fixture"
+        with patch.object(privacy, "redact_sensitive", wraps=privacy.redact_sensitive) as redact:
+            first = public_value([sample] * 100)
+            self.assertEqual(redact.call_count, 1)
+            self.assertTrue(all("fixture" not in item for item in first))
+            self.assertEqual(public_value([sample]), first[:1])
+            self.assertEqual(redact.call_count, 2)
+        nested = {"detail": ["", "ok"], "missing": ""}
+        self.assertEqual(
+            public_value(nested, nullable=frozenset({"detail"})),
+            {"detail": [None, "ok"], "missing": ""},
+        )
+        self.assertEqual(public_value(nested), nested)
+
     def test_command_collector_budget_stats_are_machine_readable(self) -> None:
         result = snapshot()
         result.instances[0].collector_health = [
