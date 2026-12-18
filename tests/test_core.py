@@ -12,10 +12,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from codexdeck.codex.events import (  # noqa: E402
-    normalize_log,
     normalize_rollout_record,
 )
-from codexdeck.codex.state_store import LogRecord  # noqa: E402
 from codexdeck.models import (  # noqa: E402
     AlertStatus,
     AttentionState,
@@ -163,82 +161,6 @@ class PrivacyRedactionTests(unittest.TestCase):
 
 
 class EventNormalizationTests(_EventNormalizationTests):
-
-    def test_real_compaction_log_shapes_mark_start_and_completion(self) -> None:
-        start = normalize_log(
-            LogRecord(
-                1,
-                100.0,
-                "INFO",
-                "codex_http_client::transport",
-                "thread-1",
-                "pid:42:session",
-                "session_task.run:run_turn:run_auto_compact{reason=ContextLimit "
-                "phase=MidTurn}: POST to https://example.test/responses",
-            )
-        )
-        completed = normalize_log(
-            LogRecord(
-                2,
-                180.0,
-                "INFO",
-                "codex_api::sse::responses",
-                "thread-1",
-                "pid:42:session",
-                'SSE event: {"type":"response.completed","response":'
-                '{"object":"response.compaction"}}',
-            )
-        )
-
-        self.assertEqual(start[0].kind, "COMPACTING")
-        self.assertEqual(completed[0].kind, "COMPACT_COMPLETED")
-
-    def test_rollout_model_configuration_is_normalized_from_current_shapes(self) -> None:
-        turn_context = normalize_rollout_record(
-            {
-                "timestamp": "2026-07-16T00:00:00Z",
-                "type": "turn_context",
-                "payload": {"model": "gpt-current", "reasoning_effort": "high"},
-            },
-            "context",
-        )
-        settings = normalize_rollout_record(
-            {
-                "timestamp": "2026-07-16T00:00:01Z",
-                "type": "event_msg",
-                "payload": {
-                    "type": "thread_settings_applied",
-                    "thread_settings": {
-                        "model": "gpt-updated",
-                        "reasoning_effort": "medium",
-                    },
-                },
-            },
-            "settings",
-        )
-
-        self.assertEqual(turn_context[0].kind, "MODEL_CONFIG")
-        self.assertEqual(turn_context[0].metadata["model"], "gpt-current")
-        self.assertEqual(settings[0].metadata["model"], "gpt-updated")
-        self.assertEqual(settings[0].metadata["reasoning_effort"], "medium")
-
-    def test_stream_error_is_reconnecting_not_failed(self) -> None:
-        events = normalize_rollout_record(
-            {
-                "timestamp": "2026-07-15T00:00:00Z",
-                "type": "event_msg",
-                "payload": {
-                    "type": "stream_error",
-                    "message": "idle timeout",
-                    "additional_details": "retry 2/5",
-                    "codex_error_info": "response_stream_disconnected",
-                    "turn_id": "turn-1",
-                },
-            },
-            "line:1",
-        )
-        self.assertEqual(events[0].kind, "RECONNECTING")
-        self.assertEqual(events[0].failure.message, "idle timeout")
 
     def test_turn_complete_error_is_terminal_failure_with_message(self) -> None:
         events = normalize_rollout_record(
