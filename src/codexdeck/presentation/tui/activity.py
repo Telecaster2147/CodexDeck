@@ -450,7 +450,7 @@ def _add_timeline_details(
             )
             add_detail("activity.label_boundary", boundary)
     plan = metadata.get("plan")
-    if isinstance(plan, list):
+    if isinstance(plan, (list, tuple)):
         for step in plan[:8]:
             if not isinstance(step, dict):
                 continue
