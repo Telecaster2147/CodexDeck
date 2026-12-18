@@ -336,16 +336,6 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
         self._set_button_label("#library-health-toggle", f"{arrow} {text}")
         self.query_one("#library-health-toggle", Button).set_class(expanded, "health-open")
 
-    def _run_auto_preview(self, seq: int, item: Entry) -> None:
-        self._preview_timer = None
-        if not self.is_mounted or seq != self._preview_seq:
-            return
-        if not self._is_wide() or self._current != item or item.key not in self._visible:
-            return
-        if self._details_match(item):
-            return
-        self._open_detail(item, seq=seq, focus_inspector=False)
-
     def _table_colors(self) -> Mapping[str, str]:
         try:
             theme = self.app.current_theme
@@ -716,23 +706,6 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
         if item:
             self._open_detail(item)
 
-    def _open_detail(
-        self,
-        item: Entry,
-        *,
-        seq: int | None = None,
-        focus_inspector: bool | None = None,
-    ) -> None:
-        self._cancel_auto_preview()
-        if seq is None:
-            self._preview_seq += 1
-            seq = self._preview_seq
-        if focus_inspector is None:
-            focus_inspector = not self._is_wide()
-        self._in_flight = (item.key, self._lang, seq)
-        home = self._selected_home() or item.home
-        self._fetch_detail(item, home, self._lang, seq, focus_inspector)
-
     @work(thread=True, exclusive=True, group="library-detail")
     def _fetch_detail(
         self,
@@ -748,52 +721,6 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
             self.app.call_from_thread(self._detail_failed, seq, str(exc) or type(exc).__name__)
             return
         self.app.call_from_thread(self._apply_detail, item, data, lang, seq, focus_inspector)
-
-    def _detail_failed(self, seq: int, message: str) -> None:
-        if self._in_flight and self._in_flight[2] == seq:
-            self._in_flight = None
-        if seq == self._preview_seq:
-            self._status(message, error=True)
-
-    def _format_detail(self, summary: str, suggestion: str) -> Text:
-        colors = self._table_colors()
-        lines = summary.splitlines()
-        out = Text()
-        in_anomalies = False
-        for idx, line in enumerate(lines):
-            if idx > 0:
-                out.append("\n")
-            if idx == 0:
-                out.append(line, style="bold")
-            elif idx == 1:
-                out.append(line, style=colors["muted"])
-                in_anomalies = True
-            elif in_anomalies:
-                if line == "":
-                    in_anomalies = False
-                else:
-                    severe = (
-                        "不同物理正文" in line
-                        or "distinct physical rollout" in line
-                        or "正文缺失" in line
-                        or "Rollout body missing" in line
-                    )
-                    tone = colors["error"] if severe else colors["warning"]
-                    out.append(line, style=f"bold {tone}")
-            else:
-                out.append(line)
-        if suggestion:
-            if lines:
-                out.append("\n")
-            out.append(suggestion, style=f"bold {colors['info']}")
-        return out
-
-    def _render_detail_body(self) -> None:
-        if not self.is_mounted or not self._detail_summary:
-            return
-        self.query_one("#library-detail", Static).update(
-            self._format_detail(self._detail_summary, self._detail_suggestion)
-        )
 
     def _apply_detail(
         self,
