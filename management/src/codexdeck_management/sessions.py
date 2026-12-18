@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import fcntl
-import io
 import json
 import os
 import re
@@ -25,7 +24,7 @@ import sys
 import time as time
 import tomllib
 import uuid
-from contextlib import ExitStack, contextmanager, redirect_stdout
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from codexdeck.xdg import private_directory
@@ -107,11 +106,9 @@ from .sessions_store import open_sqlite_ro as open_sqlite_ro
 from .sessions_store import resolve_codex_bin as resolve_codex_bin
 from .sessions_sync import _install_session_links, _sync_plan
 from .sessions_sync import _session_tree as _session_tree
+from .sessions_sync import cmd_align_homes as cmd_align_homes
 from .sessions_targets import filter_shared_targets as filter_shared_targets
 from .sessions_targets import recheck_deletion as recheck_deletion
-from .sessions_visibility import (
-    cmd_align,
-)
 from .sessions_visibility import detect_target_provider as detect_target_provider
 
 
@@ -119,92 +116,6 @@ def cmd_vacuum(args: argparse.Namespace) -> int:
     from .sessions_vacuum import run
 
     return run(args)
-
-
-def cmd_align_homes(args: argparse.Namespace) -> int:
-    known = managed_session_homes()
-    homes = known if args.align_all else [args.codex_home]
-    if not homes:
-        raise ValueError("没有找到 Codex Home")
-    peers = homes if args.align_all else related_homes(args.codex_home)
-    if args.execute:
-        require_idle_homes(peers)
-        for home in homes:
-            check_local_databases(home)
-    catalogs = session_catalogs(peers)
-    scoped = dict(scoped_thread_names(peers, catalogs))
-    # Goal keys follow the physical file even for partly shared libraries.
-    canonical = {}
-    goal_files = {}
-    for peer in peers:
-        key = library_key(peer)
-        if key not in canonical:
-            canonical[key] = {
-                tid: [(path.resolve(), archived) for path, archived in paths]
-                for tid, paths in catalogs[peer].items()
-            }
-        goal_files[peer] = canonical[key]
-    goals = sync_goal_catalog(peers, None, catalogs=goal_files, persist=args.execute)
-    gaps = home_map(homes, lambda home: missing_session_ids(home, catalogs[home]))
-    results = []
-    status = 0
-    for home in homes:
-        per_home = argparse.Namespace(**vars(args))
-        per_home.codex_home = home
-        missing = gaps[home]
-        catalog = catalogs[home]
-        if not args.json:
-            print(f"\nHome：{home}（缺失 SQLite 会话索引 {len(missing)} 条）")
-        if args.execute and missing:
-            binary = resolve_codex_bin(args.codex_bin, home)
-            if binary is None:
-                raise FileNotFoundError("找不到原生 Codex")
-            rebuild_session_index(home, binary, missing)
-        copied = sync_goals(home, goals, resolve_codex_bin(args.codex_bin, home) if args.execute else None,
-                            execute=args.execute, catalog=goal_files[home])
-        if not args.json:
-            print(f"Goal {'已同步' if args.execute else '待同步'}：{copied} 条")
-        if local_state_db(home) is None:
-            results.append({"codex_home": str(home), "missing_indexes": len(missing), "state_db": None, "goals": copied})
-            if not args.json:
-                print("该 Home 尚无本地会话数据库。")
-            continue
-        locations = repair_rollout_locations(home, execute=args.execute, catalog=catalog)
-        local, names, name_conflicts = scoped[home]
-        renamed = align_thread_names(home, names, local, execute=args.execute)
-        if name_conflicts and not args.json:
-            print(f"保留冲突名称 {name_conflicts} 条，请在目标会话用 /rename 明确名称")
-        history = conflicts = 0
-        if args.with_subagent_history:
-            history, conflicts = repair_spawn_history(
-                home, None, resolve_codex_bin(args.codex_bin, home) if args.execute else None,
-                execute=args.execute,
-            )
-        if not args.json:
-            label = "已补齐" if args.execute else "待补齐"
-            if args.with_subagent_history:
-                print(f"子代理分页历史{label}：{history} 条，保留有冲突的历史 {conflicts} 条")
-            print(f"会话路径与归档状态需对齐：{locations} 条")
-            print(f"会话重命名{'已对齐' if args.execute else '待对齐'}：{renamed} 条")
-        if args.json:
-            output = io.StringIO()
-            with redirect_stdout(output):
-                code = cmd_align(per_home, catalog=catalog)
-            result = json.loads(output.getvalue())
-            result["missing_indexes"] = len(missing)
-            result["goals"] = copied
-            result["rollout_locations"] = locations
-            result["subagent_history_repaired" if args.execute else "subagent_history_pending"] = history
-            result["thread_name_conflicts"] = name_conflicts
-            result["subagent_history_conflicts"] = conflicts
-            result["thread_names_aligned" if args.execute else "thread_names_pending"] = renamed
-            results.append(result)
-        else:
-            code = cmd_align(per_home, catalog=catalog)
-        status = max(status, code)
-    if args.json and results:
-        print(json.dumps(results if args.align_all else results[0], ensure_ascii=False, indent=2))
-    return status
 
 
 def sync_home_scope(args: argparse.Namespace) -> list[Path]:
