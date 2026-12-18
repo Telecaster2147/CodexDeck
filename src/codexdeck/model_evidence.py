@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Any
 
 
 class StringEnum(str, Enum):
@@ -258,3 +259,60 @@ class AdapterStatus(StringEnum):
     UNSUPPORTED = "unsupported"
     FAILED = "failed"
     INCOMPLETE = "incomplete"
+
+
+@dataclass(frozen=True)
+class AdapterResult:
+    status: AdapterStatus
+    source: str
+    observed_at: float
+    error_code: str = ""
+    partial_count: int = 0
+    complete: bool = False
+    value: Any = field(default=None, metadata={"public": False})
+
+
+@dataclass(frozen=True)
+class EvidenceObservation:
+    source: str
+    observed_from: float | None = None
+    observed_to: float | None = None
+    sample_generation: int = 0
+    valid_through: float | None = None
+    stale_age_seconds: float | None = None
+    complete: bool = False
+
+
+@dataclass(frozen=True)
+class SnapshotTemporalCut:
+    kind: str = "composite_interval"
+    sample_generation: int = 0
+    observed_from: float | None = None
+    observed_to: float | None = None
+    max_source_skew_seconds: float = 0.0
+    actual_source_skew_seconds: float = 0.0
+    coherent: bool = True
+    reason: str = ""
+    sources: tuple[EvidenceObservation, ...] = ()
+
+
+@dataclass(frozen=True)
+class EventTelemetrySummary:
+    total_events: int = 0
+    observed_events: int = 0
+    unparsed_events: int = 0
+    unknown_rate: float = 0.0
+    observation_p50_seconds: float | None = None
+    observation_p95_seconds: float | None = None
+    rendered_events: int = 0
+    render_p50_seconds: float | None = None
+    render_p95_seconds: float | None = None
+    dedupe_filter_bits_set: int = 0
+    dedupe_filter_capacity_bits: int = 0
+    dedupe_filter_fill_ratio: float = 0.0
+    dedupe_filter_matches: int = 0
+    dedupe_filter_degraded_drops: int = 0
+    dedupe_filter_degraded: bool = False
+    stale_stream_generation_dropped: int = 0
+    stream_identity_limit_dropped: int = 0
+    stream_generation_advances: int = 0
