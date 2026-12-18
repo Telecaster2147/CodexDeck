@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 
 from codexdeck.codex.rollout import RolloutReader
-from codexdeck.codex.terminal import TerminalStore, extract_terminal_updates
-from codexdeck.models import TerminalCapability
+from codexdeck.codex.terminal import TerminalProtocolParser, TerminalStore, extract_terminal_updates
+from codexdeck.models import ChildProcessActivity, ProcessIdentity, TerminalCapability
 
 
 class TerminalProtocolTests(unittest.TestCase):
@@ -232,3 +232,101 @@ class TerminalProtocolTests(unittest.TestCase):
         self.assertEqual(updates[0].process_id, "79038")
         self.assertEqual(updates[0].status, "running")
         self.assertEqual(updates[0].output, "ready\n")
+
+    def test_parallel_mixed_tool_batch_preserves_each_terminal_identity(self) -> None:
+        parser = TerminalProtocolParser()
+        start = {
+            "type": "response_item",
+            "payload": {
+                "type": "custom_tool_call",
+                "call_id": "call-batch",
+                "name": "exec",
+                "input": """
+const fixture = "tools.exec_command({cmd: 'not a real call'})";
+// tools.exec_command({cmd: "also not real"});
+const results = await Promise.all([
+  tools.exec_command({cmd: "ruff check src", workdir: "/workspace-a"}),
+  tools.view_image({path: "/workspace-a/screenshot.png"}),
+  tools.exec_command({
+    cmd: "python -m unittest discover -s tests -v",
+    workdir: "/workspace-a"
+  })
+]);
+""",
+            },
+        }
+        output = {
+            "type": "response_item",
+            "payload": {
+                "type": "custom_tool_call_output",
+                "call_id": "call-batch",
+                "output": [
+                    {
+                        "type": "input_text",
+                        "text": "Script completed\nWall time 1.0 seconds\nOutput:\n",
+                    },
+                    {
+                        "type": "input_text",
+                        "text": json.dumps(
+                            {
+                                "wall_time_seconds": 0.2,
+                                "exit_code": 0,
+                                "output": "All checks passed!\n",
+                            }
+                        ),
+                    },
+                    {
+                        "type": "input_text",
+                        "text": json.dumps({"image_url": "data:image/png;base64,fixture"}),
+                    },
+                    {
+                        "type": "input_text",
+                        "text": json.dumps(
+                            {
+                                "wall_time_seconds": 1.0,
+                                "session_id": 73002,
+                                "output": "test_core ... ok\n",
+                            }
+                        ),
+                    },
+                ],
+            },
+        }
+
+        initial = extract_terminal_updates(start, "start", 1.0, parser=parser)
+        results = extract_terminal_updates(output, "output", 2.0, parser=parser)
+
+        self.assertEqual(
+            [(item.call_id, item.command) for item in initial],
+            [
+                ("call-batch:tool:0", "ruff check src"),
+                (
+                    "call-batch:tool:2",
+                    "python -m unittest discover -s tests -v",
+                ),
+            ],
+        )
+        self.assertEqual([item.call_id for item in results], [item.call_id for item in initial])
+        self.assertEqual(results[1].process_id, "73002")
+
+        store = TerminalStore()
+        store.apply("session", (*initial, *results))
+        summaries = {item.command: item for item in store.summaries("session")}
+        self.assertEqual(summaries["ruff check src"].status, "completed")
+        test_command = "python -m unittest discover -s tests -v"
+        self.assertEqual(summaries[test_command].process_id, "73002")
+        self.assertEqual(summaries[test_command].status, "running")
+
+        child = ChildProcessActivity(
+            ProcessIdentity(42, 7),
+            command=f"/bin/bash -c {test_command}",
+            state="S",
+        )
+        store.reconcile_children("session", (child,), 3.0)
+        self.assertEqual(
+            [item.command for item in store.current_summaries("session")],
+            [test_command],
+        )
+        store.reconcile_children("session", (), 4.0)
+        store.reconcile_children("session", (), 5.0)
+        self.assertEqual(store.current_summaries("session"), [])
