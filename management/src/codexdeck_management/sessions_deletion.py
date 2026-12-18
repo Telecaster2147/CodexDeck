@@ -11,7 +11,7 @@ from contextlib import closing
 from pathlib import Path
 
 from .sessions_scope import check_local_databases
-from .sessions_store import find_history_dbs
+from .sessions_store import ThreadRecord, find_history_dbs
 
 
 class ProgressReporter:
@@ -148,3 +148,75 @@ def cleanup_sqlite_fallback(codex_home: Path, state_db: Path | None, thread_ids:
             tmp = idx_path.with_suffix(".jsonl.tmp")
             tmp.write_text("".join(kept_lines), encoding="utf-8")
             os.replace(tmp, idx_path)
+
+
+def order_targets_for_deletion(targets: list[ThreadRecord]) -> list[ThreadRecord]:
+    """Sort targets in dependency-safe & cascade-optimal order.
+
+    Order:
+      0. sidechat (delete attached threads BEFORE parent threads)
+      1. review (guardian_review)
+      2. ghost (missing rollout files)
+      3. archived non-subagents, ordered fork-leaf before fork-ancestor so archived fork
+         chains delete cleanly AND app-server cascades their archived subagents
+      4. archived subagents (skipped in 0 ms when already cascaded via thread/deleted)
+      5. active subagents, deepest spawn-child first (safe for nested subagent chains)
+      6. main / fork_ancestor / other (explicit delete --allow-main only)
+    """
+    by_id = {r.id: r for r in targets}
+
+    # Compute fork depth within targets so fork-children (higher depth) delete before fork-ancestors
+    fork_depth_cache: dict[str, int] = {}
+
+    def _fork_depth(tid: str, stack: set[str]) -> int:
+        if tid in fork_depth_cache:
+            return fork_depth_cache[tid]
+        rec = by_id.get(tid)
+        if rec is None or not rec.forked_from_id or rec.forked_from_id not in by_id or rec.forked_from_id in stack:
+            fork_depth_cache[tid] = 0
+            return 0
+        stack.add(tid)
+        d = 1 + _fork_depth(rec.forked_from_id, stack)
+        stack.discard(tid)
+        fork_depth_cache[tid] = d
+        return d
+
+    # Compute spawn depth within targets for active subagents (deepest child first)
+    spawn_depth_cache: dict[str, int] = {}
+
+    def _spawn_depth(tid: str, stack: set[str]) -> int:
+        if tid in spawn_depth_cache:
+            return spawn_depth_cache[tid]
+        rec = by_id.get(tid)
+        if rec is None or not rec.parent_ids:
+            spawn_depth_cache[tid] = 0
+            return 0
+        stack.add(tid)
+        best = 0
+        for pid in rec.parent_ids:
+            if pid in by_id and pid not in stack:
+                best = max(best, 1 + _spawn_depth(pid, stack))
+        stack.discard(tid)
+        spawn_depth_cache[tid] = best
+        return best
+
+    def _sort_key(rec: ThreadRecord) -> tuple[int, int, int, str]:
+        if rec.category == "sidechat":
+            return (0, 0, -rec.updated_at, rec.id)
+        if rec.category == "review":
+            return (1, 0, -rec.updated_at, rec.id)
+        if rec.category == "ghost":
+            return (2, 0, -rec.updated_at, rec.id)
+        if rec.category == "archived":
+            is_sub = (
+                rec.thread_source == "subagent"
+                or rec.source.startswith('{"subagent"')
+            )
+            if not is_sub:
+                return (3, -_fork_depth(rec.id, set()), -rec.updated_at, rec.id)
+            return (4, -_spawn_depth(rec.id, set()), -rec.updated_at, rec.id)
+        if rec.category == "subagent":
+            return (5, -_spawn_depth(rec.id, set()), -rec.updated_at, rec.id)
+        return (6, -_fork_depth(rec.id, set()), -rec.updated_at, rec.id)
+
+    return sorted(targets, key=_sort_key)
