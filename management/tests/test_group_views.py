@@ -26,3 +26,14 @@ def test_overlapping_groups_share_one_local_read(auto_state, monkeypatch):
     assert [row.name for row in views["side"].rows if row.in_scope] == ["other", "north"]
     for group, view in views.items():
         assert view == quota_view.read_quota(state=state, group=group or "")
+
+
+def test_group_views_share_identical_row_variants(auto_state):
+    state = RotationState(auto_state)
+    state.set_group("side", ["other"])
+    state.set_group("sample", [".codex"])
+    _, views = quota_view.read_quota_views(state, include_groups=True)
+    rows = {group: {row.name: row for row in view.rows} for group, view in views.items()}
+    assert rows["side"]["west"] is rows["sample"]["west"]
+    assert rows["work"]["west"] is rows[None]["west"]
+    assert not rows["side"]["west"].in_scope and rows["work"]["west"].in_scope

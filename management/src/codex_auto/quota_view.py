@@ -193,9 +193,12 @@ def read_quota_views(
     if only is None:
         only = state.selected if override is None else override
     active = only or None
-    scopes = dict.fromkeys([active, None, *state.groups] if include_groups else [active])
+    groups = dict.fromkeys([active, None, *state.groups] if include_groups else [active])
     managed = list_homes()
-    names = dict.fromkeys(name for group in scopes for name in quota_names(group, state, managed))
+    managed_set = set(managed)
+    scopes = {group: set(state.groups.get(group, ())) if group else managed_set for group in groups}
+    ordered_names = {group: quota_names(group, state, managed) for group in groups}
+    names = dict.fromkeys(name for names in ordered_names.values() for name in names)
     batch = quota_batch(directory)
     enabled = config["account_switch"] and os.environ.get("CODEX_NO_AUTO_SWITCH") != "1"
     snapshots = load_snapshots(directory)
@@ -203,7 +206,7 @@ def read_quota_views(
     home_ids = {}
     rows = []
     for name in names:
-        home_ids[name] = _home_identity(name, managed)
+        home_ids[name] = _home_identity(name, managed_set)
         entry = snapshots.get(name)
         row = quota_row(
             state, name, now, entry, exists=home_ids[name] is not None, in_scope=True,
@@ -220,27 +223,28 @@ def read_quota_views(
             if row.name in accounts else row for row in rows]
 
     by_name = {row.name: row for row in rows}
+    always_in_scope = set.intersection(*scopes.values())
+    unscoped = {row.name: replace(row, in_scope=False) for row in rows if row.name not in always_in_scope}
+    blocked_ids = {home_ids[row.name] for row in rows if row.exists and not row.available}
     views = {}
-    for group in scopes:
-        scope = set(managed if group is None else state.groups.get(group, []))
+    for group, scope in scopes.items():
         issue = f"轮换组不存在：{group}" if group and group not in state.groups else None
         ordered = [
-            by_name[n] if n in scope else replace(by_name[n], in_scope=False)
-            for n in quota_names(group, state, managed)
+            by_name[n] if n in scope else unscoped[n]
+            for n in ordered_names[group]
         ]
         relevant = confirmed_scope is None or confirmed_scope == (group, frozenset(scope))
         views[group] = _summarize(
-            group, issue, ordered, scope, home_ids, confirmed if relevant else None, batch, enabled,
+            group, issue, ordered, scope, home_ids, blocked_ids, confirmed if relevant else None, batch, enabled,
         )
     return active, views
 
 
-def _summarize(group, issue, rows, scope, home_ids, confirmed, batch, enabled) -> QuotaView:
+def _summarize(group, issue, rows, scope, home_ids, blocked_ids, confirmed, batch, enabled) -> QuotaView:
     scope_ids = {home_ids[name] or name for name in scope}
     available = set()
     short: dict[tuple[int, int], int] = {}
     week: dict[tuple[int, int], int] = {}
-    blocked_ids = {home_ids[row.name] for row in rows if row.exists and not row.available}
     for row in rows:
         identity = home_ids[row.name]
         if not row.in_scope or identity is None:
