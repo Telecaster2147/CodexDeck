@@ -318,3 +318,55 @@ def test_late_open_and_turn_replies_do_not_replace_foreground():
     error = {"codexErrorInfo": "usageLimitExceeded"}
     assert events.server({"id": 2, "error": error}, OBSERVED) is None
     assert events.server({"id": 3, "error": error}, OBSERVED).thread_id == "second"
+
+
+def test_ordinary_turn_log_recovery_without_notification(tmp_path, monkeypatch):
+    import json
+    import sqlite3
+    import sys
+    import time
+
+    from websockets.sync.client import unix_connect
+
+    from codex_auto import local_server, storage
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(storage, "AUTO_DIR", tmp_path)
+    binary = tmp_path / "native"
+    binary.write_text(
+        f"#!{sys.executable}\n"
+        "import sys, json\n"
+        "for line in sys.stdin:\n"
+        "    msg = json.loads(line)\n"
+        "    thread = {'id': msg['params']['threadId'], 'cwd': '/work', "
+        "'turns': [{'id': 'running', 'status': 'inProgress'}]}\n"
+        "    print(json.dumps({'id': msg['id'], 'result': {'thread': thread}}), flush=True)\n"
+    )
+    binary.chmod(0o700)
+    with sqlite3.connect(tmp_path / "logs_2.sqlite") as db:
+        db.execute("CREATE TABLE logs(id INTEGER PRIMARY KEY, ts, ts_nanos, target, thread_id, feedback_log_body)")
+        with local_server.native_server(str(binary), {"CODEX_HOME": str(tmp_path)}) as (sock, bridge):
+            with unix_connect(sock, uri="ws://localhost") as conn:
+                conn.send(json.dumps({"id": 1, "method": "thread/resume", "params": {"threadId": THREAD}}))
+                assert json.loads(conn.recv(timeout=3))["id"] == 1
+                stamp, nanos = divmod(time.time_ns(), 10**9)
+                for tid, turn in ((THREAD, "running"), (THREAD, "old"), ("child", "running")):
+                    db.execute(
+                        "INSERT INTO logs VALUES(NULL,?,?,?,?,?)",
+                        (stamp, nanos, "codex_core::session::turn", tid,
+                         f"turn.id={turn}}}: Turn error: You’ve hit your usage limit. Try again in 2 minutes."),
+                    )
+                db.commit()
+                assert bridge.failures.get(timeout=5) == QuotaFailure(
+                    THREAD, Path("/work"), stamp + 120, interrupted_turn="running",
+                )
+                assert bridge.failures.empty()
+
+
+def test_turn_start_reply_identifies_turn_without_start_notification():
+    events = TurnEvents()
+    events.client({"id": 1, "method": "thread/resume", "params": {"threadId": THREAD}})
+    events.server({"id": 1, "result": {"thread": {"id": THREAD, "cwd": "/work"}}}, OBSERVED)
+    events.client({"id": 2, "method": "turn/start", "params": {"threadId": THREAD}})
+    events.server({"id": 2, "result": {"turn": {"id": "current", "status": "inProgress"}}}, OBSERVED)
+    assert events.running_turn == "current"
