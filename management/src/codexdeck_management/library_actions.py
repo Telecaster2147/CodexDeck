@@ -5,6 +5,7 @@ from __future__ import annotations
 from textual.containers import VerticalScroll
 from textual.widgets import Button, Checkbox, DataTable, Input, Select
 
+from . import library_data
 from .library_data import Entry
 
 _INPUT_SAFE_ACTIONS = {"show_library"}
@@ -88,3 +89,90 @@ class LibraryActionsMixin:
             return
         self.app.copy_to_clipboard(target.thread)
         self._status("Copied thread ID." if self._lang == "en" else "已复制会话 ID。")
+
+    def action_copy_resume(self) -> None:
+        target = self._copy_target()
+        if target is None:
+            return
+        if target.empty:
+            self._status(
+                "Empty sessions cannot be resumed."
+                if self._lang == "en"
+                else "空会话没有可恢复的对话内容。"
+            )
+            return
+        if target.path is None:
+            self._status(
+                "Rollout body missing; cannot build resume command."
+                if self._lang == "en"
+                else "缺少会话正文，无法生成恢复命令。"
+            )
+            return
+        if self._details == target and self._command:
+            command = self._command
+        else:
+            home = self._selected_home() or target.home
+            _, _, resume = library_data.detail(target, home, lang=self._lang)
+            command = resume.split("\n", 1)[0]
+        if command:
+            self.app.copy_to_clipboard(command)
+            self._status("Copied resume command." if self._lang == "en" else "已复制恢复命令。")
+        else:
+            self._status(
+                "No resume command available for this session."
+                if self._lang == "en"
+                else "当前会话没有可用的恢复命令。"
+            )
+
+    def action_toggle_options(self) -> None:
+        if self._is_narrow_bar() and not self.has_class("empty-only"):
+            self.toggle_class("show-options")
+
+    def _current_root_key(self) -> str | None:
+        if not self._current:
+            return None
+        if self._current.key in self._branch_roots:
+            return self._current.key
+        return self._parent_by_key.get(self._current.key)
+
+    def action_toggle_branch(self) -> None:
+        if not self._in_main_tree():
+            return
+        root_key = self._current_root_key()
+        if not root_key:
+            return
+        if root_key in self._expanded_roots:
+            self._expanded_roots.discard(root_key)
+            if self._current and self._current.key != root_key:
+                self._current = self._visible.get(root_key, self._current)
+        else:
+            self._expanded_roots.add(root_key)
+        self._draw()
+
+    def action_expand_branch(self) -> None:
+        if not self._in_main_tree() or not self._current:
+            return
+        root_key = self._current_root_key()
+        if not root_key:
+            return
+        if root_key not in self._expanded_roots:
+            self._expanded_roots.add(root_key)
+            self._draw()
+        elif self._current.key == root_key:
+            # Move cursor to first child when already expanded.
+            idx = self._displayed_keys.index(root_key) if root_key in self._displayed_keys else -1
+            if idx >= 0 and idx + 1 < len(self._displayed_keys):
+                next_key = self._displayed_keys[idx + 1]
+                if self._parent_by_key.get(next_key) == root_key:
+                    self.query_one(DataTable).move_cursor(row=idx + 1, scroll=True)
+
+    def action_collapse_branch(self) -> None:
+        if not self._in_main_tree() or not self._current:
+            return
+        root_key = self._current_root_key()
+        if not root_key:
+            return
+        if root_key in self._expanded_roots or self._current.key != root_key:
+            self._expanded_roots.discard(root_key)
+            self._current = self._visible.get(root_key, self._current)
+            self._draw()
