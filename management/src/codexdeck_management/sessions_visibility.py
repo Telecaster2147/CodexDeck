@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
 
 from .sessions_catalog import indexed_rollout, session_files
-from .sessions_metadata import build_patched_session_meta_line
+from .sessions_metadata import build_patched_session_meta_line, patch_rollout_line1_inplace
 from .sessions_store import _truncate, find_state_db, open_sqlite_ro
 
 
@@ -252,3 +254,106 @@ def scan_visibility_alignment(
 def _split_active_archived(items: list[dict[str, Any]]) -> tuple[int, int]:
     active = sum(1 for item in items if not item.get("archived"))
     return active, len(items) - active
+
+
+def _apply_alignment(args, scan, target_provider: str, provider_source: str) -> int:
+    state_db = scan["state_db"]
+    clear_account = not args.keep_account
+    check_index = not args.no_index
+    db_prov = scan["db_provider_fixes"]
+    db_acct = scan["db_account_fixes"]
+    roll_fixes = scan["rollout_fixes"]
+    roll_errs = scan["rollout_errors"]
+    idx_issues = scan["index_issues"]
+    # Execute Phase 1: SQLite updates in a single transaction
+    db_provider_updated = 0
+    db_account_cleared = 0
+    if db_prov or db_acct:
+        conn = sqlite3.connect(str(state_db), timeout=15.0)
+        try:
+            conn.execute("PRAGMA busy_timeout = 15000")
+            active_clause = " AND COALESCE(archived, 0) = 0" if args.active_only else ""
+            with conn:
+                if db_prov:
+                    cur = conn.execute(
+                        f"UPDATE threads SET model_provider = ? "
+                        f"WHERE COALESCE(model_provider, '') != ?{active_clause}",
+                        (target_provider, target_provider),
+                    )
+                    db_provider_updated = max(0, cur.rowcount)
+                if clear_account and db_acct:
+                    set_parts: list[str] = []
+                    where_parts: list[str] = []
+                    if scan["has_creator_account"]:
+                        set_parts.append("creator_account_id = NULL")
+                        where_parts.append("creator_account_id IS NOT NULL")
+                    if scan["has_creator_user"]:
+                        set_parts.append("creator_user_id = NULL")
+                        where_parts.append("creator_user_id IS NOT NULL")
+                    if set_parts:
+                        cur = conn.execute(
+                            f"UPDATE threads SET {', '.join(set_parts)} "
+                            f"WHERE ({' OR '.join(where_parts)}){active_clause}"
+                        )
+                        db_account_cleared = max(0, cur.rowcount)
+            qc = conn.execute("PRAGMA quick_check(1)").fetchone()
+            if qc is None or qc[0] != "ok":
+                raise RuntimeError(f"SQLite PRAGMA quick_check 异常：{qc}")
+        finally:
+            conn.close()
+
+    # Execute Phase 2: Lossless byte-exact in-place patch of rollout line 1
+    rollouts_patched = 0
+    rollout_failed: list[dict[str, str]] = list(
+        {"id": e["id"], "rollout_path": e["rollout_path"], "error": e["error"]}
+        for e in roll_errs
+    )
+    for item in roll_fixes:
+        rpath = Path(item["rollout_path"])
+        try:
+            res = patch_rollout_line1_inplace(rpath)
+            if res.get("changed"):
+                rollouts_patched += 1
+        except Exception as exc:
+            rollout_failed.append(
+                {"id": item["id"], "rollout_path": str(rpath), "error": str(exc)}
+            )
+
+    # Execute Phase 3: Clean session_index.jsonl
+    index_removed = 0
+    if check_index and idx_issues["bad_lines"] > 0:
+        index_removed = clean_session_index(args.codex_home)["removed"]
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "mode": "execute",
+                    "action": "align",
+                    "codex_home": str(args.codex_home),
+                    "target_provider": target_provider,
+                    "provider_source": provider_source,
+                    "db_provider_updated": db_provider_updated,
+                    "db_account_cleared": db_account_cleared,
+                    "rollouts_patched": rollouts_patched,
+                    "rollout_failed": rollout_failed,
+                    "index_removed_lines": index_removed,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 1 if rollout_failed else 0
+
+    print(f"模式：执行  |  指令：align（目标 provider={target_provider}）")
+    print(f"  ✓ DB model_provider 对齐   : {db_provider_updated} 条")
+    print(f"  ✓ DB 旧账号绑定清除        : {db_account_cleared} 条")
+    print(f"  ✓ Rollout 第 1 行无损修复  : {rollouts_patched} 个")
+    print(f"  ✓ session_index 异常行清理 : {index_removed} 行")
+    if rollout_failed:
+        print(f"\n失败 {len(rollout_failed)} 个 rollout 文件：", file=sys.stderr)
+        for item in rollout_failed[:10]:
+            print(f"  - {item['id'][:12]} ({item['rollout_path']}): {item['error']}", file=sys.stderr)
+        return 1
+    print("\n说明：修复已立即生效；在其他工作目录运行 `codex resume --all` 可查看跨目录的全部主会话。")
+    return 0
