@@ -127,18 +127,24 @@ MaintenancePage.very-narrow .card-hint {
     margin-bottom: 0;
 }
 
-MaintenancePage.very-narrow #maintenance-single-card .maintenance-controls {
+MaintenancePage.very-narrow .maint-prune-row {
     layout: vertical;
     align-vertical: top;
 }
 
-MaintenancePage.very-narrow #maintenance-single-card .maintenance-controls Select {
+MaintenancePage.very-narrow .maint-prune-row Select {
     width: 1fr;
     margin-right: 0;
-    margin-bottom: 1;
+    margin-bottom: 0;
 }
 
-MaintenancePage.very-narrow #maintenance-single-desc {
+MaintenancePage.very-narrow .maintenance-card-actions {
+    layout: vertical;
+    height: auto;
+}
+
+MaintenancePage.very-narrow .maintenance-card-actions Button {
+    margin-right: 0;
     margin-top: 0;
 }
 
@@ -167,7 +173,7 @@ MaintenancePage.very-narrow #maintenance-single-desc {
 .card-hint {
     height: auto;
     color: $text-muted;
-    margin-bottom: 1;
+    margin-bottom: 0;
 }
 
 .maintenance-controls {
@@ -175,7 +181,8 @@ MaintenancePage.very-narrow #maintenance-single-desc {
     align-vertical: middle;
 }
 
-.maintenance-controls Select {
+.maintenance-controls Select,
+.maint-prune-row Select {
     width: 1fr;
     min-width: 12;
     margin-right: 1;
@@ -230,12 +237,40 @@ Screen.monochrome #maintenance-layout Select:focus > SelectCurrent {
     text-overflow: ellipsis;
 }
 
-.maintenance-step-row {
+.maint-group-title {
+    height: 1;
+    margin-top: 1;
+    color: $primary;
+    text-style: bold;
+}
+
+.maint-task-row {
+    layout: horizontal;
     height: auto;
+    align-vertical: middle;
     margin-bottom: 0;
 }
 
-.maintenance-step-row MarkedCheckbox {
+.maint-sub-row {
+    height: auto;
+    padding-left: 3;
+    margin-bottom: 0;
+}
+
+.maint-restore-block {
+    height: auto;
+    margin-top: 0;
+}
+
+.maint-task-label {
+    width: 1fr;
+    height: auto;
+    color: $text;
+    padding-left: 1;
+}
+
+.maint-task-row MarkedCheckbox {
+    width: 1fr;
     height: 1;
     padding: 0;
     border: none;
@@ -243,54 +278,77 @@ Screen.monochrome #maintenance-layout Select:focus > SelectCurrent {
     color: $text;
 }
 
-.maintenance-step-row MarkedCheckbox:focus {
+.maint-sub-row MarkedCheckbox {
+    width: 1fr;
+    height: 1;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: $text;
+}
+
+.maint-task-row MarkedCheckbox:focus,
+.maint-sub-row MarkedCheckbox:focus {
     background: $panel;
     color: $primary;
     text-style: bold;
 }
 
-.maintenance-step-row MarkedCheckbox:focus > .toggle--label {
+.maint-task-row MarkedCheckbox:focus > .toggle--label,
+.maint-sub-row MarkedCheckbox:focus > .toggle--label {
     background: transparent;
     color: $primary;
     text-style: bold;
 }
 
-.-theme-terminal-ansi .maintenance-step-row MarkedCheckbox:focus,
-.-theme-terminal-ansi .maintenance-step-row MarkedCheckbox:focus > .toggle--label {
+.-theme-terminal-ansi .maint-task-row MarkedCheckbox:focus,
+.-theme-terminal-ansi .maint-task-row MarkedCheckbox:focus > .toggle--label,
+.-theme-terminal-ansi .maint-sub-row MarkedCheckbox:focus,
+.-theme-terminal-ansi .maint-sub-row MarkedCheckbox:focus > .toggle--label {
     background: ansi_black;
     color: ansi_bright_blue;
     text-style: bold;
 }
 
-Screen.monochrome .maintenance-step-row MarkedCheckbox:focus,
-Screen.monochrome .maintenance-step-row MarkedCheckbox:focus > .toggle--label {
+Screen.monochrome .maint-task-row MarkedCheckbox:focus,
+Screen.monochrome .maint-task-row MarkedCheckbox:focus > .toggle--label,
+Screen.monochrome .maint-sub-row MarkedCheckbox:focus,
+Screen.monochrome .maint-sub-row MarkedCheckbox:focus > .toggle--label {
     background: transparent;
     color: $text;
     text-style: reverse bold;
 }
 
-.maintenance-step-row MarkedCheckbox:disabled {
+.maint-task-row MarkedCheckbox:disabled,
+.maint-sub-row MarkedCheckbox:disabled {
     color: $text-muted;
     opacity: 0.55;
+}
+
+.step-guide-name {
+    height: auto;
+    color: $primary;
+    text-style: bold;
+    margin-bottom: 0;
 }
 
 .step-desc {
     height: auto;
     color: $text-muted;
-    padding-left: 4;
+    padding-left: 0;
 }
 
-#maintenance-history-label {
-    height: 1;
+#maintenance-step-guide-cli {
     margin-top: 1;
-    margin-bottom: 0;
 }
 
 #maintenance-history-thread {
+    width: 1fr;
+    min-width: 12;
     height: 1;
     border: none;
     padding: 0 1;
-    margin-top: 0;
+    margin-right: 1;
     background: $panel;
     color: $text;
 }
@@ -317,13 +375,8 @@ Screen.monochrome #maintenance-history-thread:focus {
     text-style: reverse bold;
 }
 
-#maintenance-single-desc {
-    margin-top: 1;
-    padding-left: 0;
-}
-
 .maintenance-card-actions {
-    height: 1;
+    height: auto;
     margin-top: 1;
 }
 
@@ -339,11 +392,20 @@ PlanScreen Button {
     color: $text;
 }
 
-#maintenance-guide,
+#maintenance-layout Button.maint-row-preview,
+#maintenance-rescan,
 #maintenance-preview,
-#maintenance-combine,
 #plan-apply {
     margin-right: 0;
+}
+
+#maintenance-layout Button.maint-row-action {
+    margin-left: 1;
+    margin-right: 1;
+}
+
+#maintenance-layout Button.maint-row-preview {
+    margin-left: 1;
 }
 
 #maintenance-layout Button:hover,
@@ -468,11 +530,6 @@ PlanScreen.monochrome Button.-warning:focus {
 #maintenance-status {
     height: auto;
     color: $text;
-}
-
-#maintenance-integrations {
-    height: auto;
-    color: $text-muted;
 }
 
 /* PlanScreen Preview Modal */
