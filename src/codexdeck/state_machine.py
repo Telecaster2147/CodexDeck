@@ -7,7 +7,6 @@ import time
 from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from typing import Any
 
 from codexdeck.config import (
     EVENT_LABELS,
@@ -21,7 +20,6 @@ from codexdeck.models import (
     AlertTransition,
     AttentionRequest,
     AttentionState,
-    CompactionEvidence,
     CompactionSummary,
     Confidence,
     DiagnosisFinding,
@@ -241,131 +239,6 @@ class SessionStateMachine(ObservationMixin, IngestionMixin, AxisDerivationMixin,
         if events is None and isinstance(key, SessionIdentity):
             events = self.events.get(key.storage_key)
         return tuple(events or ())
-
-    def _record_compaction(self, key: str | SessionIdentity, event: NormalizedEvent) -> None:
-        metadata = event.metadata
-        context_tokens = self._int(metadata.get("context_tokens"))
-        context_window = self._int(metadata.get("context_window"))
-        auto_compact_token_limit = self._int(metadata.get("auto_compact_token_limit"))
-        trigger = str(metadata.get("trigger") or "")
-        history = self.compactions[key]
-        edge = {
-            "COMPACT_REQUESTED": "requested",
-            "COMPACT_CANDIDATE": "candidate",
-            "COMPACTING": "started",
-            "COMPACT_PROGRESS": "progress",
-            "COMPACT_COMPLETED": "completed",
-            "COMPACT_FAILED": "failed",
-            "TURN_FAILED": "failed",
-            "COMPACT_ABORTED": "aborted",
-            "TURN_ABORTED": "aborted",
-        }[event.kind]
-        if history and edge in {"requested", "candidate", "started", "progress"}:
-            latest_terminal_at = history[-1].terminal_at
-            source_time = event.source_timestamp or event.timestamp
-            if latest_terminal_at is not None and source_time <= latest_terminal_at:
-                return
-        evidence = CompactionEvidence(
-            edge=edge,
-            timestamp=event.timestamp,
-            source=event.source,
-            observed_at=event.observed_at,
-            confidence=event.confidence,
-            direct=not event.derived,
-            detail=event.detail or event.summary,
-            parse_validity=event.parse_validity,
-            source_authenticity=event.source_authenticity,
-            identity_binding=event.identity_binding,
-            semantic_confidence=event.semantic_confidence,
-            binding_evidence=event.binding_evidence,
-        )
-        current = next(
-            (
-                item
-                for item in reversed(history)
-                if item.status not in {"completed", "failed", "aborted", "dismissed"}
-                and (not event.turn_id or not item.turn_id or item.turn_id == event.turn_id)
-            ),
-            None,
-        )
-        if current is None and history and edge in {"completed", "failed", "aborted"}:
-            latest = history[-1]
-            terminal_at = latest.terminal_at
-            if (
-                latest.status == edge
-                and terminal_at is not None
-                and abs(terminal_at - event.timestamp) <= 1.0
-            ):
-                current = latest
-        if current is None:
-            operation_id = hashlib.sha256(
-                f"{key}:{event.turn_id}:{trigger}:{edge}:{event.timestamp}".encode()
-            ).hexdigest()[:16]
-            current = CompactionSummary(
-                operation_id=operation_id,
-                trigger=trigger or "unknown",
-                turn_id=event.turn_id,
-            )
-            history.append(current)
-        evidence_items = list(current.evidence)
-        if not any(
-            item.edge == evidence.edge
-            and item.source == evidence.source
-            and abs(item.timestamp - evidence.timestamp) <= 0.001
-            for item in evidence_items
-        ):
-            evidence_items.append(evidence)
-        confidence_rank = {Confidence.LOW: 0, Confidence.MEDIUM: 1, Confidence.HIGH: 2}
-        confidence = max(
-            (item.confidence for item in evidence_items),
-            key=confidence_rank.__getitem__,
-            default=event.confidence,
-        )
-        updates: dict[str, Any] = {
-            "trigger": trigger or current.trigger or "unknown",
-            "turn_id": event.turn_id or current.turn_id,
-            "source": current.source or event.source,
-            "confidence": confidence,
-            "context_tokens": context_tokens or current.context_tokens,
-            "context_window": context_window or current.context_window,
-            "auto_compact_token_limit": (
-                auto_compact_token_limit or current.auto_compact_token_limit
-            ),
-            "reconstructed": current.reconstructed or bool(metadata.get("reconstructed")),
-            "evidence": tuple(sorted(evidence_items, key=lambda item: item.timestamp)),
-        }
-        if edge == "requested":
-            updates.update(
-                status="requested",
-                requested_at=min(
-                    value for value in (current.requested_at, event.timestamp) if value is not None
-                ),
-            )
-        elif edge == "candidate":
-            updates.update(status="candidate", started_at=current.started_at or event.timestamp)
-        elif edge == "started":
-            started_at = min(
-                value for value in (current.started_at, event.timestamp) if value is not None
-            )
-            updates.update(status="running", started_at=started_at)
-        elif edge == "progress":
-            updates.update(
-                status=current.status,
-                retry_count=current.retry_count + int(bool(metadata.get("retry"))),
-            )
-        elif edge == "completed":
-            updates.update(
-                status="completed",
-                completed_at=event.timestamp,
-                context_tokens_after=self._int(metadata.get("context_tokens_after")),
-            )
-        elif edge == "failed":
-            updates.update(status="failed", failed_at=event.timestamp, failure=event.failure)
-        else:
-            updates.update(status="aborted", aborted_at=event.timestamp)
-        history[history.index(current)] = replace(current, **updates)
-        if len(history) > 20:
-            del history[:-20]
 
     def observe_compaction(
         self,
