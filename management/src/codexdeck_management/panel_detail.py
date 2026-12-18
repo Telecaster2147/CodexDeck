@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
+
 from codexdeck.presentation.tui.theme import state_colors
 from codexdeck.utils import operator_text, redact_sensitive
 from rich.text import Text
+from textual.widgets import Button
 
 from codex_auto import quota
+from codex_auto.homes import DEFAULT_HOME
 
 from .panel_data import (
     percent,
@@ -16,6 +20,7 @@ from .panel_data import (
     timestamp_label,
     translate_status,
 )
+from .panel_membership import update_memberships
 from .panel_single import extra_detail
 
 
@@ -216,3 +221,63 @@ class QuotaDetailMixin:
         if extra := extra_detail(self, row):
             out.append("\n" + safe(extra), style="dim")
         return out
+
+    def _show_detail(self) -> None:
+        row = self._rows.get(self._selected_name() or "")
+        update_memberships(self, row)
+        en = self._en()
+        if row is None:
+            self._update_text("quota-detail-title", "── Current Home ──" if en else "── 当前 Home ──")
+            self._update_text("quota-detail", "No Homes found" if en else "暂无 Home")
+            return
+        title = f"── Current Home: {row.name} ──" if en else f"── 当前 Home: {row.name} ──"
+        self._update_text("quota-detail-title", title)
+        wide = self._width() >= 100
+        if getattr(self, "_detail_name", None) != row.name:
+            self._detail_name = row.name
+            self.query_one("#quota-detail-scroll").scroll_home(animate=False)
+        self._update_text("quota-detail", self._detail_renderable(row, full=wide))
+
+    def _update_controls(self) -> None:
+        running = self._query_running
+        selected = self._rows.get(self._selected_name() or "")
+        has_home = bool(selected and selected.exists)
+        loaded = self._config is not None
+        group = self._view.group if self._view else None
+        valid = group in self._groups
+        batch_blocked = not loaded or running or bool(self._view.issue)
+        stopper = self.query_one("#quota-stop", Button)
+        stopper.display = running
+        stopper.disabled = not running
+        activate_btn = self.query_one("#quota-activate", Button)
+        activate_btn.display = valid and group != self._active_group
+        edit_btn = self.query_one("#quota-edit", Button)
+        edit_btn.display = valid
+        has_marker = bool(selected and selected.name in self._blocked_names)
+        clear_btn = self.query_one("#quota-clear", Button)
+        clear_btn.display = has_marker
+        for key, disabled in (
+            ("refresh", batch_blocked),
+            ("wake-one", running or not loaded or not has_home),
+            ("copy", not has_home),
+            ("create-group", not loaded),
+            ("more-tabs", not loaded),
+            ("activate", not valid or group == self._active_group or "CODEX_AUTO_HOME_GROUP" in os.environ),
+            ("edit", not valid),
+            ("refresh-one", running or not loaded or not has_home),
+            ("wake", batch_blocked),
+            ("default", not loaded or not has_home),
+            ("groups", not loaded),
+            ("create", running or not loaded),
+            ("delete", running or not has_home or selected.name == DEFAULT_HOME),
+            ("toggle", not loaded),
+            ("clear", running or not has_home or not has_marker),
+            ("history", not has_home),
+            ("settings", not loaded),
+        ):
+            self.query_one(f"#quota-{key}", Button).disabled = disabled
+        if running != self._last_footer_running:
+            self._last_footer_running = running
+            updater = getattr(self.app, "_update_shortcut_footer", None)
+            if callable(updater):
+                updater()
