@@ -88,3 +88,72 @@ def test_existing_home_daemon_is_reused_across_launches(tmp_path, monkeypatch):
                 server.shutdown()
                 worker.join(timeout=3)
     assert requests == ["thread/resume", "thread/resume"]
+
+
+def test_private_backend_releases_inherited_writer_on_disconnect(tmp_path, monkeypatch):
+    import fcntl
+    import json
+    import sys
+    import time
+
+    from websockets.sync.client import unix_connect
+
+    from codex_auto.local_server import native_server
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    lock_path = tmp_path / "writer.lock"
+    backend = tmp_path / "backend"
+    child_code = (
+        "import fcntl, time; "
+        f"lock = open({str(lock_path)!r}, 'w'); "
+        "fcntl.flock(lock, fcntl.LOCK_EX); "
+        "print('{\"ready\":true}', flush=True); "
+        "time.sleep(30)"
+    )
+    backend.write_text(
+        f"#!{sys.executable}\n"
+        "import subprocess, sys\n"
+        "sys.stdin.readline()\n"
+        f"subprocess.Popen([sys.executable, '-c', {child_code!r}])\n"
+        "sys.stdin.read()\n"
+    )
+    backend.chmod(0o700)
+    with native_server(str(backend), {}) as (sock, _):
+        with unix_connect(sock, uri="ws://localhost") as conn:
+            conn.send('{"id":1,"method":"initialize"}')
+            assert json.loads(conn.recv(timeout=3)) == {"ready": True}
+    with lock_path.open() as lock:
+        deadline = time.monotonic() + 2
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
+
+
+def test_private_app_server_stderr_goes_to_log_not_terminal(tmp_path, monkeypatch, capfd):
+    import sys
+
+    from websockets.sync.client import unix_connect
+
+    from codex_auto import local_server, storage
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(storage, "AUTO_DIR", tmp_path)
+    backend = tmp_path / "native"
+    backend.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "print('app-server diagnostic', file=sys.stderr, flush=True)\n"
+        "for line in sys.stdin: print(line.strip(), flush=True)\n"
+    )
+    backend.chmod(0o700)
+    with local_server.native_server(str(backend), {"CODEX_HOME": str(tmp_path)}) as (sock, _):
+        with unix_connect(sock, uri="ws://localhost") as conn:
+            conn.send('{"id":1,"method":"initialize"}')
+            assert '"initialize"' in conn.recv(timeout=3)
+    assert "app-server diagnostic" not in capfd.readouterr().err
+    assert "app-server stderr: app-server diagnostic" in (tmp_path / "codex-auto.log").read_text()
