@@ -41,11 +41,11 @@ from codexdeck.models import (
 from codexdeck.reasons import derive_axis_reasons, evidence_timeline, reason_diagnosis
 from codexdeck.state_axes import AxisDerivationMixin
 from codexdeck.state_dedupe import DEDUPE_FILTER_BITS, BoundedDedupeFilter
+from codexdeck.state_ingress import IngestionMixin
 from codexdeck.state_kinds import (
     ATTENTION_CLEAR_KINDS,
     AXIS_BASELINE_KINDS,
     CLOCK_CLEAR_KINDS,
-    CLOCK_POLICIES,
     CURRENT_TURN_KINDS,
     DISPLAY_PHASE_KINDS,
     LIFECYCLE_PHASE_KINDS,
@@ -72,7 +72,7 @@ class TurnDerivationContext:
     process_exit: NormalizedEvent | None
 
 
-class SessionStateMachine(ObservationMixin, AxisDerivationMixin, SummaryDerivationMixin):
+class SessionStateMachine(ObservationMixin, IngestionMixin, AxisDerivationMixin, SummaryDerivationMixin):
     AXIS_BASELINE_KINDS = AXIS_BASELINE_KINDS
 
     def __init__(
@@ -243,13 +243,6 @@ class SessionStateMachine(ObservationMixin, AxisDerivationMixin, SummaryDerivati
         if events is None and isinstance(key, SessionIdentity):
             events = self.events.get(key.storage_key)
         return tuple(events or ())
-
-    @staticmethod
-    def _clock_policy(source: str) -> tuple[float, float, str]:
-        for prefix, policy in CLOCK_POLICIES.items():
-            if source.startswith(prefix):
-                return policy
-        return 30.0, 30.0, "external_wall_clock"
 
     def _adjudicate_clock(
         self,
