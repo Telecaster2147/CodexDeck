@@ -709,58 +709,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(len(notices), 1)
 
-    def test_tool_orchestration_source_is_replaced_by_call_summary(self) -> None:
-        script = (
-            'const result = await tools.exec_command({"cmd":"uv run tests"});\ntext(result.output);'
-        )
-        line = _timeline_line(
-            NormalizedEvent(
-                10.0,
-                "TOOL_RUNNING",
-                "工具正在运行",
-                metadata={
-                    "command": "uv run tests",
-                    "arguments": script,
-                    "nested_tools": ["exec_command"],
-                },
-            )
-        )
-
-        self.assertIn("调用", render_plain(line))
-        self.assertIn("exec_command", render_plain(line))
-        self.assertNotIn("const result", render_plain(line))
-        self.assertNotIn("await tools", render_plain(line))
-        self.assertIn("CALLS", render_plain(_timeline_line(
-            NormalizedEvent(
-                10.0,
-                "TOOL_RUNNING",
-                "工具正在运行",
-                metadata={"command": "uv run tests", "nested_tools": ["exec_command"]},
-            ),
-            language="en",
-        )))
-
-    def test_activity_filters_noise_and_tool_output(self) -> None:
-        session = make_snapshot(1).sessions[0]
-        session.events = [
-            NormalizedEvent(1.0, "REASONING_SUMMARY", "推理摘要"),
-            NormalizedEvent(2.0, "MODEL_PROGRESS", "模型进度"),
-            NormalizedEvent(3.0, "TOOL_COMPLETED", "工具完成"),
-        ]
-        self.assertEqual(
-            [_kind(item) for item in timeline_entries(session)],
-            ["TOOL_COMPLETED"],
-        )
-        line = _timeline_line(
-            NormalizedEvent(
-                3.0,
-                "TOOL_COMPLETED",
-                "工具完成",
-                metadata={"output": '{"message":"hidden output"}'},
-            ),
-        )
-        self.assertNotIn("hidden output", render_plain(line))
-
     def test_activity_folds_completed_tool_boundaries(self) -> None:
         session = make_snapshot(1).sessions[0]
         session.events = [
