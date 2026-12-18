@@ -16,11 +16,10 @@ from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.reactive import reactive
 from textual.screen import ModalScreen
-from textual.widgets import Label, Select, Static, Switch
+from textual.widgets import Label, Static
 
-from codexdeck.preferences import CodexDeckPreferences
 from codexdeck.presentation.tui.i18n import normalize_language, t
-from codexdeck.presentation.tui.settings_screen import SettingsScreen as _SettingsScreen
+from codexdeck.presentation.tui.settings_screen import SettingsScreen as SettingsScreen
 from codexdeck.presentation.tui.theme import STATE_COLORS, state_colors
 from codexdeck.utils import operator_text
 
@@ -805,62 +804,4 @@ class ControlsScreen(ModalScreen[None]):
         self.set_class(
             bool(default_screen is not None and default_screen.has_class("monochrome")),
             "monochrome",
-        )
-
-
-class SettingsScreen(_SettingsScreen):
-    """Live-apply persistent settings surface for CodexDeck-owned preferences."""
-
-    def _refresh_labels(self, language: str) -> None:
-        self._suppress_events = True
-        try:
-            self.query_one("#settings-title", Label).update(t("settings.title", language))
-            self.query_one("#settings-subtitle", Static).update(t("settings.subtitle", language))
-            self.query_one("#settings-actions", Static).update(t("settings.close_hint", language))
-            for key in ("language", "startup", "view", "reading"):
-                self.query_one(f"#settings-sec-{key}", Static).update(
-                    t(f"settings.section_{key}", language)
-                )
-            for key in ("language", "theme", "startup", "grouped", "hidden", "follow", "notifications"):
-                self.query_one(f"#settings-lbl-{key}", Static).update(
-                    t(f"settings.label_{key}", language)
-                )
-                self.query_one(f"#settings-det-{key}", Static).update(
-                    t(f"settings.detail_{key}", language)
-                )
-            for switch in self.query(Switch):
-                if isinstance(switch.parent, Horizontal):
-                    switch.parent.query_one(".switch-state", Static).update(
-                        t("settings.switch_on" if switch.value else "settings.switch_off", language)
-                    )
-            theme_select = self.query_one("#theme-select", Select)
-            current_theme = str(theme_select.value)
-            theme_select.set_options(self._theme_options(language))
-            theme_select.value = current_theme
-            self.query_one("#settings-save-state", Static).update(self._status_label(language))
-        finally:
-            self._suppress_events = False
-
-    def _apply_live(self) -> None:
-        prefs = self._selected_preferences()
-        self.preferences = prefs
-        error = ""
-        if self._on_change is not None:
-            error = self._on_change(prefs) or ""
-        elif hasattr(self.app, "_apply_live_preferences"):
-            error = self.app._apply_live_preferences(prefs) or ""
-        self._last_save_error = error
-        self.query_one("#settings-save-state", Static).update(
-            self._status_label(normalize_language(prefs.language))
-        )
-
-    def _selected_preferences(self) -> CodexDeckPreferences:
-        return CodexDeckPreferences(
-            startup_animation=self.query_one("#startup-animation-switch", Switch).value,
-            group_sessions=self.query_one("#group-sessions-switch", Switch).value,
-            show_hidden_sessions=self.query_one("#show-hidden-switch", Switch).value,
-            follow_output=self.query_one("#follow-output-switch", Switch).value,
-            notifications=self.query_one("#notifications-switch", Switch).value,
-            theme=str(self.query_one("#theme-select", Select).value),
-            language=normalize_language(str(self.query_one("#language-select", Select).value)),
         )
