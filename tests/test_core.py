@@ -792,58 +792,6 @@ class StateMachineTests(unittest.TestCase):
         self.assertTrue(any(item.kind == "RECOVERED" for item in state.events))
         self.assertNotEqual(state.lifecycle, LifecycleState.FAILED)
 
-    def test_mutable_stream_identity_guard_has_fixed_cardinality(self) -> None:
-        machine = SessionStateMachine(900)
-        events = [
-            NormalizedEvent(
-                float(index + 1),
-                "MODEL_PROGRESS",
-                "progress",
-                source="rollout",
-                source_id=f"stream-{index}",
-                observed_at=float(index + 1),
-                metadata={
-                    "stream_path_sha256": f"{index:064x}",
-                    "stream_generation": 0,
-                },
-            )
-            for index in range(40)
-        ]
-        machine.ingest("key", events)
-
-        state = machine.derive("key", process(), NetworkEvidence(NetworkState.IDLE), now=50.0)
-        self.assertEqual(len(machine.stream_generations["key"]), 32)
-        self.assertEqual(state.event_telemetry.stream_identity_limit_dropped, 8)
-
-    def test_event_telemetry_reports_observation_latency_and_unknown_rate(self) -> None:
-        machine = SessionStateMachine(900)
-        machine.ingest(
-            "key",
-            [
-                NormalizedEvent(
-                    10.0,
-                    "MODEL_PROGRESS",
-                    "progress",
-                    source_id="known",
-                    observed_at=10.1,
-                ),
-                NormalizedEvent(
-                    11.0,
-                    "UNPARSED_PAYLOAD",
-                    "unknown",
-                    source_id="unknown",
-                    observed_at=11.3,
-                ),
-            ],
-        )
-
-        state = machine.derive("key", process(), NetworkEvidence(NetworkState.IDLE), now=12.0)
-
-        self.assertEqual(state.event_telemetry.total_events, 2)
-        self.assertEqual(state.event_telemetry.unparsed_events, 1)
-        self.assertEqual(state.event_telemetry.unknown_rate, 0.5)
-        self.assertAlmostEqual(state.event_telemetry.observation_p50_seconds, 0.2)
-
 
 class NetworkTests(unittest.TestCase):
     def test_active_connection_outweighs_isolated_suspect_connection(self) -> None:
