@@ -20,6 +20,7 @@ from codexdeck.config import (
     LIFECYCLE_LABELS,
     MAX_EVENTS_PER_SESSION,
 )
+from codexdeck.immutable import freeze_value
 from codexdeck.models import (
     AlertOccurrence,
     AlertStatus,
@@ -632,6 +633,9 @@ class SessionStateMachine(AxisDerivationMixin, SummaryDerivationMixin):
                     self.dedupe_degraded_drops[key] += 1
                 continue
             self.seen[key].add(dedupe_key)
+            # Detach nested metadata once. Retained events and their axis baselines
+            # can then be shared safely by successive published snapshots.
+            event = freeze_value(event)
             compact_kinds = {
                 "COMPACT_REQUESTED",
                 "COMPACT_CANDIDATE",
@@ -724,7 +728,7 @@ class SessionStateMachine(AxisDerivationMixin, SummaryDerivationMixin):
                     source_id=f"recovered:{dedupe_key}",
                     observed_at=event.observed_at,
                 )
-                bucket.append(recovered)
+                bucket.append(freeze_value(recovered))
                 self.seen[key].add(recovered.source_id)
                 self.pending_recovery.pop(key, None)
             if event.kind == "RECONNECTING":

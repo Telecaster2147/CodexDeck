@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import fields, is_dataclass, replace
+from functools import lru_cache
 from typing import Any, TypeVar, cast
 
 T = TypeVar("T")
@@ -48,9 +49,16 @@ def _frozen_dict(value: dict[object, object]) -> FrozenDict:
     return frozen
 
 
+@lru_cache(maxsize=256)
+def _init_fields(cls: type[Any]) -> tuple[str, ...]:
+    return tuple(item.name for item in fields(cls) if item.init)
+
+
 def freeze_value(value: T) -> T:
     """Structurally clone and freeze a value reachable from a public snapshot."""
 
+    if value is None or type(value) in (str, int, float, bool, bytes):
+        return value
     if isinstance(value, PublishedGuard) and value.is_published:
         return value
     if isinstance(value, FrozenDict):
@@ -63,9 +71,7 @@ def freeze_value(value: T) -> T:
         return cast(T, frozenset(freeze_value(item) for item in value))
     if is_dataclass(value) and not isinstance(value, type):
         updates = {
-            item.name: freeze_value(getattr(value, item.name))
-            for item in fields(value)
-            if item.init
+            name: freeze_value(getattr(value, name)) for name in _init_fields(type(value))
         }
         cloned = replace(value, **updates)
         if isinstance(cloned, PublishedGuard):

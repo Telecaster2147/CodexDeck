@@ -712,7 +712,7 @@ class AlertOccurrence(PublishedGuard):
 
 
 @dataclass(frozen=True)
-class NormalizedEvent:
+class NormalizedEvent(PublishedGuard):
     timestamp: float
     kind: str
     summary: str

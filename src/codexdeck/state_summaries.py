@@ -494,7 +494,7 @@ class SummaryDerivationMixin:
             metadata = event.metadata
             sender = str(metadata.get("sender_thread_id") or "")
             receivers = metadata.get("receiver_thread_ids")
-            receivers = receivers if isinstance(receivers, list) else []
+            receivers = receivers if isinstance(receivers, (list, tuple)) else []
             if not receivers and sender:
                 receivers = [sender]
                 sender = ""
@@ -717,7 +717,7 @@ class SummaryDerivationMixin:
             and state.phase_since == file_event.timestamp
         ):
             files = file_event.metadata.get("files")
-            files = files if isinstance(files, list) else []
+            files = files if isinstance(files, (list, tuple)) else []
             return CurrentOperationSummary(
                 "write",
                 file_event.summary,
