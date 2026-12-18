@@ -6,9 +6,16 @@ import unittest
 from unittest.mock import patch
 
 from textual.css.query import NoMatches
-from textual.widgets import RichLog, Static
+from textual.widgets import ListView, RichLog, Static
 
-from codexdeck.models import AxisCompleteness, NormalizedEvent, SessionCompleteness
+from codexdeck.codex.thread_relations import ThreadRelation
+from codexdeck.models import (
+    AttentionRequest,
+    AttentionState,
+    AxisCompleteness,
+    NormalizedEvent,
+    SessionCompleteness,
+)
 from codexdeck.presentation.tui.textual_app import CodexDeckApp, NavigationItem, SessionInspector
 from tests.test_tui import FakeEngine, make_snapshot
 
@@ -137,3 +144,79 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
             health = str(app.query_one("#health-strip", Static).render())
             self.assertNotIn("证据不完整", health)
             self.assertNotIn("lifecycle", health)
+
+    async def test_navigation_hides_exited_and_confirmed_background_sessions(self) -> None:
+        snapshot = make_snapshot(3)
+        foreground, background, exited = snapshot.sessions
+        foreground.process.process_group_id = 1000
+        foreground.process.foreground_process_group_id = 1000
+        foreground.process.terminal = "pts/1"
+        background.process.process_group_id = 1001
+        background.process.foreground_process_group_id = 2001
+        background.process.terminal = "pts/2"
+        exited.process_exited = True
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            rows = [item for item in app.query(NavigationItem) if item.kind == "session"]
+            header = str(app.query_one("#app-header", Static).render())
+
+            self.assertEqual([item.session_key for item in rows], [foreground.key])
+            self.assertEqual(app.selected_session.key, foreground.key)
+            self.assertIn("会话 1", header)
+            self.assertIn("已隐藏 2", header)
+            self.assertIn("仅显示活跃会话", header)
+
+            await pilot.press("h")
+            await pilot.pause()
+            rows = [item for item in app.query(NavigationItem) if item.kind == "session"]
+            rendered_rows = [str(item.query_one(Static).render()) for item in rows]
+            header = str(app.query_one("#app-header", Static).render())
+
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(rows[0].session_key, foreground.key)
+            self.assertTrue(any("后台运行" in row for row in rendered_rows))
+            self.assertTrue(any("已退出" in row for row in rendered_rows))
+            self.assertIn("显示全部", header)
+
+            hidden_row = next(item for item in rows if item.session_key == background.key)
+            app.query_one("#session-list", ListView).index = list(
+                app.query_one("#session-list", ListView).children
+            ).index(hidden_row)
+            app._select_item(hidden_row)
+            self.assertEqual(app.selected_session.key, background.key)
+
+            await pilot.press("h")
+            await pilot.pause()
+            rows = [item for item in app.query(NavigationItem) if item.kind == "session"]
+            self.assertEqual([item.session_key for item in rows], [foreground.key])
+            self.assertEqual(app.selected_session.key, foreground.key)
+
+    async def test_exited_parent_does_not_reappear_above_live_agent(self) -> None:
+        snapshot = make_snapshot(3)
+        parent, child, grandchild = snapshot.sessions
+        child.process.thread_relation = ThreadRelation(parent_id=parent.session_id, kind="subagent")
+        grandchild.process.thread_relation = ThreadRelation(
+            parent_id=child.session_id, kind="subagent",
+        )
+        grandchild.attention_request = AttentionRequest(AttentionState.APPROVAL)
+        grandchild.attention = AttentionState.APPROVAL
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            parent.process_exited = True
+            app._apply_snapshot(snapshot)
+            await pilot.pause()
+            rows = [item for item in app.query(NavigationItem) if item.kind == "session"]
+            self.assertEqual([item.session_key for item in rows], [child.key])
+
+            await pilot.press("]")
+            self.assertIs(app.selected_session, grandchild)
+            rows = [item for item in app.query(NavigationItem) if item.kind == "session"]
+            self.assertEqual([item.session_key for item in rows], [child.key, grandchild.key])
+
+            await pilot.press("h")
+            rows = [item for item in app.query(NavigationItem) if item.kind == "session"]
+            self.assertIn(parent.key, [item.session_key for item in rows])
