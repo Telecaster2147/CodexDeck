@@ -16,6 +16,7 @@ from tools.benchmark_core import (
     rollout_full_small_benchmark,
     session_scale_benchmark,
 )
+from tools.benchmark_engine import engine_benchmark, scheduler_benchmark
 from tools.check_performance import evaluate
 
 
@@ -112,6 +113,16 @@ class BenchmarkContractTests(unittest.TestCase):
         self.assertIn("peak_memory_mib", results[0])
         self.assertIn("budget_exceeded_count", results[1])
         self.assertIn("snapshot_age_seconds", results[1])
+
+    def test_production_engine_and_scheduler_measurement(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            engine = engine_benchmark(root / "engine", count=2, history=5, repetitions=3)
+            scheduler = scheduler_benchmark(root / "scheduler", count=2, ticks=3)
+        self.assertGreater(engine["all_p95_seconds"], 0)
+        self.assertGreater(engine["tracemalloc_peak_mib"], 0)
+        self.assertEqual(scheduler["completed_samples"] + scheduler["skipped_ticks"], 3)
+        self.assertGreater(scheduler["snapshot_age_seconds"], 0)
 
     def test_performance_thresholds_fail_closed(self) -> None:
         results = {"scenario": {"latency": 1.1, "memory": 2.0}}
