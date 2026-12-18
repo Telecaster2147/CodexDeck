@@ -39,12 +39,15 @@ from codexdeck.presentation.tui.controls import (
     build_monitor_palette_commands,
 )
 from codexdeck.presentation.tui.controls import BINDING_KEY_LABELS as BINDING_KEY_LABELS
+from codexdeck.presentation.tui.controls import ControlsScreen as ControlsScreen
+from codexdeck.presentation.tui.controls import SettingsScreen as SettingsScreen
 from codexdeck.presentation.tui.controls import binding_key_label as binding_key_label
 from codexdeck.presentation.tui.controls import keyboard_reference as keyboard_reference
 from codexdeck.presentation.tui.i18n import normalize_language, t
 from codexdeck.presentation.tui.inspector import SessionInspector
 from codexdeck.presentation.tui.inspector import user_notice as user_notice
 from codexdeck.presentation.tui.monitor_navigation import MonitorNavigation
+from codexdeck.presentation.tui.navigation import NavigationItem as NavigationItem
 from codexdeck.presentation.tui.navigation import (
     active_group_keys,
     session_counts,
