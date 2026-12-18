@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from codexdeck.codex.terminal_buffer import MAX_TERMINAL_BYTES as MAX_TERMINAL_BYTES
+from codexdeck.codex.terminal_buffer import MAX_TERMINAL_CHUNKS as MAX_TERMINAL_CHUNKS
 from codexdeck.codex.terminal_protocol import TerminalProtocolParser as TerminalProtocolParser
 from codexdeck.codex.terminal_protocol import TerminalUpdate as TerminalUpdate
 from codexdeck.codex.terminal_protocol import extract_terminal_updates as extract_terminal_updates
@@ -25,8 +27,6 @@ from codexdeck.models import (
     TerminalSessionSummary,
 )
 
-MAX_TERMINAL_BYTES = 2 * 1024 * 1024
-MAX_TERMINAL_CHUNKS = 4_000
 MAX_TERMINALS_PER_SESSION = 16
 MAX_GLOBAL_TERMINAL_BYTES = 16 * 1024 * 1024
 MAX_TERMINAL_DEDUPE_SCOPES_PER_SESSION = 32
