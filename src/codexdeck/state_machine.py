@@ -37,13 +37,12 @@ from codexdeck.state_dedupe import DEDUPE_FILTER_BITS, BoundedDedupeFilter
 from codexdeck.state_ingress import IngestionMixin
 from codexdeck.state_kinds import (
     AXIS_BASELINE_KINDS,
-    NON_SEMANTIC_KINDS,
     TERMINAL_KINDS,
 )
 from codexdeck.state_kinds import PROGRESS_KINDS as PROGRESS_KINDS
 from codexdeck.state_observation import ObservationMixin
 from codexdeck.state_summaries import SummaryDerivationMixin
-from codexdeck.state_turn import TurnDerivationContext, TurnMixin
+from codexdeck.state_turn import TurnMixin
 
 MAX_MUTABLE_STREAM_IDENTITIES_PER_SESSION = 32
 
@@ -596,65 +595,6 @@ class SessionStateMachine(ObservationMixin, IngestionMixin, TurnMixin, AxisDeriv
                 ),
             )
         return findings
-
-    def _derive_recovery_axis(
-        self,
-        state: SessionHealth,
-        context: TurnDerivationContext,
-    ) -> None:
-        relevant = context.relevant
-        task_terminal = context.task_terminal
-        recovery_events = relevant
-        if task_terminal and not context.current_turn:
-            recovery_events = [
-                event for event in relevant if event.timestamp > task_terminal.timestamp
-            ]
-        candidates = [
-            event
-            for event in (
-                self._latest(recovery_events, "RECONNECTING"),
-                self._latest(recovery_events, "TRANSPORT_FALLBACK"),
-                self._latest(recovery_events, "RECOVERED"),
-            )
-            if event
-        ]
-        if candidates:
-            state.recovery = RecoveryState(max(candidates, key=lambda event: event.timestamp).kind)
-        if state.network.state.value == "SUSPECT" and state.recovery == RecoveryState.NONE:
-            state.recovery = RecoveryState.SUSPECT
-
-    @staticmethod
-    def _derive_protocol_uncertainty(
-        state: SessionHealth,
-        relevant: list[NormalizedEvent],
-    ) -> None:
-        semantic = [
-            event
-            for event in relevant
-            if (event.kind != "UNPARSED_PAYLOAD" and event.kind not in NON_SEMANTIC_KINDS)
-            or (
-                event.kind == "UNPARSED_PAYLOAD"
-                and event.metadata.get("semantic_scope") != "auxiliary"
-            )
-        ]
-        latest = semantic[-1] if semantic else None
-        if latest is None or latest.kind != "UNPARSED_PAYLOAD":
-            return
-        scope = str(latest.metadata.get("semantic_scope") or "lifecycle")
-        source_type = latest.unparsed.source_type if latest.unparsed is not None else "unknown"
-        state.protocol_uncertain = True
-        state.protocol_uncertainty_scope = scope
-        state.protocol_uncertainty_reason = (
-            f"最新协议记录 {source_type} 可能改变 {scope}；上一结论为 {state.phase}"
-        )
-        state.lifecycle_confidence = Confidence.LOW
-        state.lifecycle_provenance = latest.provenance
-        if scope == "attention":
-            state.attention_confidence = Confidence.LOW
-            state.attention_provenance = latest.provenance
-            state.phase = "协议不确定（可能等待交互）"
-        else:
-            state.phase = "协议状态不确定"
 
     def _derive_summaries(
         self,
