@@ -43,15 +43,13 @@ from codexdeck.xdg import cache_home, private_directory
 from codexdeck_management import thread_names
 
 from . import sessions_delete_journal, sessions_delete_recovery
+from .sessions_catalog import _rollout_metadata as _rollout_metadata
 from .sessions_catalog import (
-    SessionCatalog,
-    _read_forked_from_id,
-    _thread_rows,
     home_map,
     indexed_rollout,
 )
-from .sessions_catalog import _rollout_metadata as _rollout_metadata
 from .sessions_catalog import library_key as library_key
+from .sessions_catalog import load_sessions as load_sessions
 from .sessions_catalog import session_catalogs as session_catalogs
 from .sessions_catalog import session_files as session_files
 from .sessions_delete_guard import check_approval, raw_pointers, verified_paths
@@ -93,157 +91,6 @@ def read_libraries(homes, catalogs):
     # Each Home retains its own SQLite classification and original path spelling.
     return {home: load_sessions(home, catalog=catalogs[home])
             for home in homes if local_state_db(home) is not None}
-
-
-def load_sessions(codex_home: Path, *, catalog=None) -> tuple[Path, list[ThreadRecord], dict[str, list[str]], dict[str, list[str]]]:
-    """Load and classify all threads from state_*.sqlite.
-
-    Returns (state_db_path, threads, children_map, parents_map).
-    """
-    state_db = find_state_db(codex_home)
-    raw_rows, children_map, parents_map = _thread_rows(state_db)
-
-    files = session_files(codex_home) if catalog is None else catalog
-    # First pass: determine raw category & rollout file presence
-    provisional: dict[str, dict[str, Any]] = {}
-    main_ids: set[str] = set()
-    for row in raw_rows:
-        tid = row["id"]
-        rpath_str = row["rollout_path"] or ""
-        rpath, on_disk_archived = indexed_rollout(rpath_str, files.get(tid, []))
-        exists = rpath is not None
-        if exists and isinstance(files, SessionCatalog):
-            header = files.headers[rpath]
-            size = header.info.st_size
-            forked_from_id = header.fork
-        else:
-            size = rpath.stat().st_size if rpath is not None else 0
-            forked_from_id = _read_forked_from_id(rpath) if exists else None
-        archived = int(row["archived"] or 0)
-        tsrc = row["thread_source"] or ""
-        src_val = row["source"] or ""
-        attached_parent = row["attached_thread_parent_id"] or None
-
-        # Infer effective thread_source when DB column is NULL/empty (e.g. backfilled rollouts)
-        if not tsrc:
-            if "guardian_review" in src_val:
-                tsrc = "guardian_review"
-            elif src_val.startswith('{"subagent"'):
-                tsrc = "subagent"
-            elif attached_parent:
-                tsrc = "tui_side_chat"
-            else:
-                tsrc = "user"
-
-        if not exists and tid not in files:
-            cat = "ghost"
-        elif on_disk_archived is True or (on_disk_archived is None and archived == 1):
-            cat = "archived"
-        elif tsrc == "guardian_review":
-            cat = "review"
-        elif tsrc == "tui_side_chat" or (attached_parent and tsrc != "user"):
-            cat = "sidechat"
-        elif not exists:
-            cat = "ghost"
-        elif tsrc == "user":
-            cat = "main"
-            main_ids.add(tid)
-        elif tsrc == "subagent":
-            cat = "subagent"
-        else:
-            cat = "other"
-
-        provisional[tid] = {
-            "row": row,
-            "path": str(rpath) if rpath else rpath_str,
-            "exists": exists,
-            "size": size,
-            "category": cat,
-            "attached_parent": attached_parent,
-            "forked_from_id": forked_from_id,
-        }
-
-    # BFS from each active main session over thread_spawn_edges to mark protected active subagents
-    root_main_for: dict[str, str] = {}
-    protected_subagent_ids: set[str] = set()
-    for mid in main_ids:
-        queue = deque(children_map.get(mid, ()))
-        visited: set[str] = {mid}
-        while queue:
-            cid = queue.popleft()
-            if cid in visited:
-                continue
-            visited.add(cid)
-            info = provisional.get(cid)
-            if info is not None and info["category"] == "subagent":
-                protected_subagent_ids.add(cid)
-                root_main_for.setdefault(cid, mid)
-            for nxt in children_map.get(cid, ()):
-                if nxt not in visited:
-                    queue.append(nxt)
-
-    # Walk UPWARD along forked_from_id from every protected active session to find fork ancestors
-    fork_protected_by: dict[str, set[str]] = {}
-    seed_ids = list(main_ids) + [
-        tid for tid, info in provisional.items() if info["category"] == "other"
-    ] + list(protected_subagent_ids)
-    for seed in seed_ids:
-        seed_info = provisional[seed]
-        # Attribute dependency to the active main session name (or root_main if subagent)
-        owner_id = root_main_for.get(seed, seed)
-        owner_row = provisional[owner_id]["row"]
-        owner_label = owner_row["name"] or owner_id[:12]
-
-        cur = seed_info["forked_from_id"]
-        seen_chain: set[str] = {seed}
-        while cur and cur not in seen_chain:
-            seen_chain.add(cur)
-            if cur in provisional:
-                anc_cat = provisional[cur]["category"]
-                if anc_cat not in {"main", "subagent", "other"}:
-                    fork_protected_by.setdefault(cur, set()).add(owner_label)
-                cur = provisional[cur]["forked_from_id"]
-            else:
-                break
-
-    records: list[ThreadRecord] = []
-    for row in raw_rows:
-        tid = row["id"]
-        info = provisional[tid]
-        cat = info["category"]
-        dep_owners = tuple(sorted(fork_protected_by.get(tid, ())))
-        if dep_owners and cat not in {"main", "subagent", "other"}:
-            cat = "fork_ancestor"
-        protected = cat in {"main", "other", "fork_ancestor"} or tid in protected_subagent_ids
-        records.append(
-            ThreadRecord(
-                id=tid,
-                rollout_path=info["path"],
-                created_at=int(row["created_at"] or 0),
-                updated_at=int(row["updated_at"] or 0),
-                source=row["source"] or "",
-                cwd=row["cwd"] or "",
-                title=row["title"] or "",
-                tokens_used=int(row["tokens_used"] or 0),
-                archived=int(row["archived"] or 0),
-                archived_at=row["archived_at"],
-                agent_nickname=row["agent_nickname"],
-                agent_role=row["agent_role"],
-                thread_source=row["thread_source"],
-                name=row["name"],
-                is_pinned=int(row["is_pinned"] or 0),
-                attached_thread_parent_id=info["attached_parent"],
-                rollout_exists=info["exists"],
-                rollout_size=info["size"],
-                category=cat,
-                parent_ids=tuple(parents_map.get(tid, ())),
-                root_main_id=root_main_for.get(tid),
-                forked_from_id=info["forked_from_id"],
-                fork_protected_by=dep_owners,
-                protected=protected,
-            )
-        )
-    return state_db, records, children_map, parents_map
 
 
 def collect_descendant_subagents(
