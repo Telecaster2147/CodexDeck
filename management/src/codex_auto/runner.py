@@ -329,14 +329,24 @@ def _resume_args(failure: QuotaFailure, source: Path, target: Path) -> list[str]
     except ValueError:
         return None
     pattern = f"rollout-*-{thread_id}.jsonl"
+    source_root = source / "sessions"
+    target_root = target / "sessions"
+    shared_root = source_root.resolve()
     source_files = {
-        path.resolve() for path in (source / "sessions").rglob(pattern) if path.is_file()
+        path.resolve() for path in shared_root.rglob(pattern) if path.is_file()
     }
-    target_files = {
-        path.resolve() for path in (target / "sessions").rglob(pattern) if path.is_file()
-    }
-    if len(source_files) != 1 or source_files != target_files:
+    if len(source_files) != 1:
         return None
+    if target_root.resolve() == shared_root:
+        path = next(iter(source_files))
+        if source_root.resolve() != shared_root or not path.is_file():
+            return None
+    else:
+        target_files = {
+            path.resolve() for path in target_root.rglob(pattern) if path.is_file()
+        }
+        if source_files != target_files:
+            return None
     return ["--cd", str(failure.cwd), "resume", thread_id]
 
 

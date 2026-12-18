@@ -184,10 +184,16 @@ def ensure_cwd_trust(binary: str, home: Path, cwd: Path) -> None:
 
 
 def _missing_approvals(approved: set[Path], projects: dict) -> list[Path]:
+    denied = {
+        Path(key).resolve() for key, project in projects.items()
+        if isinstance(project, dict) and project.get("trust_level") == "untrusted"
+        and Path(key).is_absolute()
+    }
     return [
         path
         for path in sorted(approved)
-        if _decision(projects, (path,)) is None and not _denied(projects, path)
+        if _decision(projects, (path,)) is None
+        and not any(path.is_relative_to(parent) for parent in denied)
     ]
 
 
@@ -201,8 +207,10 @@ def sync_project_trust(binary: str) -> None:
         except (OSError, ValueError):
             continue
 
-    approved: set[Path] = set()
-    denied: set[Path] = set()
+    # Deduplicate repeated config keys before hitting the filesystem. Resolve
+    # again on every preflight so a changed denial cannot leak across handoffs.
+    trusted_keys: set[Path] = set()
+    denied_keys: set[Path] = set()
     for projects in homes.values():
         for key, project in projects.items():
             if not isinstance(project, dict):
@@ -212,16 +220,19 @@ def sync_project_trust(binary: str) -> None:
                 continue
             level = project.get("trust_level")
             if level == "untrusted":
-                denied.add(path.resolve())
-            elif level == "trusted" and path.is_dir():
-                approved.add(path.resolve())
+                denied_keys.add(path)
+            elif level == "trusted":
+                trusted_keys.add(path)
+    denied = {path.resolve() for path in denied_keys}
+    approved = {path.resolve() for path in trusted_keys if path.is_dir()}
     # An explicit conflicting denial is never spread as an approval.
     approved = {
         path for path in approved if not any(path.is_relative_to(parent) for parent in denied)
     }
 
+    ordered = sorted(approved)
     for home, local in homes.items():
-        missing = _missing_approvals(approved, local)
+        missing = [path for path in ordered if _decision(local, (path,)) is None]
         if not missing:
             continue
         try:
