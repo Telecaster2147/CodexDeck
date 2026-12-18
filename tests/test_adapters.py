@@ -15,9 +15,6 @@ from tests.test_rollout_reader import RolloutTests as _RolloutTests
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from codexdeck.codex.ingress import (  # noqa: E402
-    MAX_INGRESS_BYTES_PER_TICK,
-)
 from codexdeck.codex.paths import resolve_instance  # noqa: E402
 from codexdeck.codex.processes import ProcessDiscovery  # noqa: E402
 from codexdeck.codex.rollout import (  # noqa: E402
@@ -727,51 +724,6 @@ class StateStoreTests(unittest.TestCase):
 
 
 class RolloutTests(_RolloutTests):
-
-    def test_parse_wall_budget_rewinds_before_unconsumed_record(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "rollout.jsonl"
-            path.write_text(
-                "".join(
-                    json.dumps(
-                        {
-                            "timestamp": index + 1,
-                            "type": "event_msg",
-                            "payload": {"type": "task_started", "turn_id": str(index)},
-                        }
-                    )
-                    + "\n"
-                    for index in range(3)
-                )
-            )
-            reader = RolloutReader()
-
-            with patch(
-                "codexdeck.codex.rollout.time.monotonic",
-                side_effect=[0.0, 0.0, 1.0, 1.0],
-            ):
-                limited = reader.read_with_activity(path)
-
-            self.assertEqual(limited.activity.record_count, 1)
-            self.assertTrue(limited.activity.budget_exceeded)
-            self.assertGreater(limited.activity.backlog_records_lower_bound, 0)
-            remainder = reader.read_with_activity(path)
-            self.assertEqual([item.source_timestamp for item in remainder.events], [2.0, 3.0])
-
-    def test_backlog_age_persists_until_source_is_caught_up(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "rollout.jsonl"
-            path.write_bytes(b"x" * (MAX_INGRESS_BYTES_PER_TICK * 3))
-            reader = RolloutReader()
-
-            with patch("codexdeck.codex.rollout.time.time", return_value=100.0):
-                first = reader.read_with_activity(path)
-            with patch("codexdeck.codex.rollout.time.time", return_value=110.0):
-                second = reader.read_with_activity(path)
-
-            self.assertEqual(first.activity.backlog_age_seconds, 0.0)
-            self.assertEqual(second.activity.backlog_age_seconds, 10.0)
-            self.assertGreater(second.activity.backlog_bytes, 0)
 
     def test_manual_compact_empty_task_is_detected_across_incremental_reads(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from codexdeck.codex.ingress import (
     MAX_INGRESS_BYTES_PER_TICK,
@@ -180,3 +181,48 @@ class RolloutTests(unittest.TestCase):
             self.assertLessEqual(hot_result.activity.bytes_read, MAX_INGRESS_BYTES_PER_TICK)
             self.assertGreater(hot_result.activity.backlog_bytes, 0)
             self.assertEqual([item.kind for item in ready_result.events], ["TURN_STARTED"])
+
+    def test_parse_wall_budget_rewinds_before_unconsumed_record(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "rollout.jsonl"
+            path.write_text(
+                "".join(
+                    json.dumps(
+                        {
+                            "timestamp": index + 1,
+                            "type": "event_msg",
+                            "payload": {"type": "task_started", "turn_id": str(index)},
+                        }
+                    )
+                    + "\n"
+                    for index in range(3)
+                )
+            )
+            reader = RolloutReader()
+
+            with patch(
+                "codexdeck.codex.rollout.time.monotonic",
+                side_effect=[0.0, 0.0, 1.0, 1.0],
+            ):
+                limited = reader.read_with_activity(path)
+
+            self.assertEqual(limited.activity.record_count, 1)
+            self.assertTrue(limited.activity.budget_exceeded)
+            self.assertGreater(limited.activity.backlog_records_lower_bound, 0)
+            remainder = reader.read_with_activity(path)
+            self.assertEqual([item.source_timestamp for item in remainder.events], [2.0, 3.0])
+
+    def test_backlog_age_persists_until_source_is_caught_up(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "rollout.jsonl"
+            path.write_bytes(b"x" * (MAX_INGRESS_BYTES_PER_TICK * 3))
+            reader = RolloutReader()
+
+            with patch("codexdeck.codex.rollout.time.time", return_value=100.0):
+                first = reader.read_with_activity(path)
+            with patch("codexdeck.codex.rollout.time.time", return_value=110.0):
+                second = reader.read_with_activity(path)
+
+            self.assertEqual(first.activity.backlog_age_seconds, 0.0)
+            self.assertEqual(second.activity.backlog_age_seconds, 10.0)
+            self.assertGreater(second.activity.backlog_bytes, 0)
