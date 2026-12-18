@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
-from test_rotation import THREAD
+from test_rotation import OBSERVED, THREAD, rotation, shared_rollout
 from test_rotation import rotation as rotation
 
-from codex_auto import runner
-from codex_auto.quota_events import QuotaFailure
+from codex_auto import cli, runner
+from codex_auto.quota_events import QuotaFailure, TurnEvents
+from codex_auto.rotation import RotationState
 
 
 @pytest.mark.parametrize("align_code", [0, 2])
@@ -77,3 +80,92 @@ def test_resume_checks_children_even_when_native_can_open_thread(tmp_path, monke
     )
     run.assert_called_once()
     assert run.call_args.args[0][-3:] == ["repair-spawn-index", THREAD, "-e"]
+
+
+@pytest.mark.parametrize("can_open_c", [True, False])
+def test_rotation_skips_resume_failures_without_marking_homes_blocked(
+    rotation, monkeypatch, capsys, can_open_c
+):
+    calls = []
+    shared_rollout()
+
+    def run(
+        binary, args, home, *, resume_goal=None, interrupted_turn=None, trust_source=None,
+        on_thread_opened=None, resume_model=None,
+    ):
+        assert resume_goal == (None if not calls else THREAD)
+        calls.append(home.name)
+        if home.name == ".codex":
+            return runner.EXHAUSTED, QuotaFailure(THREAD, Path.home(), None)
+        assert args[-2:] == ["resume", THREAD]
+        assert runner.active_home(cli.load_settings()).name == ".codex"
+        assert on_thread_opened is not None
+        on_thread_opened()
+        return 0, None
+
+    monkeypatch.setattr(runner, "_run_session", run)
+    monkeypatch.setattr(
+        runner, "_ensure_resume", lambda _binary, home, _failure: home.name == "c" and can_open_c
+    )
+    result = runner.run_rotation("/codex", ["prompt"], ".codex", "work")
+    assert result == (0 if can_open_c else runner.RESUME_FAILED)
+    assert calls == ([".codex", "c"] if can_open_c else [".codex"])
+    assert RotationState(rotation.path.parent).blocked == {".codex": None}
+    output = capsys.readouterr().err
+    assert "b 无法恢复共享会话" in output
+    assert runner.active_home(cli.load_settings()).name == ("c" if can_open_c else ".codex")
+    if can_open_c:
+        assert "切换到 c " in output and f"resume {THREAD}" in output
+        assert "codex-auto --auto-home c --cd " in output
+        assert str(Path.home() / ".multicodex/c") not in output
+
+
+@pytest.mark.parametrize("supported", [True, False])
+def test_rotation_passes_previous_model_only_when_supported(rotation, monkeypatch, capsys, supported):
+    shared_rollout()
+    calls = []
+
+    def run(_binary, args, home, **kwargs):
+        calls.append((home.name, args, kwargs.get("resume_model")))
+        if home.name == ".codex":
+            return runner.EXHAUSTED, QuotaFailure(
+                THREAD, Path.home(), None, model="older-model", effort="high"
+            )
+        return 0, None
+
+    def supports(_binary, env, model, effort):
+        assert env["CODEX_HOME"] == str(Path.home() / ".multicodex/b")
+        assert (model, effort) == ("older-model", "high")
+        return supported
+
+    monkeypatch.setattr(runner, "_run_session", run)
+    monkeypatch.setattr(runner, "_ensure_resume", lambda *args: True)
+    monkeypatch.setattr(runner, "supports_resume_model", supports)
+    assert runner.run_rotation("/codex", [], ".codex", "work") == 0
+    assert calls == [
+        (".codex", [], None),
+        ("b", ["--cd", str(Path.home()), "resume", THREAD],
+         ("older-model", "high") if supported else None),
+    ]
+    assert ("不支持 older-model / high" in capsys.readouterr().err) is not supported
+
+
+def test_quota_failure_carries_latest_model_for_the_active_thread():
+    events = TurnEvents()
+    params = {"threadId": THREAD}
+    events.client({"id": 1, "method": "thread/resume", "params": params})
+    events.server({
+        "id": 1, "result": {
+            "thread": {"id": THREAD, "cwd": "/work"}, "model": "default", "reasoningEffort": "low",
+        },
+    }, OBSERVED)
+    for thread, model in ((THREAD, "selected"), ("other-thread", "unrelated")):
+        events.server({
+            "method": "thread/settings/updated",
+            "params": {"threadId": thread, "threadSettings": {"model": model, "effort": "xhigh"}},
+        }, OBSERVED)
+    events.client({"id": 2, "method": "turn/start", "params": params})
+    failure = events.server(
+        {"id": 2, "error": {"message": "Your workspace is out of credits."}}, OBSERVED
+    )
+    assert (failure.model, failure.effort) == ("selected", "xhigh")
