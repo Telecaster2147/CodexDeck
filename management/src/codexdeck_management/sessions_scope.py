@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
+import stat as stat_mode
+import tempfile
+import tomllib
 from pathlib import Path
+from typing import Any
+
+from codexdeck.xdg import state_home
 
 
 def scan_codex_processes(codex_home: Path, proc_root: Path = Path("/proc")) -> list[tuple[int, str]]:
@@ -85,3 +93,74 @@ def scan_codex_homes(homes, proc_root: Path = Path("/proc")):
 
 def session_roots(home: Path) -> set[Path]:
     return {(home / name).resolve() for name in ("sessions", "archived_sessions")}
+
+
+def check_local_databases(home: Path) -> None:
+    config = home / "config.toml"
+    if os.environ.get("CODEX_SQLITE_HOME") or (
+        config.is_file() and "sqlite_home" in tomllib.loads(config.read_text(encoding="utf-8"))
+    ):
+        raise ValueError(f"请取消 SQLite 路径覆盖后操作：{home}")
+    paths = [*home.glob("state_*.sqlite*"), *home.glob("thread_history_*.sqlite*"),
+             *home.glob("goals_*.sqlite*"), home / "session_index.jsonl"]
+    for path in paths:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat_mode.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"索引和数据库必须是各 Home 的独立本地文件：{path}")
+
+
+def atomic_json(path: Path, value: Any) -> None:
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as stream:
+        staged = Path(stream.name)
+        try:
+            json.dump(value, stream, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+            staged.replace(path)
+        finally:
+            staged.unlink(missing_ok=True)
+
+
+SHARED_SESSION_DIRS = ("sessions", "archived_sessions")
+
+
+def linked_home_registry() -> Path:
+    return state_home() / "codex-sessions" / "linked-homes.json"
+
+
+def registered_homes() -> set[Path]:
+    try:
+        values = json.loads(linked_home_registry().read_text())
+    except FileNotFoundError:
+        return set()
+    if not isinstance(values, list) or any(not isinstance(path, str) or not Path(path).is_absolute()
+                                           for path in values):
+        raise ValueError("共享 Home 记录无效")
+    return {Path(path) for path in values if Path(path).is_dir() and not Path(path).is_symlink()}
+
+
+def managed_session_homes() -> list[Path]:
+    default = (Path.home() / ".codex").resolve()
+    root = Path.home() / ".multicodex"
+    if root.is_symlink():
+        raise ValueError("~/.multicodex 必须是实际目录")
+    children = (
+        sorted(path.resolve() for path in root.iterdir()
+               if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", path.name)
+               and path.is_dir() and not path.is_symlink())
+        if root.is_dir() else []
+    )
+    return [home for home in dict.fromkeys([default, *children, *sorted(registered_homes())]) if home.is_dir()]
+
+
+def require_idle_homes(homes: list[Path]) -> None:
+    busy = []
+    for home, running in scan_codex_homes(homes).items():
+        if running:
+            pids = ", ".join(str(pid) for pid, _ in running)
+            busy.append(f"{home}（PID {pids}）")
+    if busy:
+        raise RuntimeError("请先退出以下 Home 的 Codex：" + "、".join(busy))

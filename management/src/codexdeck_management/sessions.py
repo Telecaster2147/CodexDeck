@@ -39,7 +39,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from codexdeck.xdg import cache_home, private_directory, state_home
+from codexdeck.xdg import cache_home, private_directory
 
 from codexdeck_management import thread_names
 
@@ -47,6 +47,13 @@ from . import sessions_delete_journal, sessions_delete_recovery
 from .sessions_delete_guard import check_approval, raw_pointers, verified_paths
 from .sessions_guards import MaintenanceBusy, identity
 from .sessions_rollouts import RolloutHeader, read_rollout_header, rollout_version
+from .sessions_scope import SHARED_SESSION_DIRS as SHARED_SESSION_DIRS
+from .sessions_scope import atomic_json as atomic_json
+from .sessions_scope import check_local_databases as check_local_databases
+from .sessions_scope import linked_home_registry as linked_home_registry
+from .sessions_scope import managed_session_homes as managed_session_homes
+from .sessions_scope import registered_homes as registered_homes
+from .sessions_scope import require_idle_homes as require_idle_homes
 from .sessions_scope import scan_codex_homes as scan_codex_homes
 from .sessions_scope import scan_codex_processes
 from .sessions_scope import session_roots as session_roots
@@ -1214,23 +1221,6 @@ def prune_scopes(home: Path) -> list[Path]:
     return scopes
 
 
-def check_local_databases(home: Path) -> None:
-    config = home / "config.toml"
-    if os.environ.get("CODEX_SQLITE_HOME") or (
-        config.is_file() and "sqlite_home" in tomllib.loads(config.read_text(encoding="utf-8"))
-    ):
-        raise ValueError(f"请取消 SQLite 路径覆盖后操作：{home}")
-    paths = [*home.glob("state_*.sqlite*"), *home.glob("thread_history_*.sqlite*"),
-             *home.glob("goals_*.sqlite*"), home / "session_index.jsonl"]
-    for path in paths:
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
-            continue
-        if not stat_mode.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError(f"索引和数据库必须是各 Home 的独立本地文件：{path}")
-
-
 def filter_shared_targets(args: argparse.Namespace, targets: list[ThreadRecord], *,
                           scope=None) -> list[ThreadRecord]:
     home = args.codex_home
@@ -1344,18 +1334,6 @@ def recheck_deletion(args, targets):
     if (filter_shared_targets(probe, targets) != targets or probe.affected_homes != args.affected_homes
             or any(probe.review_owners.get(row.id) != args.review_owners.get(row.id) for row in targets)):
         raise RuntimeError("会话依赖或关联 Home 已变化，请重新预览。")
-
-
-def atomic_json(path: Path, value: Any) -> None:
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as stream:
-        staged = Path(stream.name)
-        try:
-            json.dump(value, stream, ensure_ascii=False)
-            stream.flush()
-            os.fsync(stream.fileno())
-            staged.replace(path)
-        finally:
-            staged.unlink(missing_ok=True)
 
 
 def execute_shared_deletions(home: Path, targets: list[ThreadRecord], *, before_commit=None) -> dict[str, Any]:
@@ -2799,9 +2777,6 @@ def _apply_alignment(args, scan, target_provider: str, provider_source: str) -> 
     return 0
 
 
-SHARED_SESSION_DIRS = ("sessions", "archived_sessions")
-
-
 def _session_tree(root: Path) -> list[Path]:
     if not root.exists():
         return []
@@ -2893,45 +2868,6 @@ def _install_session_links(plans: list[tuple[Path, Path, list[Path]]]) -> list[P
                 saved.rmdir()
                 saved.parent.rmdir()
     return backups
-
-
-def linked_home_registry() -> Path:
-    return state_home() / "codex-sessions" / "linked-homes.json"
-
-
-def registered_homes() -> set[Path]:
-    try:
-        values = json.loads(linked_home_registry().read_text())
-    except FileNotFoundError:
-        return set()
-    if not isinstance(values, list) or any(not isinstance(path, str) or not Path(path).is_absolute()
-                                           for path in values):
-        raise ValueError("共享 Home 记录无效")
-    return {Path(path) for path in values if Path(path).is_dir() and not Path(path).is_symlink()}
-
-
-def managed_session_homes() -> list[Path]:
-    default = (Path.home() / ".codex").resolve()
-    root = Path.home() / ".multicodex"
-    if root.is_symlink():
-        raise ValueError("~/.multicodex 必须是实际目录")
-    children = (
-        sorted(path.resolve() for path in root.iterdir()
-               if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", path.name)
-               and path.is_dir() and not path.is_symlink())
-        if root.is_dir() else []
-    )
-    return [home for home in dict.fromkeys([default, *children, *sorted(registered_homes())]) if home.is_dir()]
-
-
-def require_idle_homes(homes: list[Path]) -> None:
-    busy = []
-    for home, running in scan_codex_homes(homes).items():
-        if running:
-            pids = ", ".join(str(pid) for pid, _ in running)
-            busy.append(f"{home}（PID {pids}）")
-    if busy:
-        raise RuntimeError("请先退出以下 Home 的 Codex：" + "、".join(busy))
 
 
 def missing_session_ids(home: Path, catalog=None) -> set[str]:
