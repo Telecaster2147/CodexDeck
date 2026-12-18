@@ -460,3 +460,85 @@ const results = await Promise.all([
         )
         self.assertEqual(parser.pending_batch_evictions, 1)
         self.assertEqual(parser.pending_batch_eviction_reason, "pending_batch_limit")
+
+    def test_wrapper_output_fragments_keep_explicit_session_with_single_call(self) -> None:
+        parser = TerminalProtocolParser()
+        start = {
+            "type": "response_item",
+            "payload": {
+                "type": "custom_tool_call",
+                "call_id": "call-fragments",
+                "name": "exec",
+                "input": (
+                    "const r = await tools.exec_command({"
+                    'cmd:"python -m unittest discover -s tests -v"});'
+                    "text(r.output);"
+                    "if (r.session_id) text(`SESSION_ID=${r.session_id}`);"
+                ),
+            },
+        }
+        output = {
+            "type": "response_item",
+            "payload": {
+                "type": "custom_tool_call_output",
+                "call_id": "call-fragments",
+                "output": [
+                    {"type": "input_text", "text": "Script completed\nOutput:\n"},
+                    {"type": "input_text", "text": "test_core ... ok\n"},
+                    {"type": "input_text", "text": "SESSION_ID=73001"},
+                ],
+            },
+        }
+
+        parser.parse(start, "start", 1.0, "rollout")
+        updates = parser.parse(output, "output", 2.0, "rollout")
+
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0].process_id, "73001")
+        self.assertEqual(updates[0].status, "running")
+        self.assertEqual(updates[0].command, "python -m unittest discover -s tests -v")
+        self.assertIn("test_core ... ok", updates[0].output)
+        self.assertNotIn("SESSION_ID", updates[0].output)
+
+    def test_stateless_wrapper_fragments_keep_outer_call_and_transcript(self) -> None:
+        updates = extract_terminal_updates(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "custom_tool_call_output",
+                    "call_id": "call-fragments",
+                    "output": [
+                        {"type": "input_text", "text": "Script completed\nOutput:\n"},
+                        {"type": "input_text", "text": "test_core ... ok\n"},
+                        {"type": "input_text", "text": "SESSION_ID=73001"},
+                    ],
+                },
+            },
+            "output",
+            2.0,
+        )
+
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0].call_id, "call-fragments")
+        self.assertEqual(updates[0].process_id, "73001")
+        self.assertIn("test_core ... ok", updates[0].output)
+
+    def test_plain_json_command_output_is_not_a_background_result(self) -> None:
+        updates = extract_terminal_updates(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": "call-json",
+                    "output": (
+                        "Script completed\nWall time 0.1 seconds\nOutput:\n"
+                        '{"session_id": 42, "output": "application data"}'
+                    ),
+                },
+            },
+            "source",
+            1.0,
+        )
+
+        self.assertEqual(updates[0].process_id, "")
+        self.assertEqual(updates[0].status, "completed")
