@@ -178,3 +178,32 @@ class AppServerClient:
             if not chunk:
                 break
             self._buf.extend(chunk)
+
+    def _rpc(self, method: str, params: dict[str, Any], req_id: int | None = None) -> Any:
+        if req_id is None:
+            req_id = self._next_id
+            self._next_id += 1
+        self._send({"id": req_id, "method": method, "params": params})
+
+        deadline = time.monotonic() + self.timeout
+        while True:
+            line = self._readline_with_deadline(deadline, method)
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("id") == req_id:
+                if "error" in msg and msg["error"] is not None:
+                    err_obj = msg["error"]
+                    raise RuntimeError(
+                        f"RPC {method} 失败：{err_obj.get('message', err_obj)}"
+                    )
+                return msg.get("result")
+            self._record_notification(msg)
+
+    def delete_thread(self, thread_id: str) -> Any:
+        return self._rpc("thread/delete", {"threadId": thread_id})

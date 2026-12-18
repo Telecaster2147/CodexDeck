@@ -56,7 +56,7 @@ from .sessions_catalog import session_files as session_files
 from .sessions_delete_guard import check_approval, raw_pointers, verified_paths
 from .sessions_guards import MaintenanceBusy, identity
 from .sessions_rollouts import rollout_version
-from .sessions_rpc import AppServerClient as _AppServerClient
+from .sessions_rpc import AppServerClient as AppServerClient
 from .sessions_scope import SHARED_SESSION_DIRS as SHARED_SESSION_DIRS
 from .sessions_scope import atomic_json as atomic_json
 from .sessions_scope import check_local_databases as check_local_databases
@@ -170,44 +170,6 @@ def resolve_session_target(
     if len(all_hits) > 1:
         raise AmbiguousTargetError(query, all_hits)
     raise LookupError(f"未找到匹配的会话：'{query}'（可先运行 codex-sessions list --all 查看名称与 ID）。")
-
-
-class AppServerClient(_AppServerClient):
-    """Minimal JSON-RPC client for official `codex app-server`.
-
-    Uses raw unbuffered os.read() + explicit bytearray line buffer so select()
-    never starves on lines already buffered in Python's TextIOWrapper, and
-    drains stderr in a daemon thread so the 64 KB OS pipe buffer never deadlocks.
-    """
-
-    def _rpc(self, method: str, params: dict[str, Any], req_id: int | None = None) -> Any:
-        if req_id is None:
-            req_id = self._next_id
-            self._next_id += 1
-        self._send({"id": req_id, "method": method, "params": params})
-
-        deadline = time.monotonic() + self.timeout
-        while True:
-            line = self._readline_with_deadline(deadline, method)
-            if not line:
-                continue
-            try:
-                msg = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(msg, dict):
-                continue
-            if msg.get("id") == req_id:
-                if "error" in msg and msg["error"] is not None:
-                    err_obj = msg["error"]
-                    raise RuntimeError(
-                        f"RPC {method} 失败：{err_obj.get('message', err_obj)}"
-                    )
-                return msg.get("result")
-            self._record_notification(msg)
-
-    def delete_thread(self, thread_id: str) -> Any:
-        return self._rpc("thread/delete", {"threadId": thread_id})
 
 
 class ProgressReporter:
