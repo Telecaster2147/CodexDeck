@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from contextlib import closing
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -24,10 +24,6 @@ from codex_auto.home_wake import wake_skip_reason
 from codex_auto.homes import home_path
 from codex_auto.rotation import RotationState
 
-from .homes import (
-    home_ref,
-    verify_home,
-)
 from .page_help import show_quota_help
 from .panel_actions import HomeActionsMixin
 from .panel_common import CSS_PATH, Choice, ChoiceDialog
@@ -43,6 +39,9 @@ from .panel_data import compact_summary as compact_summary
 from .panel_detail import QuotaDetailMixin
 from .panel_layout import compose_workspace
 from .panel_membership import change_membership
+from .panel_query import BatchResult as BatchResult
+from .panel_query import QuotaQueryMixin, _view_scope
+from .panel_query import RowProgress as RowProgress
 from .panel_rows import QuotaRows
 from .panel_single import copy_path, wake_one
 from .panel_tabs import GroupTab, browse_menu, config_line, load_views, update_tabs
@@ -51,28 +50,7 @@ from .tasks import Task, busy, current, notify_busy, submit
 WAKE_CONFIRMATION_SECONDS = 120
 
 
-@dataclass
-class RowProgress:
-    label: str
-    reason: str = ""
-    changed: str = ""
-    expires_at: float | None = None
-
-
-@dataclass(frozen=True)
-class BatchResult:
-    confirmed: frozenset[str]
-    total: int
-    stopped: bool
-    wake_error: str | None = None
-    version: tuple[int, int] | None = None
-
-
-def _view_scope(view: quota.QuotaView) -> tuple[str | None, frozenset[str]]:
-    return view.group, frozenset(row.name for row in view.rows if row.in_scope)
-
-
-class QuotaPage(HomeActionsMixin, QuotaDetailMixin, Vertical):
+class QuotaPage(HomeActionsMixin, QuotaDetailMixin, QuotaQueryMixin, Vertical):
     CSS_PATH = CSS_PATH
     BINDINGS = [
         Binding("j", "cursor_down", "下一行", show=False),
@@ -546,55 +524,6 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, Vertical):
         if receipt:
             self._notice(receipt)
         self._show_detail()
-
-    def _refresh_one(self) -> None:
-        name = self._selected_name()
-        if not name or busy(self, lane="quota") or not self._rows[name].exists:
-            return
-        target = home_ref(name)
-
-        def query(task: Task) -> None:
-            config, _, _ = cli.parse_wrapper_args([], directory=self.directory)
-            binary = cli.resolve_real_codex(config["codex_bin"])
-            # Pin the selected directory through the read and cache commit.
-            with quota.quota_probe_lock(self.directory, stop=task.stop, wait=False) as acquired:
-                task.checkpoint()
-                if not acquired:
-                    raise quota.ProbeError("已有额度查询或 Home 操作正在进行，请稍后重试")
-                verify_home(target)
-                result = quota._refresh_home(
-                    binary, self.directory, name, stop=task.stop, verify_target=lambda: verify_home(target),
-                )
-                if result.reason:
-                    raise quota.ProbeError(result.reason)
-                # Single-Home probes never dispatch a wake or publish a batch receipt.
-
-        def finish(error: str = "") -> None:
-            self._query_running = False
-            if query_stopped(error):
-                self.refresh_page()
-                self._display_progress(name, RowProgress("查询已停止"))
-                self._notice(f"{name} · {translate_status('查询已停止', self._lang())}")
-                return
-            if not error:
-                self._progress.pop(name, None)
-                if self._batch_confirmed is not None:
-                    self._batch_confirmed = self._batch_confirmed.union({name})
-            self.refresh_page()
-            if error:
-                self._notice(f"{name} · {translate_status(error, self._lang())}", severity="warn")
-            else:
-                label = "Quota refreshed" if self._en() else "额度已刷新"
-                self._notice(f"{name} · {label}", severity="ok")
-
-        if submit(
-            self, "Check Home quota" if self._en() else "单个 Home 额度查询", query, lambda _: finish(),
-            cancellable=True, failed=finish, lane="quota",
-        ):
-            self._query_running = True
-            label = "Checking quota" if self._en() else "正在查询额度"
-            self._notice(f"{name} · {label}")
-            self._update_controls()
 
     def _confirm_wake(self) -> None:
         en = self._en()
