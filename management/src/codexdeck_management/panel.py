@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
-from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from time import monotonic
@@ -18,9 +16,8 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.widgets import Button, DataTable, Static
 
-from codex_auto import cli, quota
+from codex_auto import quota
 from codex_auto.constants import AUTO_DIR
-from codex_auto.home_wake import wake_skip_reason
 from codex_auto.homes import home_path
 from codex_auto.rotation import RotationState
 
@@ -30,7 +27,6 @@ from .panel_common import CSS_PATH, ChoiceDialog
 from .panel_data import (
     PanelConfig,
     norm_lang,
-    query_stopped,
     quota_summary,
     translate_blocker,
     translate_status,
@@ -524,119 +520,6 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, QuotaQueryMixin, Vertical):
         if receipt:
             self._notice(receipt)
         self._show_detail()
-
-    def _query(
-        self, task: Task, wake: bool, group: str | None, targets: tuple[str, ...], *, en: bool = False,
-    ) -> BatchResult:
-        if not targets:
-            return BatchResult(frozenset(), 0, False)
-        state = RotationState(self.directory)
-        config, _, _ = cli.parse_wrapper_args([], directory=self.directory)
-        binary = cli.resolve_real_codex(config["codex_bin"])
-        confirmed: set[str] = set()
-        candidates = set()
-        skipped = {}
-        complete = 0
-        final_version = None
-        receipts: dict[str, quota.QuotaReceipt] = {}
-
-        def record_batch() -> None:
-            nonlocal final_version
-            quota.persist_quota_batch(
-                self.directory, f"group:{group}" if group is not None else "all",
-                len(confirmed), len(targets), interrupted=task.stop.is_set(),
-            )
-            final_version = self._batch_file_version()
-
-        try:
-            with closing(quota.refresh_quota(
-                binary, self.directory, list(targets), stop=task.stop, receipts=receipts,
-            )) as queried:
-                for name, result in queried:
-                    complete += 1
-                    if result.reason is None:
-                        confirmed.add(name)
-                    if result.wake:
-                        candidates.add(name)
-                    fresh = None
-                    committed = receipts.pop(name, None)
-                    if result.reason is None and committed is not None:
-                        fresh = committed.row
-                        if wake and not result.wake:
-                            skipped[name] = committed.wake_skip
-                    elif result.reason is None:
-                        state.load()
-                        entry = quota.load_snapshots(self.directory).get(name)
-                        if wake and not result.wake:
-                            skipped[name] = wake_skip_reason(entry)
-                        fresh = quota.quota_row(
-                            state, name, time.time(), entry,
-                            exists=True, in_scope=False,
-                        )
-                    if query_stopped(result.reason):
-                        progress = RowProgress("查询已停止")
-                    elif result.reason is not None:
-                        progress = RowProgress("查询失败", result.reason)
-                    else:
-                        progress = RowProgress(result.after)
-                    change = (
-                        f"{result.before} → {result.after}" if result.before != result.after else ""
-                    )
-                    receipt = (
-                        f"Quota check {complete}/{len(targets)} · confirmed {len(confirmed)}"
-                        if en
-                        else f"额度查询 {complete}/{len(targets)} · 已确认 {len(confirmed)}"
-                    )
-                    task.progress(receipt)
-                    task.post(
-                        self._display_progress, name,
-                        replace(progress, changed=change), fresh, receipt,
-                    )
-                    if complete == len(targets):
-                        record_batch()
-        except quota.ProbeError:
-            if not task.stop.is_set():
-                raise
-        finally:
-            stopped = task.stop.is_set()
-            if 0 < complete < len(targets):
-                record_batch()
-        wake_error = None
-        if wake and not stopped:
-            for name in targets:
-                if name in candidates:
-                    task.post(self._display_progress, name, RowProgress("唤醒候选"))
-                elif name in confirmed:
-                    task.post(
-                        self._display_progress, name, RowProgress("跳过唤醒", skipped[name]),
-                    )
-
-            def report(name: str, status: str, reason: str | None) -> None:
-                if query_stopped(reason):
-                    task.post(self._display_progress, name, RowProgress("查询已停止"))
-                    return
-                labels = {
-                    "pending": "待发送", "sent": "已发待核", "confirmed": "唤醒确认",
-                    "skipped": "跳过唤醒", "failed": "唤醒失败",
-                }
-                label = labels.get(status, status)
-                task.progress(f"{name} · {translate_status(label, 'en' if en else 'zh')}")
-                task.post(self._display_progress, name, RowProgress(label, reason or ""))
-
-            ordered = [name for name in targets if name in candidates]
-            if ordered:
-                try:
-                    scope_options = {} if group is None else {"group": group}
-                    quota.wake_quota(
-                        binary, self.directory, ordered, stop=task.stop, on_progress=report,
-                        **scope_options,
-                    )
-                except (OSError, ValueError, RuntimeError) as error:
-                    wake_error = str(error)
-        return BatchResult(
-            frozenset(confirmed), len(targets), stopped or task.stop.is_set(),
-            wake_error, final_version,
-        )
 
     def _stop_query(self) -> None:
         if self._query_running and (task := current(self)) is not None:
