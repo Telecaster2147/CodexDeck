@@ -109,6 +109,7 @@ def test_real_tab_handoff(tmp_path, count, mode):
     goal = mode == "goal"
     queue = (b"ALPHA", b"BETA", b"GAMMA")[:count]
     failures = 2 if count == 3 and not goal else 1
+    draft_turn = threading.Event()
     resumed = threading.Event()
     finish = threading.Event()
     screen = bytearray()
@@ -137,6 +138,16 @@ def test_real_tab_handoff(tmp_path, count, mode):
             elif queue and (tmp_path / "events").read_text().count("failed ") == failures:
                 resumed.set()
                 finish.wait(15)
+                # An active Goal starts new turns continuously. Keep the next
+                # automatic turn open so Enter cannot race a turn boundary.
+                if goal and not draft_turn.is_set():
+                    events = (tmp_path / "events").read_text()
+                    if " GAMMA" in events and "turn/completed" in events.rsplit(" GAMMA", 1)[1]:
+                        draft_turn.set()
+                        for _ in range(100):
+                            if " DRAFT" in (tmp_path / "events").read_text():
+                                break
+                            time.sleep(.05)
             time.sleep(.45)
             event("response.output_item.done", item={
                 "type": "message", "id": "msg_fixture", "role": "assistant",
@@ -258,7 +269,15 @@ env_key="FIXTURE_KEY"
             expected_text = " " + queue[-1].decode() if queue else " continue"
             if expected_text in (tmp_path / "events").read_text():
                 break
-        pump(2)
+        if goal:
+            for _ in range(80):
+                pump(.1)
+                if draft_turn.is_set():
+                    break
+            assert draft_turn.is_set()
+            pump(.3)
+        else:
+            pump(2)
         if queue and mode != "edit":
             assert "DRAFT" not in (tmp_path / "events").read_text()
             os.write(master, b"\r")
@@ -280,6 +299,16 @@ env_key="FIXTURE_KEY"
             assert f"turn/started {thread}" in lines[lines.index(f"home {folder}"):first]
         assert lines.count(f"activate {thread} active") == int(goal)
         assert actual == ["FIRST", *expected], lines
+        if goal:
+            [rollout] = (home / "sessions").rglob(f"*{thread}.jsonl")
+            durable = []
+            for line in rollout.read_text().splitlines():
+                record = json.loads(line)
+                item = record.get("payload", {})
+                if record["type"] == "response_item" and item.get("role") == "user":
+                    durable.extend(part["text"] for part in item["content"]
+                                   if part.get("text") in {"FIRST", *queued})
+            assert durable == ["FIRST", *queued]
         assert len([s for s in lines if s.startswith("failed ")]) == failures
         assert [s for s in lines if s.startswith("home ")] == (
             ["home .codex", "home b", "home c"] if failures == 2 else ["home .codex", "home b"]
