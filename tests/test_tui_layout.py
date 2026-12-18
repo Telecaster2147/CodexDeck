@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from rich.cells import cell_len
 from textual.app import ComposeResult
+from textual.command import CommandPalette
 from textual.filter import NoColor
 from textual.widgets import ContentSwitcher, DataTable, Input, ListView, RichLog, Static
 
@@ -289,3 +290,90 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(scroll.virtual_size.height, scroll.size.height)
             await pilot.press("escape")
             self.assertEqual(len(narrow.screen_stack), 1)
+
+    async def test_zooming_navigation_keeps_the_session_list_visible(self) -> None:
+        snapshot = make_snapshot(2)
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            self.assertTrue(app.ENABLE_COMMAND_PALETTE)
+            await pilot.press("ctrl+p")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, CommandPalette)
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(len(app.screen_stack), 1)
+
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(app.theme, "codexdeck-blue")
+
+            session_list = app.query_one("#session-list", ListView)
+            session_list.focus()
+            await pilot.press("z")
+            await pilot.pause()
+
+            self.assertEqual(app.zoom_mode, "navigation")
+            self.assertTrue(app.screen.has_class("zoom-navigation"))
+            self.assertGreater(app.query_one("#navigation").size.width, 80)
+            self.assertGreater(session_list.size.height, 0)
+            self.assertFalse(app.query_one("#inspector").display)
+
+            await pilot.press("z")
+            await pilot.pause()
+            self.assertEqual(app.zoom_mode, "")
+            self.assertTrue(app.query_one("#inspector").display)
+
+            await pilot.press("2")
+            app.query_one("#terminal-panel").focus()
+            await pilot.press("z")
+            await pilot.pause()
+            self.assertEqual(app.zoom_mode, "inspector")
+            self.assertTrue(app.screen.has_class("zoom-inspector"))
+            self.assertGreater(app.query_one("#inspector").size.width, 0)
+            self.assertIn("已放大", str(app.query_one("#shortcut-status", Static).render()))
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(app.zoom_mode, "")
+            self.assertFalse(app.screen.has_class("zoom-inspector"))
+            self.assertIn("已恢复", str(app.query_one("#shortcut-status", Static).render()))
+
+            session_list.focus()
+            await pilot.press("z")
+            await pilot.resize_terminal(80, 24)
+            await pilot.pause()
+            self.assertTrue(app.compact)
+            self.assertEqual(app.zoom_mode, "")
+            self.assertFalse(app.screen.has_class("zoom-navigation"))
+
+    async def test_footer_changes_with_focus_and_active_page(self) -> None:
+        snapshot = make_snapshot(1)
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            footer = app.query_one(ShortcutFooter)
+            rendered = " ".join(str(item.render()) for item in footer.query(".shortcut-key"))
+            self.assertIn("Enter 打开", rendered)
+            self.assertIn("会话", str(footer.query_one(".shortcut-mode").render()))
+            quit_key = footer.query_one(".shortcut-quit")
+            self.assertEqual(str(quit_key.render()), "q 退出")
+            self.assertEqual(quit_key.region.right, footer.region.right)
+
+            await pilot.press("3")
+            await pilot.pause()
+            rendered = " ".join(str(item.render()) for item in footer.query(".shortcut-key"))
+            self.assertIn("n/N 匹配", rendered)
+            self.assertNotIn("palette", rendered.lower())
+            self.assertEqual(len(footer.query(".shortcut-quit")), 1)
+
+            help_key = next(
+                item
+                for item in footer.query(".shortcut-key")
+                if getattr(item, "trigger", "") == "question_mark"
+            )
+            await pilot.click(help_key)
+            await pilot.pause()
+            self.assertEqual(len(app.screen_stack), 2)
+            await pilot.press("escape")
