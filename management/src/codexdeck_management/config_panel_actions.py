@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from textual.widgets import Checkbox, Input, Select
+from textual.widgets import Checkbox, Input, Select, Static
 
 from codex_auto import config_edit, config_sync
 from codex_auto.config_fields import GROUPS
@@ -208,6 +208,60 @@ class ConfigActionsMixin:
 
         def work(_task: Any) -> config_edit.EditPlan:
             return config_edit.preview_edit(directory, field_key, parsed, targets)
+
+        def done(plan: config_edit.EditPlan) -> None:
+            self._edit_plan = plan
+            self._working = False
+            self._render_detail(reset_inputs=False)
+            self._set_status("edit_noop" if plan.no_op else "edit_preview_ready")
+            self._controls()
+            self.call_after_refresh(self._scroll_widget_into_view, "#config-edit-preview-box")
+
+        self._run(work, done, lane="read")
+
+    def _apply_edit(self) -> None:
+        if self._edit_plan is None or self._edit_plan.no_op:
+            return
+        plan, self._edit_plan = self._edit_plan, None
+        directory = self.directory
+
+        def work(_task: Any) -> config_edit.ConfigSnapshot:
+            config_edit.apply_edit(plan)
+            return config_edit.inspect_homes(directory, GROUPS)
+
+        def done(snap: config_edit.ConfigSnapshot) -> None:
+            self._snapshot = snap
+            self._clear_edit_preview()
+            self._plan = None
+            self._resolutions.pop(plan.field, None)
+            self._source_picks.pop(plan.field, None)
+            self._conflict_options.pop(plan.field, None)
+            sync_box = self.query_one("#config-sync-preview", Static)
+            if str(sync_box.content) and str(sync_box.content) != self._text("sync_preview_empty"):
+                sync_box.add_class("stale")
+            self._sync_target_options()
+            self._rebuild_table(preserve_selection=True)
+            self._render_detail()
+            self._working = False
+            self._set_status("edit_applied")
+            self._controls()
+
+        self._run(work, done, lane="exclusive")
+
+    def _preview_sync_from_source(self) -> None:
+        row = self._current_row()
+        if row is None or self._snapshot is None:
+            return
+        source = self._selected_source_for(row.key)
+        if not isinstance(source, str):
+            return
+        targets = None if self._edit_target == _ALL_TARGETS else (self._edit_target,)
+        directory = self.directory
+        field_key = row.key
+        self._edit_plan = None
+
+        def work(_task: Any) -> config_edit.EditPlan:
+            return config_edit.preview_copy_from_home(directory, field_key, source, targets)
 
         def done(plan: config_edit.EditPlan) -> None:
             self._edit_plan = plan
