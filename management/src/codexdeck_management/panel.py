@@ -45,7 +45,7 @@ from .panel_query import RowProgress as RowProgress
 from .panel_rows import QuotaRows
 from .panel_single import copy_path, wake_one
 from .panel_tabs import GroupTab, browse_menu, config_line, load_views, update_tabs
-from .tasks import Task, busy, current, notify_busy, submit
+from .tasks import Task, current, submit
 
 WAKE_CONFIRMATION_SECONDS = 120
 
@@ -524,91 +524,6 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, QuotaQueryMixin, Vertical):
         if receipt:
             self._notice(receipt)
         self._show_detail()
-
-    def _start_query(self, wake: bool) -> None:
-        en = self._en()
-        if busy(self, lane="quota"):
-            notify_busy(self)
-            return
-        if self._view is None:
-            self._notice("Loading Homes" if en else "正在加载 Home", severity="warn")
-            return
-        scope = _view_scope(self._view)
-        group = self._view.group
-        targets = tuple(row.name for row in self._view.rows if row.exists and row.in_scope)
-        if self._view.issue or not targets:
-            self._notice("No targets" if en else "无可查询目标，请选择有效的组或全部 Home", severity="warn")
-            return
-        self._query_target = f"{group or ('All' if en else '全部')} ({len(targets)})"
-        update_tabs(self)
-        self._query_running = True
-        self._progress.clear()
-        for row in self._rows.values():
-            self._update_row_cells(row)
-
-        def finished(result: BatchResult) -> None:
-            self._query_running = False
-            self._query_target = ""
-            current_version = self._batch_file_version()
-            is_current = result.version is not None and result.version == current_version
-            if is_current:
-                self._batch_version = result.version
-                self._batch_confirmed = result.confirmed
-                self._batch_scope = scope
-            for progress in self._progress.values():
-                progress.changed = ""
-            self.refresh_page()
-            en_now = self._en()
-            if result.stopped:
-                label = translate_status("查询已停止", self._lang())
-                sev = ""
-            elif len(result.confirmed) != result.total:
-                label = "Partial query complete" if en_now else "部分查询完成"
-                sev = "warn"
-            elif result.total:
-                label = "Query complete" if en_now else "查询完成"
-                sev = "ok"
-            else:
-                label = "No Homes to probe" if en_now else "没有可查询的 Home"
-                sev = "warn"
-            label += " · " + (group or ("All" if en_now else "全部"))
-            if en_now:
-                err = translate_status(result.wake_error, "en") if result.wake_error else ""
-                suffix = f" · wake incomplete · {err}" if err else ""
-                self._notice(f"{label} · confirmed {len(result.confirmed)}/{result.total}{suffix}", severity=sev)
-            else:
-                suffix = f" · 唤醒未完成 · {result.wake_error}" if result.wake_error else ""
-                self._notice(f"{label} · 已确认 {len(result.confirmed)}/{result.total}{suffix}", severity=sev)
-
-        def failed(message: str) -> None:
-            self._query_running = False
-            self._query_target = ""
-            self.refresh_page()
-            if query_stopped(message):
-                self._notice(translate_status("查询已停止", self._lang()))
-                return
-            prefix = "Query failed" if self._en() else "查询未完成"
-            self._notice(f"{prefix} · {translate_status(message, self._lang())}", severity="error")
-
-        task_title = (
-            ("Quota query & wake" if wake else "Quota query")
-            if en
-            else ("额度查询并唤醒" if wake else "额度查询")
-        )
-        started = submit(
-            self, task_title,
-            lambda task: self._query(task, wake, group, targets, en=en),
-            finished, cancellable=True, failed=failed, lane="quota",
-        )
-        self._query_running = started
-        if not started:
-            self._query_target = ""
-            update_tabs(self)
-        if started:
-            self._notice(
-                "Querying · preserving previous totals" if en else "正在查询 · 保留上次合计",
-            )
-        self._update_controls()
 
     def _query(
         self, task: Task, wake: bool, group: str | None, targets: tuple[str, ...], *, en: bool = False,
