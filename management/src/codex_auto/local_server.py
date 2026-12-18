@@ -108,15 +108,6 @@ def _decode(data: bytes | str) -> dict:
 class ResumeGoal(_ResumeGoal):
     """Resume a quota-limited Goal or continue a confirmed interrupted turn."""
 
-    def reconnect_lookup(self, active: str | None) -> dict | None:
-        """A transport reconnect may omit the usual startup Goal read."""
-        if (not self.thread_id or active != self.thread_id or not self.resumed
-                or not self.idle or self.lookup_id is not None or self.pending_pause):
-            return None
-        self.lookup_id = self.reconnect_id
-        return {"id": self.reconnect_id, "method": "thread/goal/get",
-                "params": {"threadId": active}}
-
     def server(self, message: dict) -> tuple[dict | None, dict | None]:
         response_id = message.get("id")
         if response_id == self.reminder_id:

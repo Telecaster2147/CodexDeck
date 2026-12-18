@@ -90,3 +90,12 @@ class ResumeGoal:
             "turn/interrupt",
         }:
             self.thread_id = None
+
+    def reconnect_lookup(self, active: str | None) -> dict | None:
+        """A transport reconnect may omit the usual startup Goal read."""
+        if (not self.thread_id or active != self.thread_id or not self.resumed
+                or not self.idle or self.lookup_id is not None or self.pending_pause):
+            return None
+        self.lookup_id = self.reconnect_id
+        return {"id": self.reconnect_id, "method": "thread/goal/get",
+                "params": {"threadId": active}}
