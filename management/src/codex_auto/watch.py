@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .constants import AUTO_DIR
 from .homes import home_label
-from .storage import latest_log_db
+from .storage import latest_log_db, log_sequence
 
 
 def boot_time() -> int:
@@ -59,6 +59,7 @@ class EventWatch:
         self.events: list[str] = []
         self.backlog: dict[str, tuple[str, int]] | None = None
         self.database = latest_log_db(home)
+        self.database_identity = None
         self.started_at = max(boot_time(), time.time() - 900)
 
     def queue(self, message: str, key: str) -> None:
@@ -108,20 +109,30 @@ class EventWatch:
         database = latest_log_db(self.home)
         if database is None:
             return False
-        if database != self.database:
-            self.database = database
-            self.last_log_id = 0
         try:
+            info = database.stat()
+            identity = (info.st_dev, info.st_ino)
+            if database != self.database or identity != self.database_identity:
+                self.database = database
+                self.database_identity = identity
+                self.last_log_id = 0
             with closing(
                 sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.2)
             ) as connection:
+                connection.execute("BEGIN")
+                upper = log_sequence(connection)
+                if upper is not None and upper < self.last_log_id:
+                    self.last_log_id = 0
                 rows = connection.execute(
                     "SELECT id, thread_id, feedback_log_body, ts FROM logs "
                     "WHERE id > ? AND ts >= ? AND target = 'codex_core::responses_retry' "
                     "ORDER BY id ASC LIMIT 100",
                     (self.last_log_id, self.started_at),
                 ).fetchall()
-            if rows:
+            if upper is not None and len(rows) < 100:
+                # A short read covers the entire transaction, including unrelated logs.
+                self.last_log_id = upper
+            elif rows:
                 self.last_log_id = rows[-1][0]
             for event_id, thread_id, body, stamp in rows:
                 body = str(body or "")
@@ -132,7 +143,7 @@ class EventWatch:
                         f"[{time.strftime('%H:%M:%S', time.localtime(stamp))}] CAPACITY event={event_id} model={label} thread={thread_id}",
                         f"capacity:{thread_id}:{label}",
                     )
-        except sqlite3.Error:
+        except (OSError, sqlite3.Error):
             return False
         return len(rows) == 100
 

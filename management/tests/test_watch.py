@@ -113,3 +113,33 @@ def test_repeated_notes_only_rescan_when_external_content_changes(tmp_path, monk
     assert b"expired" not in path.read_bytes()
     assert db.read_bytes() == b"native"
     assert (backup / "index").read_bytes() == b"backup"
+
+
+def test_watch_advances_past_unrelated_rows_and_resets_on_replacement(tmp_path, capsys):
+    from contextlib import closing
+
+    def seed(path, count, *, capacity):
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute(
+                "CREATE TABLE logs(id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id, "
+                "target, feedback_log_body, ts)"
+            )
+            db.executemany(
+                "INSERT INTO logs VALUES(NULL,'fixture',?,'serverOverloaded',unixepoch())",
+                [("codex_core::responses_retry" if capacity else "unrelated",)] * count,
+            )
+
+    path = tmp_path / "logs_1.sqlite"
+    seed(path, 300, capacity=False)
+    watch = EventWatch(tmp_path)
+    watch.poll()
+    assert watch.last_log_id == 300 and capsys.readouterr().out == ""
+
+    replacement = tmp_path / "replacement.sqlite"
+    seed(replacement, 101, capacity=True)
+    replacement.replace(path)
+    assert watch.capacity_events()
+    assert watch.last_log_id == 100
+    assert not watch.capacity_events()
+    assert watch.last_log_id == 101
+    assert "CAPACITY event=1" in watch.events[0]
