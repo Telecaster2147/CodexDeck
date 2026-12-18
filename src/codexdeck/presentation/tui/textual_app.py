@@ -30,7 +30,6 @@ from codexdeck.preferences import (
     load_preferences,
     preferences_path,
 )
-from codexdeck.presentation.attention import attention_queue
 from codexdeck.presentation.tui.activity import _timeline_line as _timeline_line
 from codexdeck.presentation.tui.activity import timeline_entries as timeline_entries
 from codexdeck.presentation.tui.controls import (
@@ -47,16 +46,10 @@ from codexdeck.presentation.tui.inspector import SessionInspector
 from codexdeck.presentation.tui.inspector import user_notice as user_notice
 from codexdeck.presentation.tui.monitor_navigation import MonitorNavigation
 from codexdeck.presentation.tui.navigation import (
-    NavigationItem,
     active_group_keys,
-    navigation_tree,
     session_counts,
-    session_is_visible,
     session_status,
     session_title,
-    thread_branch_key,
-    thread_workspace,
-    workspace_group_key,
 )
 from codexdeck.presentation.tui.navigation import session_hidden_label as session_hidden_label
 from codexdeck.presentation.tui.navigation import session_marker as session_marker
@@ -586,90 +579,6 @@ class CodexDeckApp(MonitorNavigation):
     def action_toggle_language(self) -> None:
         next_lang = "en" if self.language == "zh" else "zh"
         self._apply_live_preferences(replace(self.preferences, language=next_lang))
-
-    async def action_next_anomaly(self) -> None:
-        queue = attention_queue(
-            item for item in dashboard_sessions(self.snapshot)
-            if self.show_hidden or session_is_visible(item)
-        )
-        if not queue:
-            self._set_status_message(t("status.no_pending_sessions", self.language))
-            return
-        identities = [item.session for item in queue]
-        current = self.selected_session.session_identity if self.selected_session else None
-        index = (identities.index(current) + 1) % len(identities) if current in identities else 0
-        target = f"session:{queue[index].session.storage_key}"
-        list_view = self.query_one("#session-list", ListView)
-        if not any(
-            isinstance(item, NavigationItem) and item.key_value == target
-            for item in list_view.children
-        ):
-            identity = queue[index].session
-            instance = next(
-                (
-                    entry for entry in self.snapshot.instances
-                    if entry.instance_identity == identity.instance
-                ),
-                None,
-            )
-            if instance is None:
-                return
-            tree = navigation_tree(instance, self.show_hidden)
-            parents = tree.ancestors_of(identity.session_id)
-            self.expanded_threads.update(thread_branch_key(instance, parent) for parent in parents)
-            root_id = parents[-1] if parents else identity.session_id
-            workspace = thread_workspace(instance, tree, root_id, self.grouped, self.language)
-            self.collapsed.discard(workspace_group_key(instance.instance_id, workspace))
-            search = self.query_one("#search", Input)
-            if search.value:
-                search.value = ""
-            await self._rebuild_navigation()
-        for position, item in enumerate(list_view.children):
-            if isinstance(item, NavigationItem) and item.key_value == target:
-                list_view.index = position
-                item.scroll_visible()
-                self._select_item(item)
-                self.action_show_tab("activity")
-                self._set_status_message(
-                    t(
-                        "status.pending_progress",
-                        self.language,
-                        index=index + 1,
-                        total=len(queue),
-                    )
-                )
-                break
-
-    def _return_to_navigation(self) -> None:
-        if self.query_one("#detail-tabs", Tabs).active == "activity-tab":
-            self._remember_activity_scroll()
-        self.compact_detail = False
-        self.screen.remove_class("detail-open")
-        listing = self.query_one("#session-list", ListView)
-        self.screen.set_focus(listing, scroll_visible=False)
-        listing.scroll_to(y=self._navigation_scroll_y, animate=False, immediate=True, force=True)
-        self._update_shortcut_footer()
-
-    async def action_back(self) -> None:
-        if self.zoom_mode:
-            self._set_zoom("")
-            self._set_status_message(t("status.zoom_restored", self.language))
-            return
-        if (
-            (not self.compact or self.compact_detail)
-            and self.query_one("#detail-tabs", Tabs).active == "terminal-tab"
-            and self.query_one(TerminalPanel).back()
-        ):
-            return
-        search = self.query_one("#search", Input)
-        if search.has_focus:
-            search.value = ""
-            search.add_class("settled")
-            self.screen.set_focus(self.query_one("#session-list", ListView), scroll_visible=False)
-            self._update_shortcut_footer()
-            return
-        if self.compact and self.compact_detail:
-            self._return_to_navigation()
 
     def action_sample_now(self) -> None:
         if not self.sampling or self._monitor_closing:
