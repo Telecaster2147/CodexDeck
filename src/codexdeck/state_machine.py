@@ -41,7 +41,6 @@ from codexdeck.models import (
     RecoveryState,
     SessionHealth,
     SessionIdentity,
-    SilenceAssessment,
     SilenceState,
 )
 from codexdeck.reasons import derive_axis_reasons, evidence_timeline, reason_diagnosis
@@ -1228,124 +1227,6 @@ class SessionStateMachine(ObservationMixin, AxisDerivationMixin, SummaryDerivati
         self._derive_summaries(key, state, all_events, authoritative, pulse, now)
         self._derive_alerts(key, state, relevant, context.current_turn, now)
         return state
-
-    @staticmethod
-    def _silence_assessment(state: SessionHealth, now: float) -> SilenceAssessment:
-        pulse = state.observation
-        semantic_at = pulse.last_semantic_at or state.phase_since
-        if (
-            state.lifecycle
-            in {
-                LifecycleState.IDLE,
-                LifecycleState.COMPLETED,
-                LifecycleState.FAILED,
-                LifecycleState.ABORTED,
-            }
-            or semantic_at is None
-        ):
-            return SilenceAssessment(assessed_at=now)
-        silence_age = max(0.0, now - semantic_at)
-        evidence_age = (
-            max(0.0, now - pulse.last_evidence_at) if pulse.last_evidence_at is not None else None
-        )
-        if pulse.collector_stale:
-            return SilenceAssessment(
-                SilenceState.OBSERVER_BLIND,
-                pulse.collector_stale_reason or "监测证据不足",
-                now,
-                semantic_at,
-                pulse.last_evidence_at,
-                "warning",
-                Provenance("collector-health", Confidence.HIGH, derived=True, complete=False),
-            )
-        if silence_age < 30:
-            return SilenceAssessment(
-                SilenceState.NORMAL,
-                "最近仍有语义事件",
-                now,
-                semantic_at,
-                pulse.last_evidence_at,
-                "info",
-            )
-        recent_activity = evidence_age is not None and evidence_age <= 10
-        if recent_activity and pulse.last_evidence_at and pulse.last_evidence_at > semantic_at:
-            return SilenceAssessment(
-                SilenceState.QUIET_ACTIVE,
-                "暂无新语义事件，但进程仍有可观察活动",
-                now,
-                semantic_at,
-                pulse.last_evidence_at,
-                "info",
-                Provenance(
-                    pulse.last_evidence_source or "observation",
-                    Confidence.MEDIUM,
-                    derived=True,
-                ),
-            )
-        if (
-            state.lifecycle == LifecycleState.WAITING_RESPONSE
-            and state.network.state.value == "IDLE"
-            and not pulse.process_activity.active
-            and silence_age >= 30
-        ):
-            return SilenceAssessment(
-                SilenceState.WAITING_UPSTREAM,
-                "正在等待上游响应",
-                now,
-                semantic_at,
-                pulse.last_evidence_at,
-                "info",
-                Provenance("state-machine", Confidence.MEDIUM, derived=True),
-            )
-        thresholds: dict[LifecycleState, float] = {
-            LifecycleState.STARTING: 60,
-            LifecycleState.WAITING_RESPONSE: 90,
-            LifecycleState.GENERATING: 120,
-            LifecycleState.RUNNING_TOOL: 90,
-            LifecycleState.COMPACTING: 120,
-        }
-        threshold = thresholds.get(state.lifecycle, 120)
-        if pulse.silence_baseline_samples >= 3 and pulse.silence_p95_seconds is not None:
-            threshold = max(threshold, pulse.silence_p95_seconds * 1.5)
-        phase_age = max(0.0, now - (state.phase_since or semantic_at))
-        if phase_age >= threshold and pulse.quiet_full_samples >= 2:
-            severe_thresholds: dict[LifecycleState, float] = {
-                LifecycleState.STARTING: 180,
-                LifecycleState.WAITING_RESPONSE: 180,
-                LifecycleState.GENERATING: 300,
-                LifecycleState.RUNNING_TOOL: 240,
-                LifecycleState.COMPACTING: 300,
-            }
-            severe_threshold = severe_thresholds.get(state.lifecycle, 300)
-            if pulse.silence_baseline_samples >= 3 and pulse.silence_p95_seconds is not None:
-                severe_threshold = max(severe_threshold, pulse.silence_p95_seconds * 3)
-            return SilenceAssessment(
-                SilenceState.STALL_SUSPECT,
-                "疑似停滞，连续采样未发现 rollout、process、network 或 log 活动",
-                now,
-                semantic_at,
-                pulse.last_evidence_at,
-                "severe" if phase_age >= severe_threshold else "warning",
-                Provenance("silence-assessment", Confidence.MEDIUM, derived=True),
-            )
-        if silence_age >= 30:
-            return SilenceAssessment(
-                SilenceState.QUIET_UNKNOWN,
-                "内部阶段暂时不可见",
-                now,
-                semantic_at,
-                pulse.last_evidence_at,
-                "info",
-                Provenance("silence-assessment", Confidence.LOW, derived=True),
-            )
-        return SilenceAssessment(
-            SilenceState.NORMAL,
-            "语义事件暂时安静",
-            now,
-            semantic_at,
-            pulse.last_evidence_at,
-            "info",
-        )
 
     def _derive_alert(
         self,
