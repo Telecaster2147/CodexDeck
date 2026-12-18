@@ -25,7 +25,6 @@ from .i18n import (
     op_description,
     op_label,
     prune_hint,
-    state_label,
 )
 from .maintenance_guidance import next_steps, result_heading
 from .maintenance_history_view import HISTORY_TOOLS, RECOVERY_TOOL, history_lines, recovery_lines
@@ -33,6 +32,7 @@ from .maintenance_summary import _app_lang as _app_lang
 from .maintenance_summary import _is_monochrome as _is_monochrome
 from .maintenance_summary import _result_homes as _result_homes
 from .maintenance_summary import _theme_colors as _theme_colors
+from .maintenance_summary import status_text as status_text
 from .page_help import GuideDialog
 from .panel_common import MarkedCheckbox
 from .sessions import fmt_size
@@ -68,57 +68,6 @@ def _refresh_select_options(selector: Select, options: list[tuple[str, str]], ta
             selector.query_one("SelectCurrent").update(label)
         except NoMatches:
             pass
-
-
-def status_text(rows: list[dict], lang: str = "zh") -> str:
-    norm = normalize_lang(lang)
-    strings = MAINT[norm]
-    lines: list[str] = []
-    for row in rows:
-        lines.append(f"{op_label(row['op'], norm)} · {state_label(row['state'], norm)}")
-        if row.get("error"):
-            lines.append(row["error"])
-        result = row.get("result")
-        if isinstance(result, dict):
-            for key, label in (
-                ("deleted", strings["result_deleted"]),
-                ("saved", strings["result_saved"]),
-            ):
-                if key in result:
-                    value = result[key]
-                    if key == "saved":
-                        sign = "-" if value < 0 else ""
-                        value = f"{sign}{fmt_size(abs(value))}"
-                    lines.append(f"  {label}: {value}")
-            lines.extend(
-                f"  {strings['result_retained']} {path}" for path in result.get("retained", [])
-            )
-            if row["op"] == "vacuum":
-                lines.extend(
-                    f"  {item['path']} · {item['error']}"
-                    for item in result.get("targets", []) if item.get("error")
-                )
-            else:
-                for item in result.get("failed", []):
-                    tid = item.get("id", strings["session_fallback"])
-                    err = item.get("error", strings["failed_fallback"])
-                    lines.append(f"  {tid} · {err}")
-            if row["op"] in HISTORY_TOOLS:
-                lines.extend(f"  {line}" for line in history_lines(row["op"], result, norm))
-            elif row["op"] == RECOVERY_TOOL:
-                lines.extend(f"  {line}" for line in recovery_lines(result, norm))
-            else:
-                lines.extend(_result_homes(result.get("homes", []), strings["checked_ok"]))
-            remaining = result.get("remaining_candidates")
-            if remaining:
-                lines.append(f"  {strings['remaining_candidates']} {remaining['target_count']}")
-            lines.extend(
-                f"  {strings['remaining_confirmed']} {tid}"
-                for tid in result.get("remaining_confirmed_targets", [])
-            )
-        elif isinstance(result, list):
-            lines.extend(_result_homes(result, strings["checked_ok"]))
-    return "\n".join(lines)
 
 
 def describe(plan: dict, lang: str = "zh") -> str:
