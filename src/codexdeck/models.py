@@ -10,103 +10,23 @@ from typing import Any
 
 from codexdeck.codex.thread_relations import ThreadAncestor, ThreadRelation
 from codexdeck.immutable import PublishedGuard
+from codexdeck.model_evidence import RUNNING_TERMINAL_STATUSES as RUNNING_TERMINAL_STATUSES
 from codexdeck.model_evidence import AlertStatus as AlertStatus
 from codexdeck.model_evidence import AttentionState as AttentionState
 from codexdeck.model_evidence import AxisCompleteness as AxisCompleteness
+from codexdeck.model_evidence import CapabilityMode as CapabilityMode
+from codexdeck.model_evidence import CapabilityStatus as CapabilityStatus
 from codexdeck.model_evidence import Confidence as Confidence
+from codexdeck.model_evidence import EvidenceCoverage as EvidenceCoverage
 from codexdeck.model_evidence import LifecycleState as LifecycleState
 from codexdeck.model_evidence import NetworkState as NetworkState
+from codexdeck.model_evidence import Provenance as Provenance
 from codexdeck.model_evidence import RecoveryState as RecoveryState
+from codexdeck.model_evidence import SessionCompleteness as SessionCompleteness
 from codexdeck.model_evidence import SilenceState as SilenceState
 from codexdeck.model_evidence import StringEnum as StringEnum
-
-
-@dataclass(frozen=True)
-class SessionCompleteness:
-    lifecycle: AxisCompleteness = field(default_factory=lambda: AxisCompleteness("lifecycle"))
-    attention: AxisCompleteness = field(default_factory=lambda: AxisCompleteness("attention"))
-    failure_recovery: AxisCompleteness = field(
-        default_factory=lambda: AxisCompleteness("failure_recovery")
-    )
-    terminal_ownership: AxisCompleteness = field(
-        default_factory=lambda: AxisCompleteness("terminal_ownership")
-    )
-    network: AxisCompleteness = field(default_factory=lambda: AxisCompleteness("network"))
-    silence: AxisCompleteness = field(default_factory=lambda: AxisCompleteness("silence"))
-
-    @property
-    def incomplete_axes(self) -> tuple[str, ...]:
-        return tuple(
-            item.axis
-            for item in (
-                self.lifecycle,
-                self.attention,
-                self.failure_recovery,
-                self.terminal_ownership,
-                self.network,
-                self.silence,
-            )
-            if not item.complete
-        )
-
-
-@dataclass(frozen=True)
-class EvidenceCoverage:
-    observed_at: float
-    source_epoch: str = ""
-    bootstrap_truncated: bool = False
-    gap_count: int = 0
-    generation_changed: bool = False
-    copy_truncated: bool = False
-    stream_uncertainty_count: int = 0
-    backlog_pending: bool = False
-    terminal_probe_complete: bool | None = None
-    network_probe_complete: bool | None = None
-    silence_probe_complete: bool | None = None
-
-
-class CapabilityMode(StringEnum):
-    DIRECT = "direct"
-    DERIVED = "derived"
-    UNAVAILABLE = "unavailable"
-
-
-class TerminalCapability(StringEnum):
-    FILE_TAIL = "FILE_TAIL"
-    POLL_TRANSCRIPT = "POLL_TRANSCRIPT"
-    FINAL_TRANSCRIPT = "FINAL_TRANSCRIPT"
-    METADATA_ONLY = "METADATA_ONLY"
-
-
-RUNNING_TERMINAL_STATUSES = frozenset({"running", "in_progress"})
-
-
-@dataclass(frozen=True)
-class Provenance:
-    source: str
-    confidence: Confidence = Confidence.HIGH
-    derived: bool = False
-    complete: bool = True
-
-
-@dataclass(frozen=True)
-class UnparsedPayload:
-    source_type: str
-    length: int
-    sha256: str
-    preview: str
-    truncated: bool = False
-
-
-@dataclass(frozen=True)
-class CapabilityStatus:
-    mode: CapabilityMode = CapabilityMode.UNAVAILABLE
-    source: str = ""
-    confidence: Confidence = Confidence.LOW
-
-    @property
-    def available(self) -> bool:
-        return self.mode != CapabilityMode.UNAVAILABLE
+from codexdeck.model_evidence import TerminalCapability as TerminalCapability
+from codexdeck.model_evidence import UnparsedPayload as UnparsedPayload
 
 
 @dataclass(frozen=True)

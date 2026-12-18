@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 
@@ -81,3 +81,91 @@ class AxisCompleteness:
     baseline_kind: str = "continuous"
     baseline_at: float | None = None
     evidence: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SessionCompleteness:
+    lifecycle: AxisCompleteness = field(default_factory=lambda: AxisCompleteness("lifecycle"))
+    attention: AxisCompleteness = field(default_factory=lambda: AxisCompleteness("attention"))
+    failure_recovery: AxisCompleteness = field(
+        default_factory=lambda: AxisCompleteness("failure_recovery")
+    )
+    terminal_ownership: AxisCompleteness = field(
+        default_factory=lambda: AxisCompleteness("terminal_ownership")
+    )
+    network: AxisCompleteness = field(default_factory=lambda: AxisCompleteness("network"))
+    silence: AxisCompleteness = field(default_factory=lambda: AxisCompleteness("silence"))
+
+    @property
+    def incomplete_axes(self) -> tuple[str, ...]:
+        return tuple(
+            item.axis
+            for item in (
+                self.lifecycle,
+                self.attention,
+                self.failure_recovery,
+                self.terminal_ownership,
+                self.network,
+                self.silence,
+            )
+            if not item.complete
+        )
+
+
+@dataclass(frozen=True)
+class EvidenceCoverage:
+    observed_at: float
+    source_epoch: str = ""
+    bootstrap_truncated: bool = False
+    gap_count: int = 0
+    generation_changed: bool = False
+    copy_truncated: bool = False
+    stream_uncertainty_count: int = 0
+    backlog_pending: bool = False
+    terminal_probe_complete: bool | None = None
+    network_probe_complete: bool | None = None
+    silence_probe_complete: bool | None = None
+
+
+class CapabilityMode(StringEnum):
+    DIRECT = "direct"
+    DERIVED = "derived"
+    UNAVAILABLE = "unavailable"
+
+
+class TerminalCapability(StringEnum):
+    FILE_TAIL = "FILE_TAIL"
+    POLL_TRANSCRIPT = "POLL_TRANSCRIPT"
+    FINAL_TRANSCRIPT = "FINAL_TRANSCRIPT"
+    METADATA_ONLY = "METADATA_ONLY"
+
+
+RUNNING_TERMINAL_STATUSES = frozenset({"running", "in_progress"})
+
+
+@dataclass(frozen=True)
+class Provenance:
+    source: str
+    confidence: Confidence = Confidence.HIGH
+    derived: bool = False
+    complete: bool = True
+
+
+@dataclass(frozen=True)
+class UnparsedPayload:
+    source_type: str
+    length: int
+    sha256: str
+    preview: str
+    truncated: bool = False
+
+
+@dataclass(frozen=True)
+class CapabilityStatus:
+    mode: CapabilityMode = CapabilityMode.UNAVAILABLE
+    source: str = ""
+    confidence: Confidence = Confidence.LOW
+
+    @property
+    def available(self) -> bool:
+        return self.mode != CapabilityMode.UNAVAILABLE
