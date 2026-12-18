@@ -27,8 +27,6 @@ from codex_auto.homes import DEFAULT_HOME, home_path
 from codex_auto.rotation import RotationState
 
 from .homes import (
-    clear_marker,
-    edit_settings,
     home_ref,
     verify_home,
 )
@@ -36,14 +34,12 @@ from .page_help import show_quota_help
 from .panel_actions import HomeActionsMixin
 from .panel_common import CSS_PATH, Choice, ChoiceDialog
 from .panel_data import (
-    SWITCH,
     PanelConfig,
     norm_lang,
     percent,
     query_stopped,
     quota_style,
     quota_summary,
-    recent_rotation_events,
     status_style,
     subcell_bar,
     timestamp_label,
@@ -1106,56 +1102,6 @@ class QuotaPage(HomeActionsMixin, Vertical):
             frozenset(confirmed), len(targets), stopped or task.stop.is_set(),
             wake_error, final_version,
         )
-
-    def _toggle_rotation(self) -> None:
-        def toggle(_: Task) -> str:
-            with edit_settings(self.directory) as values:
-                enabled = values.get(SWITCH, "1").strip().lower() in {"0", "false", "no", "off"}
-                values[SWITCH] = "1" if enabled else "0"
-            if self._en():
-                result = "Auto-rotate enabled" if enabled else "Auto-rotate disabled"
-                if SWITCH in os.environ or os.environ.get("CODEX_NO_AUTO_SWITCH") == "1":
-                    result += " · env override active"
-            else:
-                result = "已开启自动轮换" if enabled else "已关闭自动轮换"
-                if SWITCH in os.environ or os.environ.get("CODEX_NO_AUTO_SWITCH") == "1":
-                    result += " · 环境覆盖仍生效"
-            return result
-
-        self._run("Toggle auto-rotation" if self._en() else "设置自动轮换", toggle, lane="config")
-
-    def _clear_marker(self) -> None:
-        if not (name := self._selected_name()):
-            return
-        target = home_ref(name)
-        expected = RotationState(self.directory).quota_version(name)
-        en = self._en()
-        if not expected[1]:
-            self._notice(f"{name} has no quota marker" if en else f"{name} 没有额度标记")
-            return
-        self.app.push_screen(
-            ChoiceDialog(
-                f"Clear quota marker · {name}" if en else f"清除额度标记 · {name}",
-                (
-                    "Auto-rotation will re-evaluate this Home after clearing."
-                    if en
-                    else "清除后自动轮换会重新评估此 Home。"
-                ),
-                (Choice("quota-confirm-clear", "Clear" if en else "清除", "warning"),),
-                tone="warning",
-            ),
-            lambda choice: self._run(
-                "Clear quota marker" if en else "清除额度标记",
-                lambda _: clear_marker(self.directory, target, expected, en=en),
-            ) if choice else None,
-        )
-
-    def _history(self) -> None:
-        lang = self._lang()
-        title = "Rotation History" if lang == "en" else "轮换记录"
-        self.app.push_screen(ChoiceDialog(
-            title, recent_rotation_events(self.directory, self._selected_name(), lang=lang),
-        ))
 
     def _settings(self) -> None:
         if not self._config:
