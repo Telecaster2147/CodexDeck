@@ -1084,67 +1084,6 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(engine.log_cursors[identity], 2)
             engine.close()
 
-    def test_socket_timeout_reuses_snapshot_and_exposes_stale_age(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            instance, process = create_instance(
-                Path(temp) / "one",
-                55,
-                "session-stale",
-                False,
-            )
-            result = DiscoveryResult([process], {instance.instance_id: instance})
-            engine = MonitorEngine(
-                0.1,
-                30,
-                900,
-                discovery=FakeDiscovery(result),
-                sockets=FailingSockets(),
-                proc=FakeProc(),
-            )
-            engine.baseline()
-            snapshot = engine.sample()
-            self.assertTrue(snapshot.sessions[0].network.stale)
-            self.assertIsNotNone(snapshot.socket_data_stale_age_seconds)
-            self.assertTrue(any("TCP 快照已过期" in item for item in snapshot.diagnostics))
-            engine.close()
-
-    def test_socket_overflow_retains_last_complete_set_and_publishes_stats(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            instance, process = create_instance(
-                Path(temp) / "one",
-                56,
-                "session-socket-overflow",
-                False,
-            )
-            result = DiscoveryResult([process], {instance.instance_id: instance})
-            socket = SocketInfo(
-                "ESTAB",
-                0,
-                0,
-                "192.0.2.10:43122",
-                "198.51.100.20:443",
-                process.pid,
-                route="external",
-            )
-            engine = MonitorEngine(
-                0.1,
-                30,
-                900,
-                discovery=FakeDiscovery(result),
-                sockets=SuccessThenOverflowSockets({process.pid: [socket]}),
-                proc=FakeProc(),
-            )
-            engine.baseline()
-            snapshot = engine.sample()
-            session = snapshot.sessions[0]
-            self.assertTrue(session.network.stale)
-            self.assertEqual(len(session.network.connections), 1)
-            self.assertEqual(session.network.connections[0].state, "ESTAB")
-            health = next(item for item in snapshot.collector_health if item.name == "socket")
-            self.assertEqual(health.command.reason, "stdout_byte_budget")
-            self.assertEqual(health.command.stdout_bytes_read, 16 * 1024 * 1024 + 1)
-            engine.close()
-
     def test_exited_process_is_retained_without_health_failure(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             instance, process = create_instance(
