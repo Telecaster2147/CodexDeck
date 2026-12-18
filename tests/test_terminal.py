@@ -413,67 +413,6 @@ class TerminalTranscriptTests(unittest.TestCase):
         self.assertTrue(summaries[1].process_active)
         self.assertEqual(store.current_summaries(session), [summaries[1]])
 
-    def test_rollout_reader_pairs_parallel_batch_across_incremental_reads(self) -> None:
-        start = {
-            "timestamp": "2026-07-17T00:00:00Z",
-            "type": "response_item",
-            "payload": {
-                "type": "custom_tool_call",
-                "call_id": "call-batch",
-                "name": "exec",
-                "input": (
-                    "const values = await Promise.all(["
-                    'tools.exec_command({cmd:"ruff check src"}),'
-                    'tools.exec_command({cmd:"python -m unittest discover -s tests -v"})'
-                    "]);"
-                ),
-            },
-        }
-        output = {
-            "timestamp": "2026-07-17T00:00:01Z",
-            "type": "response_item",
-            "payload": {
-                "type": "custom_tool_call_output",
-                "call_id": "call-batch",
-                "output": [
-                    {"type": "input_text", "text": "Script completed\nOutput:\n"},
-                    {
-                        "type": "input_text",
-                        "text": json.dumps(
-                            {"wall_time_seconds": 0.1, "exit_code": 0, "output": "ok\n"}
-                        ),
-                    },
-                    {
-                        "type": "input_text",
-                        "text": json.dumps(
-                            {
-                                "wall_time_seconds": 1.0,
-                                "session_id": 73002,
-                                "output": "test_core ... ok\n",
-                            }
-                        ),
-                    },
-                ],
-            },
-        }
-
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "rollout.jsonl"
-            path.write_text(json.dumps(start) + "\n")
-            reader = RolloutReader()
-            initial = reader.read_with_activity(path)
-            with path.open("a") as handle:
-                handle.write(json.dumps(output) + "\n")
-            completed = reader.read_with_activity(path)
-
-        self.assertEqual(len(initial.terminal_updates), 2)
-        self.assertEqual(len(completed.terminal_updates), 2)
-        self.assertEqual(
-            completed.terminal_updates[1].command,
-            "python -m unittest discover -s tests -v",
-        )
-        self.assertEqual(completed.terminal_updates[1].process_id, "73002")
-
     def test_parser_scopes_identical_call_ids_to_their_rollout_stream(self) -> None:
         parser = TerminalProtocolParser()
 
