@@ -310,7 +310,7 @@ def evidence_timeline(
         "protocol": "UNCERTAIN" if state.protocol_uncertain else "KNOWN",
     }
     entries: list[EvidenceTimelineEntry] = []
-    for event in events:
+    for event in reversed(events):
         axis = EVENT_AXIS.get(event.kind)
         code = EVENT_REASON.get(event.kind)
         if axis is None or code is None:
@@ -329,7 +329,9 @@ def evidence_timeline(
                 event.complete,
             )
         )
-    return tuple(entries[-MAX_EVIDENCE_TIMELINE:])
+        if len(entries) == MAX_EVIDENCE_TIMELINE:
+            break
+    return tuple(reversed(entries))
 
 
 def reason_diagnosis(reasons: tuple[AxisReason, ...]) -> list[DiagnosisFinding]:

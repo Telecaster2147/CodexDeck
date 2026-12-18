@@ -547,12 +547,12 @@ class SessionStateMachine(AxisDerivationMixin, SummaryDerivationMixin):
         source: str,
         detail: str,
         turn_id: str = "",
-    ) -> None:
+    ) -> bool:
         """Attach low-level progress evidence without appending a timeline event."""
 
         history = self.compactions.get(key, [])
         if not history or history[-1].status not in {"requested", "candidate", "running"}:
-            return
+            return False
         self._record_compaction(
             key,
             NormalizedEvent(
@@ -568,6 +568,7 @@ class SessionStateMachine(AxisDerivationMixin, SummaryDerivationMixin):
                 observed_at=timestamp,
             ),
         )
+        return True
 
     def _reconcile_alert(
         self, key: str | SessionIdentity, state: SessionHealth, now: float

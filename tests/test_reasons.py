@@ -184,6 +184,7 @@ class ReasonProjectionTests(unittest.TestCase):
 
         self.assertEqual(first.evidence_timeline, second.evidence_timeline)
         self.assertEqual(len(first.evidence_timeline), 64)
+        self.assertEqual([entry.timestamp for entry in first.evidence_timeline], list(range(16, 80)))
         rendered = repr(first.evidence_timeline)
         self.assertNotIn("TRANSCRIPT_BODY", rendered)
         self.assertTrue(

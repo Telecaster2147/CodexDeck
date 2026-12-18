@@ -129,22 +129,20 @@ class FastRefreshMixin:
                         session.network,
                         observation=observation,
                     )
+                    previous = self.live_sessions.get(key)
+                    observed = session.observation.last_evidence_at
                     if (
-                        session.observation.last_evidence_at is not None
-                        and session.observation.last_evidence_at
-                        > (self.live_sessions.get(key, session).observation.last_evidence_at or 0.0)
-                    ):
-                        self.machine.observe_compaction(
+                        observed is not None
+                        and (previous is None or observed > (previous.observation.last_evidence_at or 0.0))
+                        and self.machine.observe_compaction(
                             key,
-                            timestamp=session.observation.last_evidence_at,
+                            timestamp=observed,
                             source=session.observation.last_evidence_source or "observation",
                             detail=session.observation.last_evidence_detail,
                         )
+                    ):
                         session = self.machine.derive(
-                            key,
-                            process,
-                            session.network,
-                            observation=observation,
+                            key, process, session.network, observation=observation,
                         )
                     self.live_sessions[key] = session
                 if incoming or rollout_activity.changed or terminal_changed:

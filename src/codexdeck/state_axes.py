@@ -41,7 +41,7 @@ class AxisDerivationMixin:
         events: list[NormalizedEvent],
     ) -> EventTelemetrySummary:
         delays = sorted(
-            event.freshness_seconds for event in events if event.freshness_seconds is not None
+            delay for event in events if (delay := event.freshness_seconds) is not None
         )
 
         def percentile(fraction: float) -> float | None:

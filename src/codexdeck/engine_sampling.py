@@ -731,21 +731,19 @@ class InstanceSamplingMixin:
             network,
             observation=observation,
         )
-        if session.observation.last_evidence_at is not None and (
-            previous is None
-            or session.observation.last_evidence_at > (previous.observation.last_evidence_at or 0.0)
-        ):
-            self.machine.observe_compaction(
+        observed = session.observation.last_evidence_at
+        if (
+            observed is not None
+            and (previous is None or observed > (previous.observation.last_evidence_at or 0.0))
+            and self.machine.observe_compaction(
                 session_key,
-                timestamp=session.observation.last_evidence_at,
+                timestamp=observed,
                 source=session.observation.last_evidence_source or "observation",
                 detail=session.observation.last_evidence_detail,
             )
+        ):
             session = self.machine.derive(
-                session_key,
-                process,
-                network,
-                observation=observation,
+                session_key, process, network, observation=observation,
             )
         recovery_states = {
             "SUSPECT",

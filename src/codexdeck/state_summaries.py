@@ -362,6 +362,9 @@ class SummaryDerivationMixin:
                 groups[turn_id].append(event)
             if event.kind in TERMINAL_KINDS and turn_id == active_turn:
                 active_turn = ""
+        tools_by_turn: dict[str, list[ToolExecutionSummary]] = defaultdict(list)
+        for tool in tools:
+            tools_by_turn[tool.turn_id].append(tool)
         results: list[TurnSummary] = []
         for turn_id, turn_events in groups.items():
             start = cls._latest(turn_events, "TURN_STARTED")
@@ -377,7 +380,7 @@ class SummaryDerivationMixin:
                 ),
                 None,
             )
-            turn_tools = [item for item in tools if item.turn_id == turn_id]
+            turn_tools = tools_by_turn.get(turn_id, [])
             known_tool_durations = [
                 item.duration_seconds for item in turn_tools if item.duration_seconds is not None
             ]
@@ -586,7 +589,8 @@ class SummaryDerivationMixin:
             return CapabilityStatus(CapabilityMode.DERIVED, source, Confidence.HIGH)
 
         unavailable = CapabilityStatus()
-        turn_events = [item for item in events if item.kind in {"TURN_STARTED", *TERMINAL_KINDS}]
+        turn_kinds = {"TURN_STARTED", *TERMINAL_KINDS}
+        turn_events = [item for item in events if item.kind in turn_kinds]
         tool_events = [item for item in events if item.kind in {"TOOL_RUNNING", "TOOL_COMPLETED"}]
         agent_events = [item for item in events if item.kind.startswith("AGENT_")]
         return ProtocolCapabilities(
