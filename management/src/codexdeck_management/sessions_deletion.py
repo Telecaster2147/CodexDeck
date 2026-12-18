@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import time
 from contextlib import ExitStack, closing
 from pathlib import Path
@@ -15,6 +16,7 @@ from . import sessions_delete_journal
 from .sessions_catalog import session_catalogs
 from .sessions_delete_guard import raw_pointers, verified_paths
 from .sessions_guards import identity
+from .sessions_rpc import AppServerClient
 from .sessions_scope import (
     check_local_databases,
     lock_thread_writer,
@@ -23,7 +25,7 @@ from .sessions_scope import (
     scan_codex_processes,
     session_roots,
 )
-from .sessions_store import ThreadRecord, find_history_dbs, open_sqlite_ro
+from .sessions_store import ThreadRecord, find_history_dbs, local_state_db, open_sqlite_ro
 
 
 class ProgressReporter:
@@ -232,6 +234,178 @@ def order_targets_for_deletion(targets: list[ThreadRecord]) -> list[ThreadRecord
         return (6, -_fork_depth(rec.id, set()), -rec.updated_at, rec.id)
 
     return sorted(targets, key=_sort_key)
+
+
+def execute_thread_deletions(
+    codex_home: Path,
+    state_db: Path,
+    codex_bin: Path | None,
+    action: str,
+    targets: list[ThreadRecord],
+    *,
+    json_mode: bool = False,
+    before_commit=None,
+) -> dict[str, Any]:
+    """Delete targets directly via official `codex app-server` thread/delete RPC (no backup).
+
+    Orders deletions by dependency (sidechats first, archived parents before archived
+    subagents, fork-leaves before fork-ancestors) and skips items already cascade-deleted
+    via `thread/deleted` notifications.
+    """
+    if not targets:
+        return {
+            "deleted": 0,
+            "failed": [],
+            "rpc_deleted": 0,
+            "cascaded_skipped": 0,
+            "fallback_deleted": 0,
+        }
+
+    homes = related_homes(codex_home)
+    sessions_delete_journal.require_no_pending(homes)
+    if len(homes) > 1:
+        return execute_shared_deletions(codex_home, targets, before_commit=before_commit)
+    require_idle_homes(homes)
+    if before_commit is not None:
+        before_commit()
+    if homes != related_homes(codex_home) or state_db != local_state_db(codex_home):
+        raise RuntimeError("关联 Home 或原始数据库已变化，请重新预览。")
+    files = session_catalogs(homes)
+    _, skipped, _ = verified_paths(homes, files, targets)
+    if skipped:
+        raise ValueError("无法核实将删除的会话：" + "、".join(skipped.values()))
+    if codex_bin is None:
+        raise RuntimeError(
+            "未找到官方 Codex 可执行文件（请检查 CODEX_APP_SERVER_EXECUTABLE 或 --codex-bin）。"
+        )
+
+    require_idle_homes(homes)
+    ordered = order_targets_for_deletion(targets)
+    progress = ProgressReporter(sys.stderr if json_mode else sys.stdout, enabled=True)
+
+    rpc_deleted: list[str] = []
+    cascaded_deleted: list[str] = []
+    rpc_failed: list[tuple[ThreadRecord, str]] = []
+    seen_deleted: set[str] = set()
+    total = len(ordered)
+    t_del = time.monotonic()
+    consecutive_transport_errors = 0
+    restarts_used = 0
+    max_restarts = 2
+    aborted_reason: str | None = None
+
+    progress.update(f"[1/2 删除] 正在启动 codex app-server（共 {total} 条待删除）...", force=True)
+
+    client: AppServerClient | None = None
+    try:
+        client = AppServerClient(codex_bin, codex_home)
+        client.__enter__()
+
+        for idx, rec in enumerate(ordered, 1):
+            # If this thread's parent was already deleted, give trailing thread/deleted
+            # notifications a tiny 10ms window to arrive so we skip the redundant RPC!
+            parent_already_deleted = any(pid in seen_deleted for pid in rec.parent_ids)
+            client.drain_notifications(wait_seconds=0.01 if parent_already_deleted else 0.0)
+            seen_deleted.update(client.deleted_notifications)
+
+            if rec.id in seen_deleted:
+                cascaded_deleted.append(rec.id)
+                consecutive_transport_errors = 0
+            else:
+                try:
+                    client.delete_thread(rec.id)
+                    rpc_deleted.append(rec.id)
+                    seen_deleted.add(rec.id)
+                    client.drain_notifications(wait_seconds=0.0)
+                    seen_deleted.update(client.deleted_notifications)
+                    consecutive_transport_errors = 0
+                except (TimeoutError, BrokenPipeError, OSError) as exc:
+                    rpc_failed.append((rec, str(exc)))
+                    consecutive_transport_errors += 1
+                    progress.note(
+                        f"[1/2 删除] 警告：{rec.id[:12]} 通信异常（{exc}）"
+                    )
+                    if consecutive_transport_errors >= 3 or restarts_used >= max_restarts:
+                        aborted_reason = f"连续通信异常中止（已重启 {restarts_used} 次）：{exc}"
+                        for rest in ordered[idx:]:
+                            rpc_failed.append((rest, "因 app-server 连续异常已提前中止"))
+                        break
+                    restarts_used += 1
+                    progress.note(f"[1/2 删除] 正在重启 codex app-server（第 {restarts_used}/{max_restarts} 次）...")
+                    try:
+                        client.__exit__(None, None, None)
+                    except Exception:
+                        pass
+                    client = AppServerClient(codex_bin, codex_home)
+                    client.__enter__()
+                except Exception as exc:
+                    # Check whether a trailing thread/deleted notification arrived right before the error
+                    client.drain_notifications(wait_seconds=0.0)
+                    seen_deleted.update(client.deleted_notifications)
+                    if rec.id in seen_deleted:
+                        cascaded_deleted.append(rec.id)
+                        consecutive_transport_errors = 0
+                    else:
+                        rpc_failed.append((rec, str(exc)))
+                        if client.proc is None or client.proc.poll() is not None:
+                            consecutive_transport_errors += 1
+                            if consecutive_transport_errors >= 3 or restarts_used >= max_restarts:
+                                aborted_reason = f"app-server 异常退出中止：{exc}"
+                                for rest in ordered[idx:]:
+                                    rpc_failed.append((rest, "因 app-server 异常退出已提前中止"))
+                                break
+                            restarts_used += 1
+                            progress.note(f"[1/2 删除] app-server 退出，正在重启（第 {restarts_used}/{max_restarts} 次）...")
+                            try:
+                                client.__exit__(None, None, None)
+                            except Exception:
+                                pass
+                            client = AppServerClient(codex_bin, codex_home)
+                            client.__enter__()
+                        else:
+                            consecutive_transport_errors = 0
+
+            elapsed = max(0.001, time.monotonic() - t_del)
+            rate = idx / elapsed
+            eta = (total - idx) / rate if rate > 0 else 0.0
+            pct = idx * 100.0 / total
+            ok_total = len(rpc_deleted) + len(cascaded_deleted)
+            skip_note = f"(级联跳过 {len(cascaded_deleted)})" if cascaded_deleted else ""
+            progress.update(
+                f"[1/2 删除] [{idx:>{len(str(total))}}/{total}] {pct:5.1f}% | "
+                f"成功 {ok_total}{skip_note} 失败 {len(rpc_failed)} | "
+                f"{rate:4.1f}/s | 已用 {_fmt_duration(elapsed)} 剩余 ~{_fmt_duration(eta)} | "
+                f"{rec.category} {rec.id[:12]}",
+                force=(idx == total or idx == 1),
+            )
+    except KeyboardInterrupt:
+        progress.finish_line()
+        progress.note(
+            f"[已中断] 本轮已删除 {len(rpc_deleted) + len(cascaded_deleted)}/{total} 条"
+            f"（RPC {len(rpc_deleted)}，级联跳过 {len(cascaded_deleted)}）。"
+        )
+        raise
+    finally:
+        if client is not None:
+            try:
+                client.__exit__(None, None, None)
+            except Exception:
+                pass
+        progress.finish_line()
+
+    ok_count = len(rpc_deleted) + len(cascaded_deleted)
+    progress.note(
+        f"[1/2 删除] 完成：成功 {ok_count}/{total}"
+        f"（RPC {len(rpc_deleted)}，级联跳过 {len(cascaded_deleted)}），失败 {len(rpc_failed)}"
+        f"（用时 {_fmt_duration(time.monotonic() - t_del)}）"
+        + (f" — {aborted_reason}" if aborted_reason else "")
+    )
+
+    progress.update("[2/2 收尾] 校验数据库残留并更新 session_index.jsonl...", force=True)
+
+    return _reconcile_deletions(
+        codex_home, state_db, progress, rpc_deleted, cascaded_deleted, rpc_failed, aborted_reason,
+    )
 
 
 def _reconcile_deletions(
