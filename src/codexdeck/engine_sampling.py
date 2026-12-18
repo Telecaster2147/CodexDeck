@@ -11,8 +11,8 @@ from typing import Any
 
 from codexdeck.codex.config_reader import CodexConfigSnapshot
 from codexdeck.codex.events import normalize_log
-from codexdeck.codex.paths import ResolvedInstance, open_rollout_paths
-from codexdeck.codex.rollout import RolloutActivity, rollout_thread
+from codexdeck.codex.paths import ResolvedInstance
+from codexdeck.codex.rollout import RolloutActivity
 from codexdeck.codex.state_store import StateStore, ThreadRecord
 from codexdeck.codex.thread_relations import ThreadAncestor, ThreadRelation
 from codexdeck.diagnostics import make_diagnostic
@@ -117,6 +117,8 @@ class InstanceSamplingMixin:
     discovery_stale_since: float | None
     _store_for: Any
     _fallback_rollout: Any
+    _open_rollout_paths: Any
+    _rollout_header: Any
     _session_names: Any
     _latest_task: Any
     _bounded: Any
@@ -141,8 +143,8 @@ class InstanceSamplingMixin:
                 expanded.append(process)
                 continue
             owners = []
-            for path in open_rollout_paths(process.pid, sessions_dir, self.proc):
-                session_id, relation = rollout_thread(path)
+            for path in self._open_rollout_paths(process, sessions_dir):
+                session_id, relation = self._rollout_header(path)
                 if session_id:
                     owners.append(replace(
                         process, session_id=session_id, rollout_path=str(path),
@@ -322,7 +324,7 @@ class InstanceSamplingMixin:
                         record = dict(fallback_result.value or {}).get(session_id)
             relation = process.thread_relation
             if rollout_path and not process.rollout_path:
-                observed_id, observed_relation = rollout_thread(rollout_path)
+                observed_id, observed_relation = self._rollout_header(rollout_path)
                 if observed_id and observed_id != session_id:
                     session_id = observed_id
                     canonical_result = store.threads_result([session_id])

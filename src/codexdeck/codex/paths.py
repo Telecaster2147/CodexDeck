@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -117,25 +118,35 @@ def instance_id(codex_home: Path, sqlite_home: Path) -> str:
     return InstanceIdentity(codex_home, sqlite_home).storage_key
 
 
-def open_rollout_paths(pid: int, sessions_dir: Path, proc: ProcReader) -> list[Path]:
+def rollout_paths_from_targets(targets: Iterable[Path], sessions_dir: Path) -> list[Path]:
     paths: set[Path] = set()
-    for target in proc.fd_targets(pid):
+    root = canonical(sessions_dir)
+    for target in targets:
         if target.suffix != ".jsonl":
             continue
         try:
-            canonical(target).relative_to(canonical(sessions_dir))
+            canonical(target).relative_to(root)
         except ValueError:
             continue
         paths.add(target)
     return sorted(paths)
 
 
+def open_rollout_paths(pid: int, sessions_dir: Path, proc: ProcReader) -> list[Path]:
+    return rollout_paths_from_targets(proc.fd_targets(pid), sessions_dir)
+
+
 def resolve_instance(pid: int, proc: ProcReader) -> ResolvedInstance:
-    environment_value = proc.environ(pid)
+    return resolve_instance_evidence(
+        proc.environ(pid), proc.cwd(pid) or Path.cwd(), proc.fd_targets(pid),
+    )
+
+
+def resolve_instance_evidence(
+    environment_value: dict[str, str] | None, cwd: Path, targets: list[Path],
+) -> ResolvedInstance:
     environment = environment_value or {}
     environment_readable = environment_value is not None
-    cwd = proc.cwd(pid) or Path.cwd()
-    targets = proc.fd_targets(pid)
 
     raw_codex_home = environment.get("CODEX_HOME", "").strip()
     inferred_codex_home = _infer_codex_home(targets)

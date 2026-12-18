@@ -5,10 +5,10 @@ from __future__ import annotations
 import os
 import re
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from codexdeck.codex.paths import ProcReader, ResolvedInstance, resolve_instance
+from codexdeck.codex.paths import ProcReader, ResolvedInstance, resolve_instance_evidence
 from codexdeck.models import (
     Confidence,
     DiscoveryCandidateDiagnostic,
@@ -68,6 +68,7 @@ class DiscoveryResult:
     instances: dict[str, ResolvedInstance]
     summary: DiscoverySummary = DiscoverySummary()
     command_result: CommandExecutionResult | None = None
+    fd_targets: dict[str, tuple[Path, ...]] = field(default_factory=dict)
 
 
 PROCESS_COMMAND_BUDGET = CommandBudget(
@@ -242,6 +243,7 @@ class ProcessDiscovery:
         else:
             output = self.runner.run(ps_command)
         candidates: list[_Candidate] = []
+        fd_targets: dict[str, tuple[Path, ...]] = {}
         canonical_homes = {
             path.expanduser().resolve(strict=False) for path in selected_homes or set()
         }
@@ -279,6 +281,7 @@ class ProcessDiscovery:
                 selected_pids and pid not in selected_pids
             ):
                 continue
+            identity = self.proc.identity(pid)
             environment = self.proc.environ(pid)
             targets = self.proc.fd_targets(pid)
             process_cwd = self.proc.cwd(pid) or Path.cwd()
@@ -287,12 +290,14 @@ class ProcessDiscovery:
                 targets,
                 process_cwd,
             )
-            identity = self.proc.identity(pid)
+            if self.proc.identity(pid) != identity:
+                continue
+            fd_targets[identity.key] = tuple(target for target in targets if target.suffix == ".jsonl")
             cached = self.path_cache.get(identity.key)
             if cached and time.monotonic() - cached[0] < 10:
                 resolved, cwd = cached[1], cached[2]
             else:
-                resolved = resolve_instance(pid, self.proc)
+                resolved = resolve_instance_evidence(environment, process_cwd, targets)
                 cwd = str(process_cwd)
                 self.path_cache[identity.key] = (time.monotonic(), resolved, cwd)
             candidates.append(
@@ -441,4 +446,5 @@ class ProcessDiscovery:
             instances,
             summary,
             command_result,
+            {key: value for key, value in fd_targets.items() if key in active},
         )

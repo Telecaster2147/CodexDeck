@@ -203,6 +203,23 @@ class PathTests(unittest.TestCase):
         self.assertTrue(by_pid[11].foreground_active)
         self.assertEqual(by_pid[11].terminal, "pts/1")
 
+    def test_discovery_reuses_descriptor_evidence_and_rejects_pid_reuse(self) -> None:
+        from unittest.mock import patch
+
+        output = "11 1 1000 11 11 pts/7 codex 9 0.0 S wait /opt/codex resume\n"
+        path = Path("/custom/codex/sessions/rollout.jsonl")
+        proc = FakeProc({"CODEX_HOME": "/custom/codex"}, targets=[path])
+        discover = ProcessDiscovery(FakeRunner(output), proc, user_id=1000)
+        with patch.object(proc, "fd_targets", wraps=proc.fd_targets) as descriptors:
+            first = discover.discover()
+            descriptors.assert_called_once_with(11)
+        key = first.processes[0].stable_key
+        self.assertEqual(first.fd_targets[key], (path,))
+        with patch.object(
+            proc, "identity", side_effect=[ProcessIdentity(11, 99), ProcessIdentity(11, 100)],
+        ):
+            self.assertEqual(discover.discover().fd_targets, {})
+
     def test_process_discovery_retains_bounded_source_terminal_evidence(self) -> None:
         output = "11 1 1000 11 11 pts/7 codex 9 0.0 S wait /opt/codex resume\n"
         proc = FakeProc(

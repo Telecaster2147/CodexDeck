@@ -160,8 +160,10 @@ class SharedRolloutProc(FakeProc):
 class SwitchingRolloutProc(FakeProc):
     def __init__(self, rollouts: list[Path]) -> None:
         self.rollouts = rollouts
+        self.fd_reads = 0
 
     def fd_targets(self, pid: int):
+        self.fd_reads += 1
         return list(self.rollouts)
 
 
@@ -1645,6 +1647,7 @@ class EngineTests(unittest.TestCase):
             )
             engine.baseline()
             before = engine.sample()
+            self.assertEqual(proc.fd_reads, 1)
             self.assertEqual(before.sessions[0].session_id, "session-before-new")
 
             timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -1694,6 +1697,7 @@ class EngineTests(unittest.TestCase):
             proc.rollouts = [old_rollout, new_rollout]
 
             after = engine.sample()
+            self.assertEqual(proc.fd_reads, 2)
             sessions = {session.session_id: session for session in after.sessions}
             current = sessions["session-after-new"]
             closed = sessions["session-before-new"]

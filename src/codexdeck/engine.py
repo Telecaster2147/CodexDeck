@@ -10,7 +10,7 @@ from pathlib import Path
 
 from codexdeck.codex.config_reader import CodexConfigReader
 from codexdeck.codex.file_tail import RegularFileTailCollector
-from codexdeck.codex.paths import ProcReader, open_rollout_paths
+from codexdeck.codex.paths import ProcReader, rollout_paths_from_targets
 from codexdeck.codex.process_activity import ProcessActivityCollector
 from codexdeck.codex.processes import DiscoveryResult, ProcessDiscovery
 from codexdeck.codex.rollout import (
@@ -21,6 +21,7 @@ from codexdeck.codex.rollout import (
 from codexdeck.codex.state_store import StateStore
 from codexdeck.codex.task_reader import LatestTaskReader
 from codexdeck.codex.terminal import TerminalStore
+from codexdeck.codex.thread_relations import ThreadRelation
 from codexdeck.diagnostics import CollectorTracker
 from codexdeck.engine_collectors import (
     CollectorStagesMixin,
@@ -87,6 +88,9 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
         self.log_process_keys: dict[InstanceIdentity, set[str]] = {}
         self.session_index_cache: dict[InstanceIdentity, tuple[int, int, dict[str, str]]] = {}
         self.task_cache = LatestTaskReader()
+        self.sample_fd_targets: dict[str, tuple[Path, ...]] = {}
+        self.sample_rollout_paths: dict[tuple[str, Path], list[Path]] = {}
+        self.sample_rollout_headers: dict[Path, tuple[str, ThreadRelation]] = {}
         self.rollout_path_cache: dict[str, tuple[Path | None, str]] = {}
         self.store_cache: dict[InstanceIdentity, StateStore] = {}
         self.live_sessions: dict[SessionIdentity, SessionHealth] = {}
@@ -150,6 +154,11 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
         now_monotonic = started
         diagnostics: list[str] = []
         discovery_stage = self._collect_discovery_stage(now_monotonic, diagnostics)
+        self.sample_fd_targets = (
+            {} if discovery_stage.stale else dict(discovery_stage.result.fd_targets)
+        )
+        self.sample_rollout_paths.clear()
+        self.sample_rollout_headers.clear()
         socket_stage = self._collect_socket_stage(
             discovery_stage.result,
             now_monotonic,
@@ -223,6 +232,9 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
             )
         self.process_activity.prune(active_process_keys)
         self.task_cache.prune(active_rollouts)
+        self.sample_fd_targets.clear()
+        self.sample_rollout_paths.clear()
+        self.sample_rollout_headers.clear()
         retained_keys = set(self.retired_sessions)
         active_or_retained: set[str | SessionIdentity] = set(active_session_keys)
         active_or_retained.update(retained_keys)
@@ -502,6 +514,27 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
             )
         return ProtocolCapabilities(**merged)
 
+    def _open_rollout_paths(self, process: ProcessInfo, sessions_dir: Path) -> list[Path]:
+        key = (process.stable_key, sessions_dir)
+        if key not in self.sample_rollout_paths:
+            if process.stable_key not in self.sample_fd_targets:
+                identify = getattr(self.proc, "identity", None)
+                targets = ()
+                if identify is None or identify(process.pid) == process.identity:
+                    observed = tuple(self.proc.fd_targets(process.pid))
+                    if identify is None or identify(process.pid) == process.identity:
+                        targets = observed
+                self.sample_fd_targets[process.stable_key] = targets
+            self.sample_rollout_paths[key] = rollout_paths_from_targets(
+                self.sample_fd_targets[process.stable_key], sessions_dir,
+            )
+        return self.sample_rollout_paths[key]
+
+    def _rollout_header(self, path: Path) -> tuple[str, ThreadRelation]:
+        if path not in self.sample_rollout_headers:
+            self.sample_rollout_headers[path] = rollout_thread(path)
+        return self.sample_rollout_headers[path]
+
     def _fallback_rollout(
         self,
         process: ProcessInfo,
@@ -513,8 +546,8 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
         # conversation. Re-check its open rollout descriptors on every full
         # sample; a path-only cache would pin the process to the old session.
         candidates: list[tuple[bool, int, int, Path, str]] = []
-        for path in open_rollout_paths(process.pid, sessions_dir, self.proc):
-            session_id, relation = rollout_thread(path)
+        for path in self._open_rollout_paths(process, sessions_dir):
+            session_id, relation = self._rollout_header(path)
             if relation.kind in {"sidechat", "guardian_review"} or (
                 excluded_ids and session_id in excluded_ids
             ):
