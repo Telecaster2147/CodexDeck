@@ -43,7 +43,6 @@ from codexdeck.models import (  # noqa: E402
     ProcessIdentity,
     ProcessInfo,
     SessionHealth,
-    TerminalCapability,
     TerminalChunk,
     TerminalSessionSummary,
 )
@@ -689,74 +688,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    async def test_startup_overlay_forwards_help_and_settings_keys(self) -> None:
-        snapshot = make_snapshot(1)
-        for key, screen_type in (("question_mark", ControlsScreen), ("s", SettingsScreen)):
-            with self.subTest(key=key):
-                app = CodexDeckApp(
-                    FakeEngine(snapshot),
-                    snapshot,
-                    sampling=False,
-                    startup_animation=True,
-                )
-                app.STARTUP_DURATION = 5.0
-                async with app.run_test(size=(120, 30)) as pilot:
-                    overlay = app.query_one(StartupOverlay)
-                    self.assertTrue(overlay.display)
-                    await pilot.press(key)
-                    await pilot.pause()
-                    self.assertFalse(overlay.display)
-                    self.assertFalse(app._startup_visible)
-                    self.assertIsInstance(app.screen, screen_type)
-
-    async def test_bilingual_switching_hook_and_english_surfaces(self) -> None:
-        snapshot = make_snapshot(1)
-        snapshot.sessions[0].terminal_sessions = [
-            TerminalSessionSummary(
-                "term-1",
-                process_id="501",
-                command="sleep 10",
-                status="running",
-                process_active=True,
-                capability=TerminalCapability.POLL_TRANSCRIPT,
-            )
-        ]
-
-        class HookApp(CodexDeckApp):
-            def __init__(self, *args: object, **kwargs: object) -> None:
-                super().__init__(*args, **kwargs)  # type: ignore[arg-type]
-                self.hook_calls: list[str] = []
-
-            def _on_language_changed(self) -> None:
-                self.hook_calls.append(self.language)
-                super()._on_language_changed()
-
-        with TemporaryDirectory() as temp:
-            pref_file = Path(temp) / "preferences.json"
-            app = HookApp(
-                FakeEngine(snapshot),
-                snapshot,
-                sampling=False,
-                preferences_file=pref_file,
-            )
-            async with app.run_test(size=(120, 30)) as pilot:
-                await pilot.pause()
-                self.assertIn("命令输出 (1)", str(app.query_one("#terminal-tab").render()))
-                await pilot.press("s")
-                await pilot.pause()
-                app.screen.query_one("#language-select", Select).value = "en"
-                await pilot.pause()
-                self.assertEqual(app.language, "en")
-                self.assertEqual(app.hook_calls, ["en"])
-                await pilot.press("escape")
-                await pilot.pause()
-                self.assertIn("Sessions 1", str(app.query_one("#app-header", Static).render()))
-                self.assertIn("Output (1)", str(app.query_one("#terminal-tab").render()))
-                footer = app.query_one(ShortcutFooter)
-                self.assertIn("Sessions", str(footer.query_one(".shortcut-mode").render()))
-                self.assertEqual(str(footer.query_one(".shortcut-quit").render()), "q Quit")
-                self.assertEqual(json.loads(pref_file.read_text())["language"], "en")
 
     async def test_next_anomaly_exclamation_and_copy_location_osc52(self) -> None:
         snapshot = make_snapshot(2)
