@@ -5,13 +5,17 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
+import time
 import uuid
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from .sessions_catalog import home_map, session_files
+from .sessions_rpc import AppServerClient
+from .sessions_scope import check_local_databases, lock_thread_writer, require_idle_homes
 from .sessions_store import open_sqlite_ro
 
 GOAL_FIELDS = (
@@ -177,3 +181,72 @@ def collect_goals(homes: list[Path], thread_id: str | None = None, *, catalog=No
                 goals[key] = row, deferred or previous[1]
     return {path: goal for path, tid in files_by_path.items()
             if (goal := rollout_goal(path, tid, goals.get(path), cleared_at=clears[path], cache=cache)) is not None}
+
+
+def sync_goals(home: Path, goals, binary: Path | None, *, execute: bool, activate: bool = False,
+               lock_target_thread: bool = False, catalog=None) -> int:
+    if not goals:
+        return 0
+    existing = read_goals(home)
+    updates = []
+    entries = session_files(home) if catalog is None else catalog
+    for tid, files in entries.items():
+        if len(files) != 1:
+            continue
+        path = files[0][0]
+        goal = goals.get(path.resolve() if catalog is None else path)
+        if goal is None:
+            continue
+        if isinstance(goal, GoalClear):
+            current = existing.get(tid)
+            if current is not None and current[0][-2] <= goal.at_ms:
+                updates.append((tid, goal))
+            continue
+        row, deferred = goal
+        if activate and row[3] == "usage_limited":
+            row = (*row[:3], "active", *row[4:-1], max(row[-1] + 1, time.time_ns() // 1_000_000))
+        if existing.get(tid) != (row, deferred):
+            updates.append((row, deferred))
+    if not execute or not updates:
+        return len(updates)
+    check_local_databases(home)
+    db = home / "goals_1.sqlite"
+    if not existing and (not lock_target_thread or not db.is_file()):
+        if lock_target_thread:
+            require_idle_homes([home])
+        if binary is None:
+            raise FileNotFoundError("找不到用于初始化 Goal 数据库的原生 Codex")
+        with AppServerClient(binary, home, timeout=30):
+            pass
+    with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True, timeout=5)) as conn, conn:
+        fields = ", ".join(GOAL_FIELDS)
+        values = ", ".join("?" for _ in GOAL_FIELDS)
+        columns = ", ".join(f"{field}=excluded.{field}" for field in GOAL_FIELDS[1:])
+        for row, deferred in updates:
+            tid = row if isinstance(deferred, GoalClear) else row[0]
+            guard = lock_thread_writer(home, tid) if lock_target_thread else nullcontext()
+            with guard:
+                if isinstance(deferred, GoalClear):
+                    deleted = conn.execute(
+                        "DELETE FROM thread_goals WHERE thread_id=? AND created_at_ms<=?",
+                        (tid, deferred.at_ms),
+                    )
+                    if deleted.rowcount:
+                        conn.execute("DELETE FROM thread_goal_continuation_deferrals WHERE thread_id=?", (tid,))
+                    if lock_target_thread:
+                        conn.commit()
+                    continue
+                conn.execute(f"INSERT INTO thread_goals ({fields}) VALUES ({values}) "
+                             f"ON CONFLICT(thread_id) DO UPDATE SET {columns} "
+                             "WHERE (excluded.created_at_ms, excluded.updated_at_ms) >= "
+                             "(thread_goals.created_at_ms, thread_goals.updated_at_ms)", row)
+                saved = conn.execute("SELECT goal_id, updated_at_ms FROM thread_goals WHERE thread_id=?", (row[0],)).fetchone()
+                if saved != (row[1], row[-1]):
+                    continue
+                if deferred:
+                    conn.execute("INSERT OR IGNORE INTO thread_goal_continuation_deferrals VALUES (?)", (row[0],))
+                else:
+                    conn.execute("DELETE FROM thread_goal_continuation_deferrals WHERE thread_id=?", (row[0],))
+                if lock_target_thread:
+                    conn.commit()
+    return len(updates)
