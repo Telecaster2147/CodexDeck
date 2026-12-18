@@ -66,8 +66,8 @@ from .sessions_index import read_thread_names as read_thread_names
 from .sessions_index import rebuild_session_index as rebuild_session_index
 from .sessions_index import scoped_thread_names as scoped_thread_names
 from .sessions_list import cmd_list
+from .sessions_prune import _run_prune, run_prune_all
 from .sessions_prune import plan_prune as plan_prune
-from .sessions_prune import run_prune_all
 from .sessions_rollouts import rollout_version
 from .sessions_rpc import AppServerClient as AppServerClient
 from .sessions_scope import SHARED_SESSION_DIRS as SHARED_SESSION_DIRS
@@ -89,7 +89,6 @@ from .sessions_spawn import plan_spawn_index as plan_spawn_index
 from .sessions_spawn import spawn_index_rows as spawn_index_rows
 from .sessions_store import ATOMIC_COMMANDS as ATOMIC_COMMANDS
 from .sessions_store import (
-    CATEGORY_LABELS,
     CATEGORY_ORDER,
     DEFAULT_PRUNE_CATEGORIES,
     _truncate,
@@ -105,133 +104,6 @@ from .sessions_store import resolve_codex_bin as resolve_codex_bin
 from .sessions_targets import filter_shared_targets as filter_shared_targets
 from .sessions_targets import recheck_deletion as recheck_deletion
 from .sessions_targets import resolve_session_target
-
-
-def _run_prune(
-    args: argparse.Namespace,
-    action: str,
-    categories: tuple[str, ...],
-    desc: str,
-) -> int:
-    state_db, records, targets = plan_prune(args, action, categories)
-    protected_mains = [r for r in records if r.category == "main"]
-    protected_subs = [r for r in records if r.category == "subagent" and r.protected]
-    protected_forks = [r for r in records if r.category == "fork_ancestor"]
-
-    by_cat: dict[str, list[ThreadRecord]] = {c: [] for c in categories}
-    for rec in targets:
-        by_cat[rec.category].append(rec)
-
-    total_bytes = sum(r.rollout_size for r in targets)
-    mode = "执行" if args.execute else "预览（零修改）"
-
-    if not args.execute:
-        if args.json:
-            print(
-                json.dumps(
-                    {
-                        "mode": "dry-run",
-                        "action": action,
-                        "codex_home": str(args.codex_home),
-                        "target_count": len(targets),
-                        "affected_homes": args.affected_homes,
-                        "skipped_shared": args.skipped_shared,
-                        "target_bytes": total_bytes,
-                        "by_category": {
-                            c: {
-                                "count": len(items),
-                                "bytes": sum(i.rollout_size for i in items),
-                            }
-                            for c, items in by_cat.items()
-                        },
-                        "protected": {
-                            "main": len(protected_mains),
-                            "active_subagents": len(protected_subs),
-                            "fork_ancestors": len(protected_forks),
-                        },
-                        "targets": [r.to_dict() for r in targets],
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
-            )
-            return 0
-
-        print(f"模式：{mode}  |  指令：{action}（{desc}）")
-        print(f"目标目录：{args.codex_home}")
-        fork_note = f" + {len(protected_forks)} 个 fork 链祖先" if protected_forks else ""
-        print(
-            f"本次保留：{len(protected_mains)} 个未归档主会话 + "
-            f"{len(protected_subs)} 个关联子代理{fork_note}（非运行状态统计）"
-        )
-        print("─" * 76)
-        for c in categories:
-            items = by_cat[c]
-            print(
-                f"  待删除 {CATEGORY_LABELS[c]:<24}: {len(items):>5} 条  "
-                f"({fmt_size(sum(i.rollout_size for i in items))})"
-            )
-        print(f"  合计待删除{'':<21}: {len(targets):>5} 条  ({fmt_size(total_bytes)})")
-        if targets:
-            preview_n = min(len(targets), 12)
-            print(f"\n前 {preview_n} 条样本：")
-            for rec in targets[:preview_n]:
-                print(
-                    f"  [{rec.category:<8}] {rec.id[:12]}  name={rec.name or '-':<10}  "
-                    f"{fmt_size(rec.rollout_size):>9}  {fmt_ts(rec.updated_at)}  "
-                    f"{_truncate(rec.title, 36)}"
-                )
-            if len(targets) > preview_n:
-                print(f"  ... 其余 {len(targets) - preview_n} 条略")
-            print(f"\n仅预览；确认无误后执行：codex-sessions {action} -e")
-        else:
-            print("\n没有需要清理的目标会话。")
-        return 0
-
-    # Execute deletion
-    if action == "prune-empty":
-        from . import sessions_empty
-
-        result = sessions_empty.execute(args, targets)
-    else:
-        codex_bin = resolve_codex_bin(args.codex_bin, args.codex_home)
-        result = execute_thread_deletions(
-            args.codex_home, state_db, codex_bin, action, targets, json_mode=args.json,
-            before_commit=lambda: recheck_deletion(args, targets),
-        )
-    result["skipped_shared"] = args.skipped_shared
-    if args.json:
-        print(
-            json.dumps(
-                {
-                    "mode": "execute",
-                    "action": action,
-                    "codex_home": str(args.codex_home),
-                    **result,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-        return 0 if not result["failed"] else 1
-
-    print(f"模式：{mode}  |  指令：{action}（{desc}）")
-    if result["deleted"] == 0 and not result["failed"]:
-        print("没有需要清理的目标会话。")
-        return 0
-    if "shared_deleted" in result:
-        print(f"已完成共享清理：{result['shared_deleted']} 条，已同步各 Home 索引。")
-    else:
-        print(f"已完成删除：{result['deleted']} 条（RPC {result['rpc_deleted']}，"
-              f"级联 {result['cascaded_skipped']}，本地补齐 {result['fallback_deleted']}）")
-    if result["failed"]:
-        print(f"失败 {len(result['failed'])} 条：", file=sys.stderr)
-        for item in result["failed"][:10]:
-            print(f"  - {item['id']}: {item['error']}", file=sys.stderr)
-        return 1
-    command = "codex-sessions vacuum --all-homes -e" if "shared_deleted" in result else "codex-sessions vacuum -e"
-    print(f"提示：如需回收 SQLite 空间，退出相关 Codex 后运行 {command}。")
-    return 0
 
 
 def cmd_prune_atomic(args: argparse.Namespace) -> int:
