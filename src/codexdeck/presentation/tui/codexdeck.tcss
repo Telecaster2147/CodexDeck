@@ -415,10 +415,20 @@ Screen.monochrome .shortcut-mode {
 .shortcut-status {
     width: 1fr;
     height: 1;
-    padding: 0 1;
+    padding: 0 2 0 1;
+    background: transparent;
     color: $text-muted;
     content-align: right middle;
     overflow: hidden;
+}
+
+.shortcut-status.status-follow {
+    text-style: dim;
+}
+
+.-theme-terminal-ansi .shortcut-status.status-follow {
+    color: ansi_bright_black;
+    text-style: none;
 }
 
 .shortcut-status.status-empty {

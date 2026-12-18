@@ -164,6 +164,7 @@ class CodexDeckApp(App[MonitorSnapshot]):
         self._status_message_until = 0.0
         self._header_signature: tuple[object, ...] | None = None
         self._inspector_initialized = False
+        self._nav_has_items = False
         self._status_line_value = ""
         self._startup_frame = 0
         self._startup_started_at = 0.0
@@ -545,6 +546,7 @@ class CodexDeckApp(App[MonitorSnapshot]):
                     and context not in {"navigation", "search"}
                 ),
                 status_text=self._live_status(),
+                has_sessions=self._nav_has_items,
             )
         except NoMatches:
             return
@@ -662,6 +664,10 @@ class CodexDeckApp(App[MonitorSnapshot]):
                 self.selected_session = None
                 self._inspector_initialized = True
                 self.query_one(SessionInspector).show_session(None, None, follow=self.follow)
+            has_items = bool(keys)
+            if has_items != self._nav_has_items:
+                self._nav_has_items = has_items
+                self._update_shortcut_footer()
         except NoMatches:
             # Layout callbacks can overlap Textual unmounting the monitor.
             return

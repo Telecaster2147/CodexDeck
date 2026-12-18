@@ -371,22 +371,30 @@ def keyboard_reference(language: str = "zh") -> str:
     return "\n".join(lines).rstrip()
 
 
-def footer_hints(context: str, language: str = "zh") -> tuple[tuple[str, str, str], ...]:
+def footer_hints(
+    context: str,
+    language: str = "zh",
+    *,
+    has_sessions: bool = True,
+) -> tuple[tuple[str, str, str], ...]:
     lang = normalize_language(language)
     pending = ("!", t("footer.hint_pending", lang), "exclamation_mark")
     back = ("Esc", t("footer.hint_back", lang), "escape")
     copy_loc = ("y", t("footer.hint_copy", lang), "y")
+    nav_hints: list[tuple[str, str, str]] = []
+    if has_sessions:
+        nav_hints.append(("Enter", t("footer.hint_open", lang), "enter"))
+    nav_hints.extend([
+        pending,
+        copy_loc,
+        ("↑↓", t("footer.hint_select", lang), "down"),
+        ("/", t("footer.hint_search", lang), "slash"),
+        ("Ctrl+P", t("footer.hint_palette", lang), "ctrl+p"),
+        ("s", t("footer.hint_settings", lang), "s"),
+        ("?", t("footer.hint_help", lang), "question_mark"),
+    ])
     mapping = {
-        "navigation": (
-            ("Enter", t("footer.hint_open", lang), "enter"),
-            pending,
-            copy_loc,
-            ("↑↓", t("footer.hint_select", lang), "down"),
-            ("/", t("footer.hint_search", lang), "slash"),
-            ("Ctrl+P", t("footer.hint_palette", lang), "ctrl+p"),
-            ("s", t("footer.hint_settings", lang), "s"),
-            ("?", t("footer.hint_help", lang), "question_mark"),
-        ),
+        "navigation": tuple(nav_hints),
         "activity": (
             ("2", t("footer.hint_terminal", lang), "2"),
             pending,
@@ -548,6 +556,7 @@ class ShortcutFooter(Horizontal):
     context = reactive("navigation")
     width_budget = reactive(80)
     back_available = reactive(False)
+    has_sessions = reactive(True)
 
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__(id=id)
@@ -572,7 +581,7 @@ class ShortcutFooter(Horizontal):
             quit_label = self._custom_quit_label or t("footer.quit", lang)
         else:
             mode = footer_mode_label(self.context, lang)
-            hints = footer_hints(self.context, lang)
+            hints = footer_hints(self.context, lang, has_sessions=self.has_sessions)
             back_hint = ("Esc", t("footer.hint_back", lang), "escape")
             if self.back_available and back_hint not in hints:
                 hints = (back_hint, *hints)
@@ -595,9 +604,11 @@ class ShortcutFooter(Horizontal):
         raw_budget = max(0, remaining + reserved_status - 2)
         self._status_budget = raw_budget if raw_budget >= 4 else 0
         status_rendered = self._fit_status(self._status_text)
-        status_classes = (
-            "shortcut-status" if self._status_budget >= 4 else "shortcut-status status-empty"
-        )
+        status_classes = "shortcut-status"
+        if self._status_budget < 4:
+            status_classes += " status-empty"
+        elif status_rendered.startswith("· "):
+            status_classes += " status-follow"
         yield Static(status_rendered, id="shortcut-status", classes=status_classes)
         yield ShortcutKey(
             "q",
@@ -626,7 +637,9 @@ class ShortcutFooter(Horizontal):
             widget = self.query_one("#shortcut-status", Static)
         except NoMatches:
             return
-        widget.update(self._fit_status(status_text))
+        rendered = self._fit_status(status_text)
+        widget.set_class(rendered.startswith("· "), "status-follow")
+        widget.update(rendered)
 
     def show_context(
         self,
@@ -635,6 +648,7 @@ class ShortcutFooter(Horizontal):
         width: int,
         back_available: bool,
         status_text: str = "",
+        has_sessions: bool = True,
     ) -> None:
         lang = self._current_language()
         need_recompose = (
@@ -643,6 +657,7 @@ class ShortcutFooter(Horizontal):
             or self.context != context
             or self.width_budget != width
             or self.back_available != back_available
+            or self.has_sessions != has_sessions
         )
         self._is_custom = False
         self._language = lang
@@ -653,6 +668,7 @@ class ShortcutFooter(Horizontal):
             self.context = context
             self.width_budget = width
             self.back_available = back_available
+            self.has_sessions = has_sessions
             if self.is_mounted:
                 self.refresh(recompose=True)
         else:
@@ -730,6 +746,7 @@ class ControlsScreen(ModalScreen[None]):
         title: str | None = None,
         subtitle: str | None = None,
         sections: Sequence[tuple[str, Sequence[tuple[str, str]]]] | None = None,
+        prepend_sections: Sequence[tuple[str, Sequence[tuple[str, str]]]] | None = None,
     ) -> None:
         super().__init__()
         self.version = version
@@ -737,6 +754,7 @@ class ControlsScreen(ModalScreen[None]):
         self._custom_title = title
         self._custom_subtitle = subtitle
         self._custom_sections = sections
+        self._prepend_sections = prepend_sections
 
     def _effective_language(self) -> str:
         if self._language is not None:
@@ -745,10 +763,15 @@ class ControlsScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         lang = self._effective_language()
-        sections = (
+        base_sections = (
             self._custom_sections
             if self._custom_sections is not None
             else build_control_sections(lang)
+        )
+        sections = (
+            (*self._prepend_sections, *base_sections)
+            if self._prepend_sections
+            else base_sections
         )
         with Container(id="controls-dialog"):
             with Horizontal(id="controls-header"):

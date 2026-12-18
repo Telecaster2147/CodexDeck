@@ -48,6 +48,7 @@ class SessionInspector(Vertical):
     _location_strip_value: Text | None = None
     _terminal_count_value: int = -1
     _terminal_count_lang: str = ""
+    _empty_onboarding_options: tuple[object, ...] = ()
 
     def _language(self) -> str:
         try:
@@ -123,15 +124,17 @@ class SessionInspector(Vertical):
             self.query_one("#health-strip", Static).update(t("inspector.waiting_session", language))
             self.query_one("#activity-tab", Tab).label = t("inspector.tab_activity", language)
             log = self.query_one("#activity-panel", RichLog)
-            log.clear()
-            log.scroll_home(animate=False, immediate=True, x_axis=True, y_axis=True)
             self._timeline_session_key = ""
             self._timeline_signatures: tuple[tuple[object, ...], ...] = ()
             self._timeline_render_options: tuple[object, ...] = ()
+            self._render_empty_onboarding(log, language)
             self.query_one("#session-notice", Static).display = False
             self.query_one(TerminalPanel).show_session(None, follow=follow)
             return
 
+        if getattr(self, "_empty_onboarding_options", ()):
+            self._empty_onboarding_options = ()
+            self.query_one("#activity-panel", RichLog).clear()
         self.query_one("#activity-tab", Tab).label = t("inspector.tab_activity", language)
         self.refresh_session_header(session)
 
@@ -213,6 +216,23 @@ class SessionInspector(Vertical):
             self._location_strip_value = loc_text
             location_widget.update(loc_text)
             location_widget.tooltip = Text(compact_loc)
+
+    def _render_empty_onboarding(self, log: RichLog, language: str) -> None:
+        dark = self.app.current_theme.dark
+        theme_name = self.app.current_theme.name
+        options: tuple[object, ...] = (language, dark, theme_name)
+        if getattr(self, "_empty_onboarding_options", ()) == options:
+            return
+        self._empty_onboarding_options = options
+        colors = state_colors(dark, theme_name)
+        log.auto_scroll = False
+        log.clear()
+        for step in range(1, 5):
+            log.write(
+                Text(t(f"inspector.empty_step_{step}", language), style=colors["muted"]),
+                scroll_end=False,
+            )
+        log.scroll_home(animate=False, immediate=True, x_axis=True, y_axis=True)
 
     def _render_timeline(
         self,
