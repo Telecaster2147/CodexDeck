@@ -35,6 +35,7 @@ from .child_rpc import ChildRPC
 from .constants import SESSIONS_MODULE
 from .goal_handoff import RunningGoal
 from .handoff import Handoff
+from .lifecycle import SessionLifecycle
 from .quota_events import QuotaFailure, QuotaLogReader, TurnEvents, status_reset
 from .reconnect_replay import ReconnectReplay
 from .resume_goal import ResumeGoal as ResumeGoal
@@ -229,9 +230,11 @@ class LocalServer:
         before_resume: Callable[[str], tuple[str, str | None] | None] | None = None,
         on_thread_opened: Callable[[], None] | None = None,
         resume_model: tuple[str, str | None] | None = None,
+        observe_sessions: bool = True,
     ):
         self.binary = binary
         self.env = env
+        self.observe_sessions = observe_sessions
         self.handoff: Handoff | None = None
         self.child_channel: ChildRPC | None = None
         self.activity = ChildActivity()
@@ -456,6 +459,10 @@ class LocalServer:
         pending: QuotaFailure | None = None
         goal_clears: dict[int | str, str] = {}
         thread_open_requests: set[int | str] = set()
+        lifecycle = (
+            SessionLifecycle(Path(self.env["CODEX_HOME"]))
+            if self.observe_sessions and self.env.get("CODEX_HOME") else None
+        )
 
         def finish_status(result: object = None) -> None:
             nonlocal pending
@@ -488,6 +495,10 @@ class LocalServer:
                     if message.get("id") == status_id:
                         finish_status(message.get("result"))
                         continue
+                    if lifecycle is not None:
+                        if lifecycle.filter_list(message):
+                            line = json.dumps(message).encode()
+                        lifecycle.receive(message)
                     with lock:
                         if channel.receive(message):
                             continue
@@ -600,6 +611,8 @@ class LocalServer:
             except (OSError, ConnectionClosed):
                 pass
             finally:
+                if lifecycle is not None:
+                    lifecycle.close()
                 if deadline is not None:
                     deadline.cancel()
                 if timer is not None:
@@ -676,6 +689,8 @@ class LocalServer:
             for message in connection:
                 data = message.encode() if isinstance(message, str) else message
                 decoded = _decode(message)
+                if lifecycle is not None:
+                    lifecycle.before_request(decoded)
                 if decoded.get("method") == "initialize":
                     self.recoverable = supports_input_recovery(decoded.get("params"))
                 if (
@@ -720,6 +735,8 @@ class LocalServer:
                     running_goal.client(decoded)
                     events.client(decoded)
                     self.goal.client(decoded)
+                    if lifecycle is not None:
+                        lifecycle.request(decoded)
                     send(data)
         except (OSError, ConnectionClosed):
             pass
@@ -770,6 +787,7 @@ def native_server(
     before_resume: Callable[[str], tuple[str, str | None] | None] | None = None,
     on_thread_opened: Callable[[], None] | None = None,
     resume_model: tuple[str, str | None] | None = None,
+    observe_sessions: bool = True,
 ) -> Generator[tuple[Path, LocalServer]]:
     home = Path(env.get("CODEX_HOME") or Path.home() / ".codex")
     bridge = LocalServer(
@@ -784,6 +802,7 @@ def native_server(
         before_resume=before_resume,
         on_thread_opened=on_thread_opened,
         resume_model=resume_model,
+        observe_sessions=observe_sessions,
     )
     if window is not None:
         bridge.reconnecting = window.process is not None
@@ -820,7 +839,10 @@ def probe_connection(
     binary: str, env: dict[str, str], *, reuse_daemon: bool = True, quiet: bool = False
 ) -> Generator[ClientConnection]:
     with (
-        native_server(binary, env, rotate=False, reuse_daemon=reuse_daemon, quiet=quiet) as (
+        native_server(
+            binary, env, rotate=False, reuse_daemon=reuse_daemon, quiet=quiet,
+            observe_sessions=False,
+        ) as (
             socket,
             _,
         ),

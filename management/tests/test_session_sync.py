@@ -1,0 +1,150 @@
+"""Home switching and ordinary list refreshes share a verified update path."""
+
+import json
+import sqlite3
+from contextlib import closing
+from unittest.mock import Mock
+
+import pytest
+from test_sessions import MAIN, library
+
+from codex_auto import runner, session_sync, sync_settings
+from codex_auto.quota_events import QuotaFailure
+from codexdeck_management import sessions
+from codexdeck_management.session import live_refresh
+from codexdeck_management.session.scope import lock_thread_writer
+
+
+@pytest.fixture
+def pair(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AUTO_DIR", str(tmp_path / "auto"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.delenv("CODEX_SQLITE_HOME", raising=False)
+    source, target = library(tmp_path, 2, size=1)
+    for name in ("sessions", "archived_sessions"):
+        (target / name).symlink_to(source / name)
+    return source, target
+
+
+def record(home):
+    with closing(sqlite3.connect(home / "state_5.sqlite")) as db:
+        return db.execute("SELECT archived,name,updated_at FROM threads WHERE id=?", (MAIN,)).fetchone()
+
+
+def test_missed_events_and_no_change_fast_path(pair, monkeypatch):
+    source, target = pair
+    assert session_sync.refresh(target)
+    assert record(target) == (0, "demo", 1)
+    assert session_sync.refresh(target)
+    scan = Mock(wraps=live_refresh.inventory)
+    monkeypatch.setattr(live_refresh, "inventory", scan)
+    assert session_sync.refresh(target)
+    scan.assert_not_called()
+    path = next((source / "sessions").iterdir())
+    archive = source / "archived_sessions" / path.name
+    path.rename(archive)
+    with closing(sqlite3.connect(source / "state_5.sqlite")) as db, db:
+        db.execute("UPDATE threads SET archived=1, rollout_path=?, updated_at=2", (str(archive),))
+    assert session_sync.refresh(target)
+    assert record(target) == (1, "demo", 2)
+    with (source / "session_index.jsonl").open("a") as stream:
+        stream.write(json.dumps(dict(id=MAIN, thread_name="custom", updated_at="2026-02-01T00:00:00Z")) + "\n")
+    assert session_sync.refresh(target)
+    assert record(target) == (1, "custom", 2)
+    assert "custom" not in next((source.parent / "auto/session-sync").glob("*.json")).read_text()
+
+
+def test_deferred_when_busy_or_disabled(pair):
+    source, target = pair
+    sync_settings.set_enabled(source.parent / "auto", False)
+    assert session_sync.refresh(target)
+    assert not record(target)
+    with lock_thread_writer(target, MAIN):
+        assert not session_sync.refresh(target, force=True)
+        assert session_sync.status()["pending"] == 1
+    with sessions.session_changes():
+        assert not session_sync.refresh(target, force=True)
+    assert not record(target)
+    assert session_sync.refresh(target, force=True)
+    assert record(target) == (0, "demo", 1)
+
+
+def test_broadcast_and_isolation(pair, monkeypatch):
+    source, target = pair
+    reconcile = Mock(wraps=live_refresh.reconcile)
+    monkeypatch.setattr(live_refresh, "reconcile", reconcile)
+    for _ in range(6):
+        session_sync.notify(source, MAIN)
+    session_sync._worker.join(5)
+    assert reconcile.call_count == 1
+    assert record(target) == (0, "demo", 1)
+    (target / "sessions").unlink()
+    (target / "sessions").mkdir()
+    assert session_sync.refresh(target)
+    assert reconcile.call_count == 1
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_both_preparations_see_the_thread_before_read(pair, monkeypatch, strict):
+    source, target = pair
+    monkeypatch.setattr(runner, "sync_project_trust", Mock())
+    monkeypatch.setattr(runner, "_ensure_resume", lambda *_: record(target) == (0, "demo", 1))
+    monkeypatch.setattr(runner, "_sync_resume_goal", Mock(return_value=True))
+    assert runner._prepare_resume("fixture", target, QuotaFailure(MAIN, source, None), strict=strict)
+
+
+def test_duplicate_or_missing_rollout_never_propagates_deletion(pair):
+    source, target = pair
+    assert session_sync.refresh(target)
+    path = next((source / "sessions").iterdir())
+    duplicate = source / "archived_sessions" / path.name
+    duplicate.write_bytes(path.read_bytes())
+    assert not session_sync.refresh(target)
+    assert session_sync.status()["conflicts"] == 1
+    duplicate.unlink()
+    path.unlink()
+    session_sync.refresh(target)
+    assert record(target) == (0, "demo", 1)
+
+
+def test_confirmed_deletion_only_filters_stale_picker_result(pair):
+    from codex_auto.lifecycle import SessionLifecycle
+    from codexdeck_management.session.live_deleted import confirm
+
+    source, target = pair
+    assert session_sync.refresh(target)
+    path = next((source / "sessions").iterdir())
+    old = path.read_bytes()
+    path.unlink()
+    confirm(source, {MAIN})
+    assert session_sync.hidden(target) == set()
+    with closing(sqlite3.connect(source / "state_5.sqlite")) as db, db:
+        db.execute("DELETE FROM threads WHERE id=?", (MAIN,))
+    confirm(source, {MAIN})
+    observer = SessionLifecycle(target)
+    request = {"method": "thread/list", "params": {}, "id": 1}
+    observer.before_request(request)
+    observer.request(request)
+    reply = {"id": 1, "result": {"data": [{"id": MAIN}, {"id": "other"}], "nextCursor": "abc"}}
+    assert observer.filter_list(reply)
+    assert reply["result"] == {"data": [{"id": "other"}], "nextCursor": "abc"}
+    assert record(target)
+    path.write_bytes(old)
+    assert not session_sync.hidden(target)
+
+
+def test_background_retry_survives_a_quiet_target_checkpoint(pair):
+    source, target = pair
+    for _ in range(3):
+        assert session_sync.refresh(target)
+    with closing(sqlite3.connect(source / "state_5.sqlite")) as db, db:
+        db.execute("UPDATE threads SET updated_at=23")
+    with lock_thread_writer(target, MAIN):
+        assert not session_sync._sync(source, {MAIN}, broadcast=True)
+    assert session_sync.status()["pending"] == 1
+    assert session_sync.refresh(source, thread_id=MAIN)
+    assert session_sync.status()["pending"] == 1
+    assert session_sync.refresh(target)
+    assert record(target)[2] == 23
+    assert session_sync.status()["pending"] == 0
