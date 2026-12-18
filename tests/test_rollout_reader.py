@@ -13,7 +13,12 @@ from codexdeck.codex.ingress import (
     MAX_INGRESS_RECORDS_PER_TICK,
     MAX_JSONL_RECORD_BYTES,
 )
-from codexdeck.codex.rollout import OTHER_PROTOCOL_FAMILY, BoundedFamilyCounter, RolloutReader
+from codexdeck.codex.rollout import (
+    MAX_PROTOCOL_FAMILY_COUNTERS,
+    OTHER_PROTOCOL_FAMILY,
+    BoundedFamilyCounter,
+    RolloutReader,
+)
 
 
 class RolloutTests(unittest.TestCase):
@@ -511,3 +516,72 @@ class RolloutTests(unittest.TestCase):
             reader.read(path)
 
             self.assertEqual(reader.version_counts({str(path)}), {"0.145.0": 1})
+
+    def test_rollout_unknown_family_overflow_remains_visible_as_other(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "rollout.jsonl"
+            records = [
+                {
+                    "timestamp": "2026-07-15T00:00:00Z",
+                    "type": "event_msg",
+                    "payload": {"type": f"future_family_{index}"},
+                }
+                for index in range(MAX_PROTOCOL_FAMILY_COUNTERS + 12)
+            ]
+            path.write_text("".join(json.dumps(record) + "\n" for record in records))
+            reader = RolloutReader()
+            for _ in range(8):
+                result = reader.read_with_activity(path)
+                if not result.activity.backlog_bytes:
+                    break
+            self.assertEqual(result.activity.backlog_bytes, 0)
+
+            unknown = reader.unknown_counts({str(path)})
+            summary = reader.family_counter_summary({str(path)})
+            self.assertLessEqual(len(unknown), MAX_PROTOCOL_FAMILY_COUNTERS + 1)
+            self.assertEqual(sum(unknown.values()), len(records))
+            self.assertGreater(unknown[OTHER_PROTOCOL_FAMILY], 0)
+            self.assertEqual(summary["unknown_total"], len(records))
+            self.assertGreater(summary["unknown_dropped_family_count"], 0)
+
+    def test_truncation_resets_cursor_and_unknown_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "rollout.jsonl"
+            unknown = {
+                "timestamp": "2026-07-15T00:00:00Z",
+                "type": "event_msg",
+                "payload": {"type": "future_protocol_event"},
+            }
+            path.write_text(json.dumps(unknown) + "\n")
+            reader = RolloutReader()
+            reader.read(path)
+            completed = {
+                "timestamp": "2026-07-15T00:00:01Z",
+                "type": "event_msg",
+                "payload": {"type": "task_complete", "turn_id": "turn"},
+            }
+            path.write_text(json.dumps(completed) + "\n")
+            events = reader.read(path)
+            self.assertEqual([event.kind for event in events], ["TURN_COMPLETED"])
+            self.assertEqual(reader.unknown_counts({str(path)}), {})
+
+    def test_bounded_bootstrap_marks_earlier_context_unavailable(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "rollout.jsonl"
+            records = [
+                {
+                    "timestamp": "2026-07-15T00:00:00Z",
+                    "type": "event_msg",
+                    "payload": {"type": "user_message", "message": "x" * 80},
+                },
+                {
+                    "timestamp": "2026-07-15T00:00:01Z",
+                    "type": "event_msg",
+                    "payload": {"type": "task_complete", "turn_id": "turn"},
+                },
+            ]
+            path.write_text("".join(json.dumps(record) + "\n" for record in records))
+            reader = RolloutReader()
+            with patch("codexdeck.codex.rollout.MAX_SESSION_TAIL", 100):
+                reader.read(path)
+            self.assertTrue(reader.has_truncated_context({str(path)}))
