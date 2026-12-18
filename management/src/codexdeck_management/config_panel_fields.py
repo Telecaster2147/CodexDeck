@@ -8,7 +8,7 @@ from typing import Any
 from codexdeck.presentation.tui.theme import state_colors
 from codexdeck.utils import operator_text
 from textual.css.query import NoMatches
-from textual.widgets import DataTable, Select, Static
+from textual.widgets import Button, DataTable, Select, Static
 
 from codex_auto import config_edit
 
@@ -167,3 +167,122 @@ class ConfigFieldsMixin:
             if row.status == "conflict" and row.key not in fields:
                 fields.append(row.key)
         return fields
+
+    def _render_detail(self, *, reset_inputs: bool = True) -> None:
+        if not self.is_mounted:
+            return
+        colors = _theme_colors(self)
+        row = self._current_row()
+        header = self.query_one("#config-field-header", Static)
+        homes_widget = self.query_one("#config-field-homes", Static)
+        reveal_row = self.query_one("#config-reveal-row")
+        reveal_btn = self.query_one("#config-reveal-preset", Button)
+        conflict_sec = self.query_one("#config-conflict-section")
+        edit_sec = self.query_one("#config-edit-section")
+
+        if row is None or self._snapshot is None:
+            header.update(
+                self._text("no_homes") if self._snapshot is None else self._text("no_field_selected")
+            )
+            homes_widget.update("")
+            reveal_row.display = False
+            conflict_sec.display = False
+            edit_sec.display = False
+            return
+
+        edit_sec.display = True
+        header.update(view.field_header_text(row, self._lang, colors))
+
+        revealed = row.sensitive and self._revealed_field == row.key
+        selected_source = self._selected_source_for(row.key)
+        homes_widget.update(
+            view.per_home_values_text(
+                self._snapshot,
+                row,
+                reveal_preset=revealed,
+                selected_source=selected_source,
+                lang=self._lang,
+                colors=colors,
+            )
+        )
+
+        show_reveal = row.sensitive and bool(row.present_homes)
+        reveal_row.display = show_reveal
+        if show_reveal:
+            reveal_btn.label = self._text("hide_preset" if revealed else "reveal_preset")
+
+        # Section 2: Conflict / source-sync resolution (shown for conflict OR partial)
+        if self._has_source_sync(row):
+            conflict_sec.display = True
+            self.query_one("#config-conflict-title", Static).update(
+                self._text("conflict_title" if self._is_field_conflicted(row) else "sync_source_title")
+            )
+            label_widget = self.query_one("#config-conflict-label", Static)
+            label_widget.update(view.conflict_label_text(row.key, selected_source))
+            label_widget.set_class(selected_source is not None, "resolved")
+
+            if row.key in self._conflict_options:
+                cand_homes = list(self._conflict_options[row.key])
+                deletions = [h for h, is_del in self._conflict_options[row.key].items() if is_del]
+            else:
+                cand_homes = list(self._snapshot.homes)
+                deletions = list(row.missing_homes)
+
+            options = view.conflict_options(
+                self._snapshot,
+                row.key,
+                cand_homes,
+                deletions=deletions,
+                reveal_preset=revealed,
+                lang=self._lang,
+            )
+            selector = self.query_one("#config-conflict-select", Select)
+            selector.prompt = self._text("source")
+            sel_val = selected_source if selected_source in cand_homes else Select.NULL
+            _refresh_select(selector, options, sel_val)
+
+            other_unresolved = [
+                f for f in self._all_conflict_fields()
+                if f != row.key and f not in self._resolutions
+            ]
+            note = self.query_one("#config-conflict-note", Static)
+            next_btn = self.query_one("#config-next-conflict", Button)
+            if other_unresolved:
+                note.update(self._text("more_conflicts").format(count=len(other_unresolved)))
+                note.display = True
+                next_btn.display = True
+            else:
+                note.update("")
+                note.display = False
+                next_btn.display = False
+        else:
+            conflict_sec.display = False
+
+        # Section 3: Direct Editor / Sync & Clear
+        spec = config_edit.field_spec(row.key)
+        self.query_one("#config-edit-title", Static).update(
+            self._text("edit_title" if spec.editable else "edit_title_sync_only")
+        )
+        edit_hint = self.query_one("#config-edit-hint", Static)
+        edit_preview_btn = self.query_one("#config-edit-preview", Button)
+
+        edit_hint.update(spec.hint(self._lang))
+        edit_preview_btn.display = spec.editable
+
+        if reset_inputs:
+            self._populate_editor_inputs(row, spec)
+
+        preview_box = self.query_one("#config-edit-preview-box", Static)
+        if self._edit_plan is not None and self._edit_plan.field == row.key:
+            preview_box.update(
+                view.edit_preview_text(
+                    self._edit_plan,
+                    reveal_preset=revealed,
+                    lang=self._lang,
+                    colors=colors,
+                )
+            )
+            preview_box.display = True
+        else:
+            preview_box.update("")
+            preview_box.display = False
