@@ -17,13 +17,5 @@
     "codexdeck.state_summaries.SummaryDerivationMixin._agent_tree",
     "codexdeck.utils.CommandRunner.run_result"
   ],
-  "large_module_line_limits": {
-    "src/codexdeck/codex/terminal.py": 1300,
-    "src/codexdeck/state_machine.py": 1600,
-    "src/codexdeck/codex/events.py": 1500,
-    "src/codexdeck/engine.py": 1400,
-    "src/codexdeck/models.py": 1300,
-    "src/codexdeck/presentation/tui/textual_app.py": 1300,
-    "src/codexdeck/codex/rollout.py": 1300
-  }
+  "python_module_line_limit": 1000
 }

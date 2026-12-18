@@ -379,10 +379,11 @@ class StaticQualityBudgetTests(unittest.TestCase):
         )
         self.assertEqual(baseline["schema_version"], 1)
         self.assertEqual(baseline["review_threshold"]["ruff_hard_limit"], 44)
-        for relative, limit in baseline["large_module_line_limits"].items():
-            with self.subTest(module=relative):
-                lines = (PROJECT_ROOT / relative).read_text().count("\n") + 1
-                self.assertLessEqual(lines, limit)
+        limit = baseline["python_module_line_limit"]
+        for root in ("src", "management/src", "tests", "management/tests", "tools"):
+            for path in (PROJECT_ROOT / root).rglob("*.py"):
+                with self.subTest(module=path.relative_to(PROJECT_ROOT)):
+                    self.assertLessEqual(len(path.read_text().splitlines()), limit)
 
     def test_complex_function_baseline_points_to_existing_symbols(self) -> None:
         baseline = json.loads(
