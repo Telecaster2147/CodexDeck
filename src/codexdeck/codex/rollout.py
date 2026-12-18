@@ -34,12 +34,6 @@ from codexdeck.codex.protocol_families import (
     BoundedFamilyCounter as BoundedFamilyCounter,
 )
 from codexdeck.codex.rollout_backfill import (
-    _TERMINAL_METADATA_MARKERS,
-    MAX_TERMINAL_METADATA_BACKFILL_CHUNK,
-    MAX_TERMINAL_METADATA_CALL_IDS,
-    MAX_TERMINAL_METADATA_PENDING_CALLS,
-    MAX_TERMINAL_METADATA_PENDING_UPDATES_PER_CALL,
-    TERMINAL_METADATA_LINE_OVERLAP,
     TerminalBackfillMixin,
 )
 from codexdeck.codex.rollout_types import (
@@ -839,122 +833,6 @@ class RolloutReader(TerminalBackfillMixin):
             ),
             tuple(terminal_updates),
         )
-
-    def _terminal_metadata_backfill_step(
-        self,
-        path: Path,
-        state: TerminalMetadataBackfillCursor,
-        max_bytes: int,
-    ) -> tuple[tuple[TerminalUpdate, ...], bool]:
-        if state.next_end <= state.floor:
-            return (), True
-        raw_start = max(
-            state.floor,
-            state.next_end - min(MAX_TERMINAL_METADATA_BACKFILL_CHUNK, max_bytes),
-        )
-        scan_start = max(state.floor, raw_start - TERMINAL_METADATA_LINE_OVERLAP)
-        try:
-            stat = path.stat()
-            if stat.st_ino != state.inode:
-                return (), True
-            with path.open("rb") as handle:
-                handle.seek(scan_start)
-                data = handle.read(state.next_end - scan_start)
-        except OSError:
-            return (), False
-        lines: list[tuple[int, bytes]] = []
-        position = scan_start
-        for index, raw_line in enumerate(data.splitlines(keepends=True)):
-            line_offset = position
-            position += len(raw_line)
-            if index == 0 and scan_start > state.floor:
-                continue
-            lines.append((line_offset, raw_line))
-        relevant: list[TerminalUpdate] = []
-        for line_offset, raw_line in reversed(lines):
-            if not any(marker in raw_line for marker in _TERMINAL_METADATA_MARKERS):
-                continue
-            identifiers = state.process_ids | state.call_ids
-            identifier_match = not identifiers or any(
-                identifier.encode("utf-8") in raw_line for identifier in identifiers
-            )
-            possible_completion = b"Script completed" in raw_line or b"Process exited" in raw_line
-            if not identifier_match and not possible_completion:
-                continue
-            try:
-                record = json.loads(raw_line)
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                continue
-            if not isinstance(record, dict):
-                continue
-            source_id = stream_source_id(
-                "rollout-metadata",
-                stat.st_dev,
-                stat.st_ino,
-                state.generation,
-                line_offset,
-            )
-            observed_at = parse_timestamp(record.get("timestamp")) or stat.st_mtime
-            for update in extract_terminal_updates(
-                record,
-                source_id,
-                observed_at,
-                scope=RolloutIdentity(
-                    path,
-                    stat.st_dev,
-                    stat.st_ino,
-                    state.generation,
-                ),
-            ):
-                matched_processes = (
-                    {update.process_id} if update.process_id in state.process_ids else set()
-                )
-                if matched_processes and update.call_id:
-                    if len(state.call_ids) < MAX_TERMINAL_METADATA_CALL_IDS:
-                        state.call_ids.add(update.call_id)
-                        for process_id in matched_processes:
-                            state.process_call_ids[process_id].add(update.call_id)
-                    else:
-                        self.terminal_metadata_saturated.add(str(path))
-                        self.terminal_metadata_dropped[str(path)] += 1
-                linked_processes = {
-                    process_id
-                    for process_id, call_ids in state.process_call_ids.items()
-                    if update.call_id and update.call_id in call_ids
-                }
-                if not matched_processes and not linked_processes:
-                    if update.call_id and update.status in {
-                        "completed",
-                        "complete",
-                        "success",
-                        "failed",
-                        "error",
-                        "errored",
-                    }:
-                        if (
-                            update.call_id in state.pending_updates
-                            or len(state.pending_updates) < MAX_TERMINAL_METADATA_PENDING_CALLS
-                        ):
-                            pending = state.pending_updates.setdefault(update.call_id, [])
-                            if len(pending) < MAX_TERMINAL_METADATA_PENDING_UPDATES_PER_CALL:
-                                pending.append(replace(update, output="", cumulative=False))
-                            else:
-                                self.terminal_metadata_saturated.add(str(path))
-                                self.terminal_metadata_dropped[str(path)] += 1
-                        else:
-                            self.terminal_metadata_saturated.add(str(path))
-                            self.terminal_metadata_dropped[str(path)] += 1
-                    continue
-                if update.call_id:
-                    relevant.extend(state.pending_updates.pop(update.call_id, ()))
-                if update.command:
-                    state.resolved_process_ids.update(matched_processes | linked_processes)
-                relevant.append(replace(update, output="", cumulative=False))
-        state.next_end = raw_start
-        finished = bool(
-            state.resolved_process_ids >= state.process_ids or state.next_end <= state.floor
-        )
-        return tuple(sorted(relevant, key=lambda update: update.observed_at)), finished
 
     def unknown_counts(self, paths: set[str]) -> dict[str, int]:
         total: Counter[str] = Counter()
