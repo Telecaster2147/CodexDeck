@@ -52,10 +52,15 @@ jobs:
           uv run python -m unittest
           tests.test_app
           tests.test_adapters
+          tests.test_rollout_reader
           tests.test_governance
           tests.test_replay
           tests.test_temporal
           tests.test_terminal
+          tests.test_terminal_protocol
+          tests.test_terminal_children
+          tests.test_terminal_backfill
+          tests.test_file_tail
 
   performance-pty:
     if: github.event_name != 'schedule'

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_rotation import OBSERVED, THREAD, rotation, shared_rollout
+from test_rotation import OBSERVED, THREAD, shared_rollout
 from test_rotation import rotation as rotation
 
 from codex_auto import cli, runner

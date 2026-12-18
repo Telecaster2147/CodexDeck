@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from codexdeck.presentation.tui.theme import CUSTOM_THEMES, state_colors
-from test_panel import Harness, auto_state, rendered, snapshot, wait_for
+from test_panel import Harness, rendered, snapshot, wait_for
 from test_panel import auto_state as auto_state
 from textual.app import App
 from textual.widgets import Button, DataTable, Input, SelectionList, Static
