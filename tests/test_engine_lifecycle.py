@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -27,6 +29,7 @@ from tests.test_engine import (
     FixedProcessActivity,
     SequencedDiscovery,
     SuccessThenOverflowSockets,
+    SwitchingRolloutProc,
     create_instance,
 )
 
@@ -256,4 +259,91 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(retained[0].process_id, "888")
             self.assertTrue(retained[0].stale)
             self.assertEqual(exit_code(exited), 0)
+            engine.close()
+
+    def test_new_command_replaces_session_without_reusing_old_rollout(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            instance, process = create_instance(
+                Path(temp) / "one",
+                62,
+                "session-before-new",
+                False,
+            )
+            discovery = DiscoveryResult([process], {instance.instance_id: instance})
+            old_rollout = next(instance.paths.sessions_dir.glob("*.jsonl"))
+            proc = SwitchingRolloutProc([old_rollout])
+            engine = MonitorEngine(
+                0.1,
+                30,
+                900,
+                discovery=FakeDiscovery(discovery),
+                sockets=FakeSockets([{}, {}, {}]),
+                proc=proc,
+            )
+            engine.baseline()
+            before = engine.sample()
+            self.assertEqual(proc.fd_reads, 1)
+            self.assertEqual(before.sessions[0].session_id, "session-before-new")
+
+            timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            new_rollout = instance.paths.sessions_dir / "rollout-session-after-new.jsonl"
+            new_rollout.write_text(
+                json.dumps(
+                    {
+                        "timestamp": timestamp,
+                        "type": "session_meta",
+                        "payload": {"id": "session-after-new"},
+                    }
+                )
+                + "\n"
+                + json.dumps(
+                    {
+                        "timestamp": timestamp,
+                        "type": "response_item",
+                        "payload": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [{"type": "input_text", "text": "new session task"}],
+                        },
+                    }
+                )
+                + "\n"
+            )
+            old_mtime = old_rollout.stat().st_mtime_ns
+            os.utime(new_rollout, ns=(old_mtime + 1_000_000, old_mtime + 1_000_000))
+            state = sqlite3.connect(instance.paths.state_db)
+            state.execute(
+                "INSERT INTO threads VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    "session-after-new",
+                    str(new_rollout),
+                    str(instance.paths.codex_home),
+                    "New session",
+                    "gpt-test",
+                    "high",
+                    "new session task",
+                    "new session task",
+                ),
+            )
+            state.commit()
+            state.close()
+            # A short transition may expose both descriptors. The newer main
+            # rollout must replace the still-existing cached path.
+            proc.rollouts = [old_rollout, new_rollout]
+
+            after = engine.sample()
+            self.assertEqual(proc.fd_reads, 2)
+            sessions = {session.session_id: session for session in after.sessions}
+            current = sessions["session-after-new"]
+            closed = sessions["session-before-new"]
+            self.assertFalse(current.process_exited)
+            self.assertEqual(current.process.rollout_path, str(new_rollout))
+            self.assertTrue(closed.process_exited)
+            self.assertEqual(closed.network.reason, "当前 Codex 窗口已切换到新会话")
+            self.assertTrue(
+                any(
+                    event.kind == "SESSION_CLOSED" and event.summary == "会话已由 /new 关闭"
+                    for event in closed.events
+                )
+            )
             engine.close()
