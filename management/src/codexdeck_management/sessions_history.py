@@ -13,6 +13,13 @@ from pathlib import Path
 from .session.catalog import session_files
 from .session.rollouts import rollout_version
 from .session.rpc import AppServerClient
+from .session.scope import (
+    check_local_databases,
+    lock_thread_writer,
+    managed_session_homes,
+    related_homes,
+    require_idle_homes,
+)
 from .session.store import (
     find_history_dbs,
     find_state_db,
@@ -21,13 +28,6 @@ from .session.store import (
     resolve_codex_bin,
 )
 from .sessions_goals import GoalClear, collect_goals, goal_revision, read_goals, sync_goals
-from .sessions_scope import (
-    check_local_databases,
-    lock_thread_writer,
-    managed_session_homes,
-    related_homes,
-    require_idle_homes,
-)
 from .sessions_spawn import _scoped_rows, repair_spawn_index, spawn_plan
 
 HISTORY_TABLES = {

@@ -11,8 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from ..sessions_scope import SHARED_SESSION_DIRS
 from .rollouts import RolloutHeader, read_rollout_header, rollout_version
+from .scope import SHARED_SESSION_DIRS
 from .store import ThreadRecord, find_state_db, local_state_db, open_sqlite_ro
 
 

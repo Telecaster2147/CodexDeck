@@ -11,6 +11,7 @@ from .session.catalog import (
     library_key,
     session_catalogs,
 )
+from .session.scope import managed_session_homes, related_homes
 from .session.store import (
     CATEGORY_LABELS,
     CATEGORY_ORDER,
@@ -20,7 +21,6 @@ from .session.store import (
     fmt_ts,
 )
 from .sessions_index import repair_rollout_locations
-from .sessions_scope import managed_session_homes, related_homes
 
 
 def _category_counts(records: list[ThreadRecord], *, empty: bool = False) -> dict[str, dict[str, int]]:

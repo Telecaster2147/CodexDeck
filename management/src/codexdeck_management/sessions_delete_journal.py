@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 from uuid import UUID
 
+from .session.guards import digest, identity
 from .sessions_delete_evidence import compatible, snapshot
-from .sessions_guards import digest, identity
 
 JOURNAL = ".codex-sessions-delete.json"
 

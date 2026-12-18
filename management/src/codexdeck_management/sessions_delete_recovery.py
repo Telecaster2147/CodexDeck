@@ -8,7 +8,7 @@ from collections import defaultdict
 from contextlib import ExitStack
 
 from . import sessions_delete_journal as journal_io
-from .sessions_guards import digest
+from .session.guards import digest
 
 
 def scope(args):

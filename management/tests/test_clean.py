@@ -143,7 +143,8 @@ def test_execute_json_retains_per_pid_outcomes(problem, expected, tmp_path, monk
     import signal
     from contextlib import nullcontext
 
-    from codexdeck_management import sessions, sessions_guards
+    from codexdeck_management import sessions
+    from codexdeck_management.session import guards as sessions_guards
 
     processes = {
         pid: backend.Process(pid, 1, os.getuid(), pid, "codex", "/fixture/codex", ())

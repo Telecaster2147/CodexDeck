@@ -528,8 +528,8 @@ def main(argv=None) -> int:
         parser.error("--timeout 应在 1–60 秒之间")
     try:
         if args.execute:
+            from .session.guards import quota_exclusion
             from .sessions import session_changes
-            from .sessions_guards import quota_exclusion
 
             with session_changes(), quota_exclusion():
                 plan = inspect_cleanup(cleanup_homes(args.home))

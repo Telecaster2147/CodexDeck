@@ -16,7 +16,7 @@ from typing import Any
 
 from codexdeck.xdg import state_home
 
-from .session.store import local_state_db
+from .store import local_state_db
 
 
 def scan_codex_processes(codex_home: Path, proc_root: Path = Path("/proc")) -> list[tuple[int, str]]:

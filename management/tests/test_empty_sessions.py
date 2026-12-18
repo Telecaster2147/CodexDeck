@@ -9,7 +9,8 @@ from uuid import UUID
 import pytest
 from test_sessions import library
 
-from codexdeck_management import sessions, sessions_empty, sessions_scope
+from codexdeck_management import sessions, sessions_empty
+from codexdeck_management.session import scope as sessions_scope
 
 EMPTY = str(UUID(int=100 << 105))
 

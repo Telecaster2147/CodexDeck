@@ -21,8 +21,9 @@ from uuid import UUID
 
 from codex_auto.space import inspect_installs
 
-from . import clean, sessions, sessions_scope, sessions_vacuum
-from .sessions_guards import digest, identity, quota_exclusion
+from . import clean, sessions, sessions_vacuum
+from .session import scope as sessions_scope
+from .session.guards import digest, identity, quota_exclusion
 
 PRUNE = {"prune", *sessions.ATOMIC_COMMANDS}
 SESSION_ACTIONS = PRUNE | {"sync", "align", "repair-spawn-index", "prune-subagents",

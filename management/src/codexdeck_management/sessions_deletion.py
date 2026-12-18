@@ -14,11 +14,9 @@ from typing import Any
 
 from . import sessions_delete_journal
 from .session.catalog import session_catalogs
+from .session.guards import identity
 from .session.rpc import AppServerClient
-from .session.store import ThreadRecord, find_history_dbs, local_state_db, open_sqlite_ro
-from .sessions_delete_guard import raw_pointers, verified_paths
-from .sessions_guards import identity
-from .sessions_scope import (
+from .session.scope import (
     check_local_databases,
     lock_thread_writer,
     related_homes,
@@ -26,6 +24,8 @@ from .sessions_scope import (
     scan_codex_processes,
     session_roots,
 )
+from .session.store import ThreadRecord, find_history_dbs, local_state_db, open_sqlite_ro
+from .sessions_delete_guard import raw_pointers, verified_paths
 
 
 class ProgressReporter:

@@ -34,7 +34,21 @@ from .session.catalog import load_sessions as load_sessions
 from .session.catalog import read_libraries as read_libraries
 from .session.catalog import session_catalogs as session_catalogs
 from .session.catalog import session_files as session_files
+from .session.guards import MaintenanceBusy
 from .session.rpc import AppServerClient as AppServerClient
+from .session.scope import SHARED_SESSION_DIRS as SHARED_SESSION_DIRS
+from .session.scope import atomic_json as atomic_json
+from .session.scope import check_local_databases as check_local_databases
+from .session.scope import linked_home_registry as linked_home_registry
+from .session.scope import lock_thread_writer as lock_thread_writer
+from .session.scope import managed_session_homes as managed_session_homes
+from .session.scope import prune_scopes as prune_scopes
+from .session.scope import registered_homes as registered_homes
+from .session.scope import related_homes as related_homes
+from .session.scope import require_idle_homes as require_idle_homes
+from .session.scope import scan_codex_homes as scan_codex_homes
+from .session.scope import selected_codex_home as selected_codex_home
+from .session.scope import session_roots as session_roots
 from .session.store import ATOMIC_COMMANDS as ATOMIC_COMMANDS
 from .session.store import (
     CATEGORY_ORDER,
@@ -47,6 +61,8 @@ from .session.store import fmt_ts as fmt_ts
 from .session.store import local_state_db as local_state_db
 from .session.store import open_sqlite_ro as open_sqlite_ro
 from .session.store import resolve_codex_bin as resolve_codex_bin
+from .session.targets import filter_shared_targets as filter_shared_targets
+from .session.targets import recheck_deletion as recheck_deletion
 from .sessions_deletion import cleanup_sqlite_fallback as cleanup_sqlite_fallback
 from .sessions_deletion import execute_shared_deletions as execute_shared_deletions
 from .sessions_goals import (
@@ -56,7 +72,6 @@ from .sessions_goals import collect_goals as collect_goals
 from .sessions_goals import read_goals as read_goals
 from .sessions_goals import sync_goal_catalog as sync_goal_catalog
 from .sessions_goals import sync_goals as sync_goals
-from .sessions_guards import MaintenanceBusy
 from .sessions_history import HISTORY_TABLES as HISTORY_TABLES
 from .sessions_history import (
     cmd_preserve_home,
@@ -81,19 +96,6 @@ from .sessions_prune import (
     run_prune_all,
 )
 from .sessions_prune import plan_prune as plan_prune
-from .sessions_scope import SHARED_SESSION_DIRS as SHARED_SESSION_DIRS
-from .sessions_scope import atomic_json as atomic_json
-from .sessions_scope import check_local_databases as check_local_databases
-from .sessions_scope import linked_home_registry as linked_home_registry
-from .sessions_scope import lock_thread_writer as lock_thread_writer
-from .sessions_scope import managed_session_homes as managed_session_homes
-from .sessions_scope import prune_scopes as prune_scopes
-from .sessions_scope import registered_homes as registered_homes
-from .sessions_scope import related_homes as related_homes
-from .sessions_scope import require_idle_homes as require_idle_homes
-from .sessions_scope import scan_codex_homes as scan_codex_homes
-from .sessions_scope import selected_codex_home as selected_codex_home
-from .sessions_scope import session_roots as session_roots
 from .sessions_spawn import SPAWN_THREAD_FIELDS as SPAWN_THREAD_FIELDS
 from .sessions_spawn import plan_spawn_index as plan_spawn_index
 from .sessions_spawn import spawn_index_rows as spawn_index_rows
@@ -101,8 +103,6 @@ from .sessions_sync import _session_tree as _session_tree
 from .sessions_sync import cmd_align_homes as cmd_align_homes
 from .sessions_sync import cmd_sync_homes as cmd_sync_homes
 from .sessions_sync import sync_home_scope as sync_home_scope
-from .sessions_targets import filter_shared_targets as filter_shared_targets
-from .sessions_targets import recheck_deletion as recheck_deletion
 from .sessions_visibility import detect_target_provider as detect_target_provider
 
 
@@ -270,7 +270,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 @contextmanager
 def history_changes():
-    from .sessions_guards import quota_exclusion
+    from .session.guards import quota_exclusion
 
     with session_changes(), quota_exclusion():
         yield
@@ -360,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
         if getattr(args, "history_command", False) or args.func is cmd_vacuum:
             return args.func(args)
         if getattr(args, "execute", False):
-            from .sessions_guards import quota_exclusion
+            from .session.guards import quota_exclusion
 
             with ExitStack() as stack:
                 priority = args.func is cmd_sync_goal or (

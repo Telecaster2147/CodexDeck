@@ -8,10 +8,10 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 
 from .session.catalog import session_files
+from .session.guards import identity
 from .session.rollouts import rollout_version
+from .session.scope import check_local_databases, lock_thread_writer, related_homes
 from .session.store import find_state_db, local_state_db, open_sqlite_ro
-from .sessions_guards import identity
-from .sessions_scope import check_local_databases, lock_thread_writer, related_homes
 
 
 def _scoped_rows(conn, query, column, ids):

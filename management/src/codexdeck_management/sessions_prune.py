@@ -15,6 +15,7 @@ from .session.catalog import (
     session_catalogs,
     session_files,
 )
+from .session.scope import prune_scopes, related_homes, require_idle_homes
 from .session.store import (
     ATOMIC_COMMANDS,
     CATEGORY_LABELS,
@@ -26,10 +27,9 @@ from .session.store import (
     fmt_ts,
     resolve_codex_bin,
 )
+from .session.targets import filter_shared_targets, recheck_deletion, resolve_session_target
 from .sessions_delete_guard import check_approval
 from .sessions_deletion import execute_thread_deletions
-from .sessions_scope import prune_scopes, related_homes, require_idle_homes
-from .sessions_targets import filter_shared_targets, recheck_deletion, resolve_session_target
 
 
 def run_prune_all(args: argparse.Namespace) -> int:

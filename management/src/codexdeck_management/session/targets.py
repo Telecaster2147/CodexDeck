@@ -6,10 +6,10 @@ import argparse
 import re
 from collections import Counter
 
-from .session.catalog import library_key, read_libraries, session_catalogs
-from .session.store import ThreadRecord, _truncate, fmt_ts
-from .sessions_delete_guard import verified_paths
-from .sessions_scope import related_homes
+from ..sessions_delete_guard import verified_paths
+from .catalog import library_key, read_libraries, session_catalogs
+from .scope import related_homes
+from .store import ThreadRecord, _truncate, fmt_ts
 
 
 class AmbiguousTargetError(ValueError):

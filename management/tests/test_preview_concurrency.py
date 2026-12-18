@@ -10,9 +10,10 @@ from test_maintenance import sandbox as sandbox
 from textual.widgets import Button, Checkbox
 
 from codexdeck_management import maintenance_backend as backend
-from codexdeck_management import sessions, sessions_guards, tasks
+from codexdeck_management import sessions, tasks
 from codexdeck_management.library import LibraryPage
 from codexdeck_management.maintenance import MaintenancePage, PlanScreen
+from codexdeck_management.session import guards as sessions_guards
 
 
 def test_subprocess_read_preview_bypasses_only_quota_contention(sandbox):

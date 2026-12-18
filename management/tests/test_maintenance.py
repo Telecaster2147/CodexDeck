@@ -10,9 +10,11 @@ from test_sessions import MAIN, OLD, library
 from textual.app import App, ComposeResult
 from textual.widgets import Button, Checkbox, Input, Select, Static
 
-from codexdeck_management import clean, sessions, sessions_guards, sessions_scope, tasks
+from codexdeck_management import clean, sessions, tasks
 from codexdeck_management import maintenance_backend as backend
 from codexdeck_management.maintenance import MaintenancePage, PlanScreen
+from codexdeck_management.session import guards as sessions_guards
+from codexdeck_management.session import scope as sessions_scope
 
 
 @pytest.fixture

@@ -7,7 +7,8 @@ from test_sessions import CHILD, MAIN, OLD, library
 from test_sessions import sessions as sessions
 
 from codexdeck_management import sessions as backend
-from codexdeck_management import sessions_prune, sessions_scope
+from codexdeck_management import sessions_prune
+from codexdeck_management.session import scope as sessions_scope
 
 pytestmark = pytest.mark.usefixtures("sessions")
 

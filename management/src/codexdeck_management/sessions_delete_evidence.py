@@ -6,7 +6,7 @@ import json
 from collections import defaultdict
 from contextlib import closing
 
-from .sessions_guards import digest, identity
+from .session.guards import digest, identity
 
 STATE = {
     "threads": ("id",),
