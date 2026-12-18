@@ -627,3 +627,77 @@ const results = await Promise.all([
         self.assertEqual(result.events[0].metadata["command"], "printf done")
         self.assertEqual(result.events[0].metadata["command_source"], "unified_exec_startup")
         self.assertEqual(result.events[0].metadata["duration_seconds"], 1.25)
+
+    def test_current_unified_exec_running_shape_correlates_later_poll(self) -> None:
+        store = TerminalStore()
+        initial = extract_terminal_updates(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": "call-start",
+                    "output": (
+                        "Process running with session ID 777\n"
+                        "Wall time: 1 seconds\nOutput:\nready\n"
+                    ),
+                },
+            },
+            "initial",
+            1.0,
+        )
+        poll_call = extract_terminal_updates(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call",
+                    "call_id": "call-poll",
+                    "name": "write_stdin",
+                    "arguments": json.dumps({"session_id": 777, "chars": ""}),
+                },
+            },
+            "poll-call",
+            2.0,
+        )
+        poll_output = extract_terminal_updates(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": "call-poll",
+                    "output": "complete\n",
+                },
+            },
+            "poll-output",
+            3.0,
+        )
+
+        store.apply("session", initial + poll_call + poll_output)
+        terminals = store.summaries("session")
+
+        self.assertEqual(len(terminals), 1)
+        self.assertEqual(terminals[0].process_id, "777")
+        self.assertEqual(terminals[0].status, "running")
+        self.assertEqual(terminals[0].capability, TerminalCapability.POLL_TRANSCRIPT)
+        self.assertEqual(store.current_summaries("session"), [])
+        self.assertEqual(
+            "".join(chunk.text for chunk in terminals[0].chunks),
+            "ready\ncomplete\n",
+        )
+
+    def test_serialized_background_process_id_stops_before_escape_delimiter(self) -> None:
+        updates = extract_terminal_updates(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "output": (
+                        "Process running with session ID 321\\n"
+                        "Wall time: 1 seconds\\nOutput:\\nready\\n"
+                    ),
+                },
+            },
+            "serialized",
+            1.0,
+        )
+
+        self.assertEqual(updates[0].process_id, "321")
