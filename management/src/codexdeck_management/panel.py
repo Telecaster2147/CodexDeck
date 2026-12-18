@@ -248,6 +248,8 @@ class QuotaPage(Vertical):
             state = ("No grp" if mini else "No group") if en else "待选组"
         elif blocker in {"当前 Home 不在轮换组", "默认或环境 Home 目录无效"}:
             state = ("Out" if mini else "Out of group") if en else "未入组"
+        elif blocker == "显式指定 Home":
+            state = "Paused" if en else "暂停"
         elif blocker:
             state = ("Inact" if mini else "Inactive") if en else "未生效"
         else:
@@ -1493,7 +1495,7 @@ class QuotaPage(Vertical):
                 f"State dir · {self.directory}\n"
                 f"Native Codex · {binary}"
             )
-            title = "Auto Settings"
+            title = "Auto Info"
         else:
             body = (
                 f"默认 Home · {config.default}\n环境启动 Home · {config.launch_home or '未管理'}\n"
@@ -1506,14 +1508,16 @@ class QuotaPage(Vertical):
                 f"最近查询 · {batch}\n配置目录 · {config_directory(self.directory)}\n"
                 f"状态目录 · {self.directory}\n原生 Codex · {binary}"
             )
-            title = "Auto 配置"
+            title = "环境与对齐"
         enabled = cli.align_new_home(self.directory)
         if en:
-            label = "Disable alignment" if enabled else "Enable alignment"
-            line = f"Align new Homes · {'On' if enabled else 'Off (manual)'}"
+            label = "Auto-align new Homes: On" if enabled else "Auto-align new Homes: Off"
+            explanation = "Automatically copies main Home session indexes when creating a new Home (if off, align later in F4)."
+            line = f"Auto-align new Homes · {'On' if enabled else 'Off (manual)'}\n{explanation}"
         else:
-            label = "关闭自动对齐" if enabled else "开启自动对齐"
-            line = f"新建 Home 自动对齐 · {'开启' if enabled else '关闭（手动对齐）'}"
+            label = "新建 Home 自动补索引：开" if enabled else "新建 Home 自动补索引：关"
+            explanation = "新建 Home 时自动从主 Home 复制历史会话索引（关闭时仅新建空目录，可在 F4 补齐）。"
+            line = f"新建 Home 自动补索引 · {'开' if enabled else '关（手动）'}\n{explanation}"
 
         def toggle(choice: str | None) -> None:
             if choice != "quota-toggle-align":
@@ -1522,10 +1526,10 @@ class QuotaPage(Vertical):
             def save(_: Task) -> str:
                 cli.set_new_home_alignment(self.directory, not enabled)
                 if en:
-                    return "New Home alignment disabled" if enabled else "New Home alignment enabled"
-                return "已关闭新建时自动对齐" if enabled else "已开启新建时自动对齐"
+                    return "Auto-align new Homes disabled" if enabled else "Auto-align new Homes enabled"
+                return "已关闭新建 Home 自动补索引" if enabled else "已开启新建 Home 自动补索引"
 
-            self._run("Align new Homes" if en else "新建 Home 自动对齐", save, lane="config")
+            self._run("Auto-align new Homes" if en else "新建 Home 自动补索引", save, lane="config")
 
         self.app.push_screen(ChoiceDialog(
             title, f"{line}\n{body}", (Choice("quota-toggle-align", label, "primary"),),

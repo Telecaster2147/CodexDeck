@@ -19,7 +19,6 @@ from codex_auto.storage import write_auto_config
 from codexdeck_management import panel_data, tasks
 from codexdeck_management.groups import GroupEditor, GroupPicker
 from codexdeck_management.homes import CreateHomeDialog
-from codexdeck_management.page_help import GuideDialog
 from codexdeck_management.panel import QuotaPage, compact_summary
 from codexdeck_management.panel_common import ChoiceDialog
 
@@ -99,7 +98,7 @@ def test_quota_layout_local_status_and_history(auto_state, width):
             assert "west" in detail and "运行中" in detail and "5h 重置" in detail
             table = page.query_one(DataTable)
             assert [str(table.get_row_at(index)[0]) for index in range(table.row_count)] == [
-                "● west", "north", ".codex [默]", "other",
+                "● west", "north", ".codex [默认]", "other",
             ]
             assert all(button.region.right <= width for button in page.query(Button))
             assert await pilot.click("#quota-history")
@@ -265,13 +264,17 @@ def test_scoped_wake_allows_config_changes_with_pinned_targets(auto_state, monke
     assert woken == [("work", "west")]
 
 
-def test_quota_cancel_preserves_completed_results(auto_state, monkeypatch):
+@pytest.mark.parametrize("row_result", [True, False])
+def test_quota_cancel_preserves_completed_results(auto_state, monkeypatch, row_result):
     snapshot(auto_state, {"west": 20, "north": 40, "other": 5})
     monkeypatch.setattr(cli, "resolve_real_codex", lambda *args: "fixture")
 
     def refresh(binary, directory, names, *, stop):
         yield "west", quota.QuotaRefresh("可用", "可用", None, True)
         stop.wait(4)
+        if row_result:
+            yield "north", quota.QuotaRefresh("可用", "可用", "查询已中断，沿用当前标记", False)
+            return
         raise quota.ProbeError("查询已中断")
 
     monkeypatch.setattr(quota, "refresh_quota", refresh)
@@ -285,7 +288,14 @@ def test_quota_cancel_preserves_completed_results(auto_state, monkeypatch):
             assert await pilot.click("#quota-stop")
             await wait_for(pilot, lambda: app.deck_task is None)
             receipt = rendered(app.quota_page, "#quota-receipt")
-            assert "已中断" in receipt and "1/2" in receipt
+            assert "已停止" in receipt and "1/2" in receipt
+            assert app.quota_page._receipt_state[1] == ""
+            if row_result:
+                table = app.quota_page.query_one(DataTable)
+                assert str(table.get_row_at(0)[1]) == "可用"
+                status = table.get_row_at(1)[1]
+                assert str(status) == "查询已停止" and status.style == "dim"
+                assert "60%" in str(table.get_row_at(1)[2])
             assert "5h 80%" in rendered(app.quota_page, "#quota-summary")
             assert quota.read_quota(directory=auto_state).batch_interrupted
 
@@ -607,7 +617,7 @@ def test_keyboard_parity_and_bilingual_integration(auto_state, monkeypatch):
             assert panel_data.translate_blocker("当前 Home 不在轮换组", "en") == "Current Home not in group"
             assert panel_data.translate_blocker("环境变量覆盖 CODEX_API_KEY", "en") == "Env override CODEX_API_KEY"
             assert panel_data.translate_blocker("轮换组不存在：work", "en") == "Group not found: work"
-            assert "Check all r" in str(page.query_one("#quota-refresh", Button).label)
+            assert "Check Group r" in str(page.query_one("#quota-refresh", Button).label)
             assert str(table.get_row_at(1)[1]) == "Wake skipped"
 
     asyncio.run(run())
@@ -745,7 +755,7 @@ def test_multiple_running_homes_follow_sessions_during_probe(auto_state):
             def names():
                 return [str(table.get_row_at(i)[0]) for i in range(table.row_count)]
 
-            assert names() == ["● west", "north", ".codex [默]", "● other"]
+            assert names() == ["● west", "north", ".codex [默认]", "● other"]
             assert "bold" in str(table.get_row_at(3)[0].style)
             assert table.get_row_at(0)[1].style == page._semantic_style("red")
             assert table.get_row_at(0)[2].style == "dim"
@@ -754,13 +764,13 @@ def test_multiple_running_homes_follow_sessions_during_probe(auto_state):
             page._query_running = True
             app.deck_active_homes = {auto_homes.home_path("north")}
             page._poll_local()
-            assert names() == ["west", "● north", ".codex [默]", "other"]
+            assert names() == ["west", "● north", ".codex [默认]", "other"]
             assert page._selected_name() == "north"
             assert "运行中" in rendered(page, "#quota-detail")
             page._query_running = False
             app.deck_active_homes.clear()
             page._poll_local()
-            assert names() == ["west", "north", ".codex [默]", "other"]
+            assert names() == ["west", "north", ".codex [默认]", "other"]
             assert "运行中" not in rendered(page, "#quota-detail")
 
     asyncio.run(run())
@@ -813,7 +823,8 @@ def test_settings_toggle_alignment_across_home_creation(auto_state, monkeypatch,
             assert not cli.align_new_home(auto_state)
             await pilot.press("i")
             assert isinstance(app.screen, ChoiceDialog)
-            assert "新建 Home 自动对齐 · 关闭" in app.screen.explanation
+            assert "新建 Home 自动补索引 · 关" in app.screen.explanation
+            assert str(app.screen.query_one("#quota-toggle-align", Button).label) == "新建 Home 自动补索引：关"
             assert await pilot.click("#quota-toggle-align")
             await wait_for(pilot, lambda: app.deck_task is None)
             assert cli.align_new_home(auto_state)
@@ -824,7 +835,8 @@ def test_settings_toggle_alignment_across_home_creation(auto_state, monkeypatch,
             assert "会话索引已对齐" in app.screen.title_text
             assert len(seen) == 1 and seen[0][0].name.startswith(".creating-")
             await pilot.press("escape", "i")
-            assert "新建 Home 自动对齐 · 开启" in app.screen.explanation
+            assert "新建 Home 自动补索引 · 开" in app.screen.explanation
+            assert str(app.screen.query_one("#quota-toggle-align", Button).label) == "新建 Home 自动补索引：开"
             assert await pilot.click("#quota-toggle-align")
             await wait_for(pilot, lambda: app.deck_task is None)
             assert not cli.align_new_home(auto_state)
@@ -935,33 +947,37 @@ def test_auto_rotation_button_reflects_group_and_membership(auto_state):
     asyncio.run(run())
 
 
-def test_f2_guide_button_and_modal(auto_state):
+def test_f2_scope_hierarchy_and_control_budget(auto_state):
     async def run():
         app = Harness(auto_state)
-        async with app.run_test(size=(50, 20)) as pilot:
+        async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             page = app.quota_page
-            guide_btn = page.query_one("#quota-guide", Button)
-            assert str(guide_btn.label) == "用法"
-            assert guide_btn.region.right <= 50 and guide_btn.region.bottom <= 20
-            await pilot.click("#quota-guide")
-            await pilot.pause()
-            assert isinstance(app.screen, GuideDialog)
-            assert "codex-auto" in app.screen.explanation
-            assert "5h" in app.screen.explanation and "W" in app.screen.explanation
-            await pilot.press("escape")
-            await pilot.pause()
+            assert not page.query("#quota-guide")
+            global_ids = {b.id for b in page.query("#quota-global-bar Button")}
+            assert "quota-history" in global_ids
+            assert not page.query("#quota-card-actions #quota-history")
+            assert "当前 Home: west" in rendered(page, "#quota-detail-title")
+
+            for size in ((50, 20), (80, 24), (100, 30), (120, 34)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                primary = [
+                    b for b in page.query(Button).exclude(".quota-tab, .quota-membership-tag")
+                    if b.display
+                ]
+                assert len(primary) <= 16, (size, [b.id for b in primary])
+                assert all(str(b.label).strip() != "+" for b in page.query(Button) if b.display)
+                if size[0] >= 80:
+                    assert page.query_one("#quota-detail-title").display
 
             app.language = "en"
             page.apply_language("en")
             await pilot.pause()
-            assert str(guide_btn.label) == "Guide"
-            assert guide_btn.region.right <= 50 and guide_btn.region.bottom <= 20
-            await pilot.click("#quota-guide")
-            await pilot.pause()
-            assert isinstance(app.screen, GuideDialog)
-            assert "codex-auto" in app.screen.explanation
-            assert "5h" in app.screen.explanation and "W" in app.screen.explanation
+            assert "Current Home: west" in rendered(page, "#quota-detail-title")
+            assert str(page.query_one("#quota-create-group", Button).label) == "+ Group"
+            assert str(page.query_one("#quota-history", Button).label) == "History h"
+            assert str(page.query_one("#quota-settings", Button).label) == "Auto Info i"
 
     asyncio.run(run())
 
@@ -972,8 +988,29 @@ def test_explicit_home_is_not_presented_as_rotating(auto_state, monkeypatch):
     view = quota.read_quota(state=state)
     config = panel_data.read_panel_config(auto_state, state, view)
     assert config.switch_enabled and config.blocker == "显式指定 Home"
-    assert "自动轮换 未生效" in config.render()
-    assert "Auto-rotate Inactive" in config.render("en")
+    assert "自动轮换 暂停（终端设了 CODEX_HOME）" in config.render()
+    assert "Rotation paused (CODEX_HOME set)" in config.render("en")
+
+    async def run():
+        app = Harness(auto_state)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            page = app.quota_page
+            assert "自动轮换 暂停（终端设了 CODEX_HOME）" in rendered(page, "#quota-config")
+            assert str(page.query_one("#quota-toggle", Button).label) == "轮换: 暂停 t"
+            app.language = "en"
+            page.apply_language("en")
+            await pilot.pause()
+            assert "Rotation paused (CODEX_HOME set)" in rendered(page, "#quota-config")
+            assert str(page.query_one("#quota-toggle", Button).label) == "Auto: Paused t"
+            await pilot.resize_terminal(100, 28)
+            await pilot.pause()
+            app.language = "zh"
+            page.apply_language("zh")
+            await pilot.pause()
+            assert str(page.query_one("#quota-toggle", Button).label) == "自动轮换: 暂停 t"
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("size, lang, label", [
@@ -1122,14 +1159,20 @@ def test_modals_pin_actions_sync_monochrome_and_group_editor_ux(auto_state, monk
             await pilot.click("#quota-add")
             assert len(app.screen.members) == 3
             assert not app.screen.query_one("#quota-undo", Button).disabled
-            pos = app.screen.query_one("#quota-position", Input)
-            pos.value = "1"
+            assert not app.screen.query("#quota-position")
+            assert not app.screen.query("#quota-move")
+            assert not app.screen.query("#quota-swap")
             joined = app.screen.query_one("#quota-group-members", SelectionList)
-            joined.highlighted = 2
-            pos.focus()
-            await pilot.press("enter")
+            assert "[ ]" in joined.render_line(0).text
+            assert "▐" not in joined.render_line(0).text
+            joined.select(app.screen.members[0])
             await pilot.pause()
-            assert app.screen.members[0] == ".codex" or app.screen.members[0] == "other"
+            assert "[x]" in joined.render_line(0).text
+            joined.deselect_all()
+            joined.highlighted = 2
+            await pilot.click("#quota-up")
+            await pilot.pause()
+            assert app.screen.members[1] in {".codex", "other"}
             await pilot.press("escape")
             await pilot.pause()
 
