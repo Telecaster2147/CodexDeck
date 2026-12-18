@@ -125,44 +125,16 @@ def executable_path(item: Process) -> Path:
     return Path(item.exe.removesuffix(" (deleted)"))
 
 
-def package_binary(item: Process, home: Path) -> str | None:
-    try:
-        relative = executable_path(item).relative_to(home / "packages" / "app-server-daemon")
-    except ValueError:
-        return None
-    match = re.fullmatch(r"releases/[^/]+/bin/(codex|codex-code-mode-host)",
-                         relative.as_posix())
-    return match[1] if match else None
+def package_location(item: Process) -> tuple[Path, str] | None:
+    parts = executable_path(item).parts
+    if (len(parts) >= 6 and parts[-6:-3] == ("packages", "app-server-daemon", "releases")
+            and parts[-2] == "bin" and parts[-1] in {"codex", "codex-code-mode-host"}):
+        return Path(*parts[:-6]), parts[-1]
+    return None
 
 
 def targets(processes: dict[int, Process], home: Path) -> dict[int, str]:
-    selected = {}
-    for item in processes.values():
-        if item.uid != os.getuid() or item.state == "Z":
-            continue
-        args = item.argv[1:]
-        if not args or args[0] != "app-server":
-            continue
-        binary = package_binary(item, home)
-        if binary != "codex" and package_binary(item, (Path.home() / ".codex").resolve()) != "codex":
-            continue
-        identity = process_home(item)
-        if identity is not None and identity == home:
-            if "--managed-daemon" in args:
-                selected[item.pid] = "managed app-server"
-            elif args == ("app-server", "daemon", "pid-update-loop"):
-                selected[item.pid] = "daemon pid-update-loop"
-    roots = set(selected)
-    for item in processes.values():
-        if item.uid != os.getuid() or item.state == "Z":
-            continue
-        if (package_binary(item, home) == "codex-code-mode-host"
-                or package_binary(item, (Path.home() / ".codex").resolve()) == "codex-code-mode-host"):
-            identity = process_home(item)
-            if identity is not None and identity == home and (
-                    item.ppid == 1 or roots.intersection(ancestors(processes, item.pid, strict=False))):
-                selected[item.pid] = "daemon code-mode-host"
-    return selected
+    return all_targets(processes, (home,))
 
 
 def cleanup_homes(explicit: Path | None) -> tuple[Path, ...]:
@@ -185,7 +157,38 @@ def cleanup_homes(explicit: Path | None) -> tuple[Path, ...]:
 
 
 def all_targets(processes: dict[int, Process], homes: tuple[Path, ...]) -> dict[int, str]:
-    return {pid: label for home in homes for pid, label in targets(processes, home).items()}
+    primary = (Path.home() / ".codex").resolve()
+    selected: dict[Path, dict[int, str]] = {home: {} for home in homes}
+    helpers = []
+    uid = os.getuid()
+    for item in processes.values():
+        if item.uid != uid or item.state == "Z" or (location := package_location(item)) is None:
+            continue
+        package_home, binary = location
+        if package_home != primary and package_home not in selected:
+            continue
+        args = item.argv[1:]
+        if binary == "codex":
+            if args[:1] != ("app-server",):
+                continue
+            if "--managed-daemon" in args:
+                label = "managed app-server"
+            elif args == ("app-server", "daemon", "pid-update-loop"):
+                label = "daemon pid-update-loop"
+            else:
+                continue
+        identity = process_home(item)
+        if identity not in selected or package_home not in (identity, primary):
+            continue
+        if binary == "codex":
+            selected[identity][item.pid] = label
+        else:
+            helpers.append((identity, item))
+    roots = {home: set(items) for home, items in selected.items()}
+    for home, item in helpers:
+        if item.ppid == 1 or roots[home].intersection(ancestors(processes, item.pid, strict=False)):
+            selected[home][item.pid] = "daemon code-mode-host"
+    return {pid: label for home in homes for pid, label in selected[home].items()}
 
 
 def process_home(item: Process, proc: Path = Path("/proc")) -> Path | None:
