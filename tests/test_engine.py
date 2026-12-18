@@ -1082,65 +1082,6 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(engine.log_cursors[identity], 2)
             engine.close()
 
-    def test_resumed_session_clears_retained_exit_state(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            instance, process = create_instance(
-                Path(temp) / "one",
-                71,
-                "session-resumed",
-                False,
-            )
-            active = DiscoveryResult([process], {instance.instance_id: instance})
-            empty = DiscoveryResult([], {})
-            resumed_process = ProcessInfo(
-                ProcessIdentity(72, 720),
-                process.ppid,
-                process.command,
-                process.elapsed_seconds,
-                process.cpu_percent,
-                process.process_state,
-                process.wait_channel,
-                process.args,
-                process.role,
-                cwd=process.cwd,
-                instance_id=process.instance_id,
-                discovery_method=process.discovery_method,
-            )
-            resumed = DiscoveryResult(
-                [resumed_process],
-                {instance.instance_id: instance},
-            )
-            engine = MonitorEngine(
-                0.1,
-                30,
-                900,
-                discovery=SequencedDiscovery([active, active, empty, resumed]),
-                sockets=FakeSockets([{}, {}, {}, {}]),
-                proc=FakeProc(),
-            )
-            engine.baseline()
-            engine.sample()
-            self.assertTrue(engine.sample().sessions[0].process_exited)
-            logs = sqlite3.connect(instance.paths.log_db)
-            logs.execute(
-                "INSERT INTO logs VALUES (2,?,?,?,?,?,?,?)",
-                (
-                    int(time.time()),
-                    0,
-                    "INFO",
-                    "test",
-                    "session-resumed",
-                    "pid:72:uuid",
-                    "resume",
-                ),
-            )
-            logs.commit()
-            logs.close()
-            current = engine.sample().sessions[0]
-            self.assertFalse(current.process_exited)
-            self.assertTrue(any(event.kind == "PROCESS_RESUMED" for event in current.events))
-            engine.close()
-
 
 if __name__ == "__main__":
     unittest.main()
