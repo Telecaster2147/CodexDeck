@@ -36,6 +36,7 @@ from codexdeck.codex.protocol_families import (
 from codexdeck.codex.rollout_backfill import (
     TerminalBackfillMixin,
 )
+from codexdeck.codex.rollout_counters import RolloutCountersMixin
 from codexdeck.codex.rollout_types import (
     RolloutActivity as RolloutActivity,
 )
@@ -108,7 +109,7 @@ def _token_context(payload: dict[str, object]) -> tuple[int | None, int | None]:
     )
 
 
-class RolloutReader(TerminalBackfillMixin):
+class RolloutReader(TerminalBackfillMixin, RolloutCountersMixin):
     def __init__(self) -> None:
         self.cursors: dict[str, RolloutCursor] = {}
         self.unknown_types: dict[str, BoundedFamilyCounter] = {}
@@ -833,47 +834,6 @@ class RolloutReader(TerminalBackfillMixin):
             ),
             tuple(terminal_updates),
         )
-
-    def unknown_counts(self, paths: set[str]) -> dict[str, int]:
-        total: Counter[str] = Counter()
-        for path in paths:
-            counter = self.unknown_types.get(path)
-            if counter is not None:
-                total.update(counter.snapshot())
-        return dict(sorted(total.items()))
-
-    def shape_counts(self, paths: set[str]) -> dict[str, int]:
-        total: Counter[str] = Counter()
-        for path in paths:
-            counter = self.shape_types.get(path)
-            if counter is not None:
-                total.update(counter.snapshot())
-        return dict(sorted(total.items()))
-
-    def version_counts(self, paths: set[str]) -> dict[str, int]:
-        total: Counter[str] = Counter()
-        for path in paths:
-            counter = self.codex_versions.get(path)
-            if counter is not None:
-                total.update(counter.snapshot())
-        return dict(sorted(total.items()))
-
-    def family_counter_summary(self, paths: set[str]) -> dict[str, int]:
-        unknown = [counter for path, counter in self.unknown_types.items() if path in paths]
-        shapes = [counter for path, counter in self.shape_types.items() if path in paths]
-        return {
-            "max_families_per_path": MAX_PROTOCOL_FAMILY_COUNTERS,
-            "unknown_total": sum(counter.total for counter in unknown),
-            "unknown_other": sum(
-                counter.total - sum(counter.counts.values()) for counter in unknown
-            ),
-            "unknown_dropped_family_count": sum(
-                counter.dropped_family_count for counter in unknown
-            ),
-            "shape_total": sum(counter.total for counter in shapes),
-            "shape_other": sum(counter.total - sum(counter.counts.values()) for counter in shapes),
-            "shape_dropped_family_count": sum(counter.dropped_family_count for counter in shapes),
-        }
 
     def has_truncated_context(self, paths: set[str]) -> bool:
         return bool(paths & self.bootstrap_truncated)
