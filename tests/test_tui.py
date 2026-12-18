@@ -16,9 +16,7 @@ from rich.console import Console
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from textual.app import ComposeResult  # noqa: E402
 from textual.command import CommandPalette  # noqa: E402
-from textual.filter import NoColor  # noqa: E402
 from textual.widgets import (  # noqa: E402
     ContentSwitcher,
     DataTable,
@@ -57,7 +55,6 @@ from codexdeck.presentation.tui.i18n import t  # noqa: E402
 from codexdeck.presentation.tui.navigation import (  # noqa: E402
     _session_heading,
     navigation_items,
-    thread_branch_key,
 )
 from codexdeck.presentation.tui.sampling import SamplingCoordinator  # noqa: E402
 from codexdeck.presentation.tui.terminal_panel import TerminalPanel  # noqa: E402
@@ -698,96 +695,6 @@ class TextualTuiTests(unittest.IsolatedAsyncioTestCase):
             app._apply_snapshot(suppressed)
             await pilot.pause()
             self.assertEqual(len(notices), 1)
-
-    async def test_integrated_header_budget_and_two_line_long_rows(self) -> None:
-        class ManagedFixture(CodexDeckApp):
-            CSS_PATH = PROJECT_ROOT / "src/codexdeck/presentation/tui/codexdeck.tcss"
-
-            def compose(self) -> ComposeResult:
-                for title in ("Page tabs", "Quota summary"):
-                    row = Static(title)
-                    row.styles.height = 1
-                    yield row
-                yield from super().compose()
-
-            def on_mount(self) -> None:
-                self.default_screen.add_class("managed")
-
-            def navigation_row_context(self, session: SessionHealth) -> str:
-                return "配置目录·a-very-long-home"
-
-        snapshot = make_snapshot(7)
-        title = "编码任务：中文标题与Café混排" * 4
-        for index, session in enumerate(snapshot.sessions):
-            session.process.session_title = title
-            if index:
-                session.process.thread_relation = ThreadRelation(
-                    parent_id=snapshot.sessions[index - 1].session_id, kind="subagent",
-                )
-        snapshot.sessions[-1].attention_request = AttentionRequest(AttentionState.APPROVAL)
-        app = ManagedFixture(FakeEngine(snapshot), snapshot, sampling=False)
-        app.expanded_threads.update(
-            thread_branch_key(snapshot.instances[0], session.session_id)
-            for session in snapshot.sessions[:-1]
-        )
-        async with app.run_test(size=(120, 30)) as pilot:
-            for width, height, minimum in ((120, 30, 18), (96, 24, 12), (80, 24, 12), (50, 20, 8)):
-                with self.subTest(width=width):
-                    await pilot.resize_terminal(width, height)
-                    await pilot.pause()
-                    rows = tuple(row for row in app.query(NavigationItem) if row.kind == "session")
-                    self.assertEqual(len(rows), 7)
-                    self.assertTrue(all(row.size.height == 2 for row in rows))
-                    for row in rows:
-                        label = row.query_one(Static)
-                        lines = str(label.render()).splitlines()
-                        self.assertEqual(len(lines), 2)
-                        self.assertLessEqual(max(map(cell_len, lines)), label.size.width)
-                    branch_row = str(rows[-2].query_one(Static).render())
-                    self.assertIn("▼ 1" if width in (96, 120) else "子代理", branch_row)
-                    self.assertIn("编码任务", branch_row)
-                    self.assertIn("a-very-long-home", str(rows[0].tooltip))
-                    self.assertFalse(app.query_one("#app-header").display)
-
-                    await pilot.press("1")
-                    self.assertIn(title, str(app.query_one("#session-title", Static).tooltip))
-                    log = app.query_one("#activity-panel", RichLog)
-                    self.assertGreaterEqual(log.size.height, minimum)
-                    await pilot.press("escape")
-
-    async def test_rapid_resize_and_exit_at_the_terminal_floor(self) -> None:
-        snapshot = make_snapshot(16)
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
-        async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.press("1")
-            detail = app.query_one("#activity-panel", RichLog)
-            self.assertIs(app.focused, detail)
-
-            for width, height in ((49, 20), (96, 24), (80, 19), (50, 20), (49, 20)):
-                await pilot.resize_terminal(width, height)
-            await pilot.press("q")
-
-        self.assertIs(app.return_value, snapshot)
-
-    async def test_light_theme_updates_existing_rows_and_logs(self) -> None:
-        snapshot = make_snapshot(1)
-        snapshot.sessions[0].events.append(NormalizedEvent(8.0, "WARNING", "warning example"))
-        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False, use_color=False)
-        async with app.run_test(size=(120, 30)) as pilot:
-            self.assertTrue(any(isinstance(item, NoColor) for item in app.get_line_filters()))
-            self.assertTrue(app.screen.has_class("monochrome"))
-            row = next(item for item in app.query(NavigationItem) if item.kind == "session")
-            self.assertTrue(any(
-                STATE_COLORS["muted"] in span.style for span in row._content.spans
-            ))
-            app._save_settings(replace(app.preferences, theme="textual-light"))
-            await pilot.pause()
-            self.assertIs(row, next(item for item in app.query(NavigationItem) if item.kind == "session"))
-            self.assertTrue(any(
-                LIGHT_STATE_COLORS["muted"] in span.style for span in row._content.spans
-            ))
-            log = app.query_one("#activity-panel", RichLog)
-            self.assertIn(LIGHT_STATE_COLORS["warning"], str(log.lines))
 
     async def test_default_groups_sessions_by_workspace_with_home_context(self) -> None:
         snapshot = make_snapshot(2)
