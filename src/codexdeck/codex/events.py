@@ -19,6 +19,7 @@ from codexdeck.codex.event_metadata import (
     _patch_files,
     _structured_text,
     _timing,
+    _token_metadata,
 )
 from codexdeck.codex.event_metadata import parse_timestamp as parse_timestamp
 from codexdeck.codex.log_events import normalize_log as normalize_log
@@ -210,27 +211,6 @@ def _unknown_semantic_scope(
     if "phase" in payload:
         return "lifecycle"
     return "auxiliary"
-
-
-def _token_metadata(payload: dict[str, Any]) -> dict[str, Any]:
-    info = payload.get("info")
-    info = info if isinstance(info, dict) else payload
-    total = info.get("total_token_usage") or info.get("total_usage") or {}
-    last = info.get("last_token_usage") or info.get("last_usage") or {}
-    total = total if isinstance(total, dict) else {}
-    last = last if isinstance(last, dict) else {}
-    context_window = info.get("model_context_window") or info.get("context_window")
-    context_tokens = info.get("context_tokens") or last.get("input_tokens")
-    metadata = {
-        "total_usage": total,
-        "last_usage": last,
-        "context_window": context_window,
-        "context_tokens": context_tokens,
-    }
-    rate_limits = payload.get("rate_limits") or info.get("rate_limits")
-    if isinstance(rate_limits, dict):
-        metadata["rate_limits"] = rate_limits
-    return metadata
 
 
 def _tool_metadata(payload: dict[str, Any], item_type: str) -> dict[str, Any]:
