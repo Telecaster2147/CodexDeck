@@ -8,6 +8,10 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from .sessions_catalog import indexed_rollout, session_files
+from .sessions_metadata import build_patched_session_meta_line
+from .sessions_store import _truncate, find_state_db, open_sqlite_ro
+
 
 def detect_target_provider(codex_home: Path, explicit: str | None = None) -> tuple[str, str]:
     """Resolve target model_provider from --provider, config.toml, or default 'openai'."""
@@ -125,3 +129,121 @@ def clean_session_index(codex_home: Path) -> dict[str, int]:
         tmp.write_bytes(b"".join(kept))
         os.replace(tmp, idx_path)
     return {"removed": removed, "kept": len(kept)}
+
+
+def scan_visibility_alignment(
+    codex_home: Path,
+    target_provider: str,
+    *,
+    active_only: bool = False,
+    clear_account: bool = True,
+    check_index: bool = True,
+    catalog=None,
+) -> dict[str, Any]:
+    """Scan state_*.sqlite, rollout line-1 session_meta, and session_index.jsonl for visibility mismatches."""
+    state_db = find_state_db(codex_home)
+    conn = open_sqlite_ro(state_db)
+    try:
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(threads)")}
+        wanted = [
+            "id",
+            "name",
+            "title",
+            "cwd",
+            "archived",
+            "thread_source",
+            "source",
+            "rollout_path",
+            "model_provider",
+            "creator_account_id",
+            "creator_user_id",
+            "updated_at",
+        ]
+        select_exprs = [c if c in cols else f"NULL AS {c}" for c in wanted]
+        where_sql = "WHERE COALESCE(archived, 0) = 0" if active_only else ""
+        rows = conn.execute(
+            f"SELECT {', '.join(select_exprs)} FROM threads {where_sql} ORDER BY updated_at DESC"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    has_creator_account = "creator_account_id" in cols
+    has_creator_user = "creator_user_id" in cols
+
+    db_provider_fixes: list[dict[str, Any]] = []
+    db_account_fixes: list[dict[str, Any]] = []
+    rollout_fixes: list[dict[str, Any]] = []
+    rollout_errors: list[dict[str, Any]] = []
+    seen_rollouts: set[Path] = set()
+    files = session_files(codex_home) if catalog is None else catalog
+
+    for row in rows:
+        tid = row["id"]
+        archived = int(row["archived"] or 0)
+        cur_prov = row["model_provider"] or ""
+        cur_acct = row["creator_account_id"]
+        cur_user = row["creator_user_id"]
+        raw_path = row["rollout_path"] or ""
+        path, _ = indexed_rollout(raw_path, files.get(tid, []))
+        rpath_str = str(path) if path else ""
+        label = row["name"] or _truncate((row["title"] or "").replace("\n", " "), 32) or tid[:12]
+        entry_meta = {
+            "id": tid,
+            "name": row["name"],
+            "label": label,
+            "cwd": row["cwd"] or "",
+            "archived": archived,
+            "thread_source": row["thread_source"] or "",
+            "source": row["source"] or "",
+            "model_provider": cur_prov,
+            "creator_account_id": cur_acct,
+            "creator_user_id": cur_user,
+            "rollout_path": rpath_str,
+        }
+
+        if cur_prov != target_provider:
+            db_provider_fixes.append(entry_meta)
+        if clear_account and (cur_acct is not None or cur_user is not None):
+            db_account_fixes.append(entry_meta)
+
+        if clear_account and rpath_str:
+            rpath = Path(rpath_str)
+            if rpath.is_file() and rpath not in seen_rollouts:
+                seen_rollouts.add(rpath)
+                try:
+                    with rpath.open("rb") as fh:
+                        line1 = fh.readline()
+                    patched, info = build_patched_session_meta_line(line1)
+                    if patched is not None:
+                        rollout_fixes.append({**entry_meta, **info})
+                except Exception as exc:
+                    rollout_errors.append(
+                        {"id": tid, "label": label, "rollout_path": rpath_str, "error": str(exc)}
+                    )
+
+    index_issues = (
+        scan_session_index_issues(codex_home)
+        if check_index
+        else {
+            "exists": (codex_home / "session_index.jsonl").is_file(),
+            "path": str(codex_home / "session_index.jsonl"),
+            "total_lines": 0,
+            "valid_lines": 0,
+            "nul_lines": 0,
+            "blank_lines": 0,
+            "invalid_json_lines": 0,
+            "bad_lines": 0,
+        }
+    )
+
+    return {
+        "state_db": state_db,
+        "has_creator_account": has_creator_account,
+        "has_creator_user": has_creator_user,
+        "total_scanned": len(rows),
+        "db_provider_fixes": db_provider_fixes,
+        "db_account_fixes": db_account_fixes,
+        "rollout_fixes": rollout_fixes,
+        "rollout_errors": rollout_errors,
+        "index_issues": index_issues,
+    }
