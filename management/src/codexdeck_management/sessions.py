@@ -51,11 +51,15 @@ from .sessions_scope import SHARED_SESSION_DIRS as SHARED_SESSION_DIRS
 from .sessions_scope import atomic_json as atomic_json
 from .sessions_scope import check_local_databases as check_local_databases
 from .sessions_scope import linked_home_registry as linked_home_registry
+from .sessions_scope import lock_thread_writer as lock_thread_writer
 from .sessions_scope import managed_session_homes as managed_session_homes
+from .sessions_scope import prune_scopes as prune_scopes
 from .sessions_scope import registered_homes as registered_homes
+from .sessions_scope import related_homes as related_homes
 from .sessions_scope import require_idle_homes as require_idle_homes
 from .sessions_scope import scan_codex_homes as scan_codex_homes
 from .sessions_scope import scan_codex_processes
+from .sessions_scope import selected_codex_home as selected_codex_home
 from .sessions_scope import session_roots as session_roots
 from .sessions_store import ATOMIC_COMMANDS as ATOMIC_COMMANDS
 from .sessions_store import (
@@ -1190,35 +1194,6 @@ def _reconcile_deletions(
         "fallback_deleted": len(fallback_deleted),
         "failed": still_failed,
     }
-
-
-def related_homes(home: Path) -> list[Path]:
-    homes = [home]
-    roots = session_roots(home)
-    selected = selected_codex_home().resolve()
-    known = set(managed_session_homes())
-    if selected.is_dir():
-        known.add(selected)
-    remaining = {item: session_roots(item) for item in sorted(known - {home})}
-    while peers := [item for item, paths in remaining.items() if roots & paths]:
-        for item in peers:
-            homes.append(item)
-            roots.update(remaining.pop(item))
-    return homes
-
-
-def prune_scopes(home: Path) -> list[Path]:
-    """Pick one indexed Home per independent library, with the current Home first."""
-    seen: set[Path] = set()
-    scopes = []
-    for candidate in dict.fromkeys([home, *managed_session_homes()]):
-        if candidate in seen:
-            continue
-        peers = related_homes(candidate)
-        seen.update(peers)
-        if indexed := next((peer for peer in peers if local_state_db(peer) is not None), None):
-            scopes.append(indexed)
-    return scopes
 
 
 def filter_shared_targets(args: argparse.Namespace, targets: list[ThreadRecord], *,
@@ -3184,27 +3159,6 @@ def collect_goals(homes: list[Path], thread_id: str | None = None, *, catalog=No
             if (goal := rollout_goal(path, tid, goals.get(path), cleared_at=clears[path], cache=cache)) is not None}
 
 
-@contextmanager
-def lock_thread_writer(home: Path, thread_id: str):
-    """Coordinate with Codex's native thread writer while updating local session indexes or Goal state."""
-    thread_id = str(uuid.UUID(thread_id))
-    directory = home / "thread-writer-locks"
-    directory.mkdir(exist_ok=True)
-    if directory.is_symlink():
-        raise ValueError(f"会话写锁目录不能是软链接：{directory}")
-    # Share the coordination lock while opening the thread lock. Codex takes
-    # exclusive coordination before removing stale lock files.
-    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
-    try:
-        with os.fdopen(os.open(directory / ".coordination.lock", flags, 0o600), "rb+") as guard:
-            fcntl.flock(guard, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            with os.fdopen(os.open(directory / f"{thread_id}.lock", flags, 0o600), "rb+") as writer:
-                fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                yield
-    except BlockingIOError:
-        raise RuntimeError(f"{home} 的会话 {thread_id} 正在写入或清理锁，暂不更新会话") from None
-
-
 def sync_goals(home: Path, goals, binary: Path | None, *, execute: bool, activate: bool = False,
                lock_target_thread: bool = False, catalog=None) -> int:
     if not goals:
@@ -4317,13 +4271,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_align.set_defaults(func=cmd_align_homes)
 
     return parser
-
-
-def selected_codex_home() -> Path:
-    from codex_auto.cli import load_settings
-    from codex_auto.homes import active_home
-
-    return active_home(load_settings())
 
 
 @contextmanager

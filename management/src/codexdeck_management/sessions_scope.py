@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import stat as stat_mode
 import tempfile
 import tomllib
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from codexdeck.xdg import state_home
+
+from .sessions_store import local_state_db
 
 
 def scan_codex_processes(codex_home: Path, proc_root: Path = Path("/proc")) -> list[tuple[int, str]]:
@@ -95,6 +100,35 @@ def session_roots(home: Path) -> set[Path]:
     return {(home / name).resolve() for name in ("sessions", "archived_sessions")}
 
 
+def related_homes(home: Path) -> list[Path]:
+    homes = [home]
+    roots = session_roots(home)
+    selected = selected_codex_home().resolve()
+    known = set(managed_session_homes())
+    if selected.is_dir():
+        known.add(selected)
+    remaining = {item: session_roots(item) for item in sorted(known - {home})}
+    while peers := [item for item, paths in remaining.items() if roots & paths]:
+        for item in peers:
+            homes.append(item)
+            roots.update(remaining.pop(item))
+    return homes
+
+
+def prune_scopes(home: Path) -> list[Path]:
+    """Pick one indexed Home per independent library, with the current Home first."""
+    seen: set[Path] = set()
+    scopes = []
+    for candidate in dict.fromkeys([home, *managed_session_homes()]):
+        if candidate in seen:
+            continue
+        peers = related_homes(candidate)
+        seen.update(peers)
+        if indexed := next((peer for peer in peers if local_state_db(peer) is not None), None):
+            scopes.append(indexed)
+    return scopes
+
+
 def check_local_databases(home: Path) -> None:
     config = home / "config.toml"
     if os.environ.get("CODEX_SQLITE_HOME") or (
@@ -164,3 +198,31 @@ def require_idle_homes(homes: list[Path]) -> None:
             busy.append(f"{home}（PID {pids}）")
     if busy:
         raise RuntimeError("请先退出以下 Home 的 Codex：" + "、".join(busy))
+
+
+@contextmanager
+def lock_thread_writer(home: Path, thread_id: str):
+    """Coordinate with Codex's native thread writer while updating local session indexes or Goal state."""
+    thread_id = str(uuid.UUID(thread_id))
+    directory = home / "thread-writer-locks"
+    directory.mkdir(exist_ok=True)
+    if directory.is_symlink():
+        raise ValueError(f"会话写锁目录不能是软链接：{directory}")
+    # Share the coordination lock while opening the thread lock. Codex takes
+    # exclusive coordination before removing stale lock files.
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+    try:
+        with os.fdopen(os.open(directory / ".coordination.lock", flags, 0o600), "rb+") as guard:
+            fcntl.flock(guard, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            with os.fdopen(os.open(directory / f"{thread_id}.lock", flags, 0o600), "rb+") as writer:
+                fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                yield
+    except BlockingIOError:
+        raise RuntimeError(f"{home} 的会话 {thread_id} 正在写入或清理锁，暂不更新会话") from None
+
+
+def selected_codex_home() -> Path:
+    from codex_auto.cli import load_settings
+    from codex_auto.homes import active_home
+
+    return active_home(load_settings())
