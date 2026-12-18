@@ -5,10 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from textual.widgets import Checkbox, Input, Select
+
 from codex_auto import config_edit, config_sync
 from codex_auto.config_fields import GROUPS
 
 from . import config_panel_view as view
+from .config_panel_fields import _ALL_TARGETS
+from .panel_common import Choice, ChoiceDialog
 from .tasks import submit
 
 
@@ -129,3 +133,88 @@ class ConfigActionsMixin:
             self._controls()
 
         self._run(work, done, lane="exclusive")
+
+    def _save_preferences(self) -> None:
+        enabled = self.query_one("#config-auto", Checkbox).value
+        groups = self._groups()
+        if not groups:
+            self._set_status("empty_groups")
+            self._controls()
+            return
+        directory = self.directory
+
+        def saved(_result: object) -> None:
+            self._enabled, self._saved_groups = enabled, groups
+            self._working = False
+            self._set_status("saved")
+            self._controls()
+
+        def confirm(choice: str | None) -> None:
+            if choice == "config-enable":
+                self._run(
+                    lambda _: config_sync.save_preferences(directory, enabled, groups),
+                    saved,
+                    lane="exclusive",
+                )
+
+        if enabled and (not self._enabled or set(groups).difference(self._saved_groups)):
+            title = self._text("expand" if self._enabled else "enable")
+            self.app.push_screen(
+                ChoiceDialog(
+                    title,
+                    self._text("warning"),
+                    (Choice("config-enable", self._text("save"), "warning"),),
+                ),
+                confirm,
+            )
+        else:
+            confirm("config-enable")
+
+    def _preview_edit(self, *, clear: bool = False) -> None:
+        row = self._current_row()
+        if row is None or self._snapshot is None:
+            return
+        spec = config_edit.field_spec(row.key)
+        if clear:
+            parsed: object = None
+        else:
+            if not spec.editable:
+                return
+            if spec.kind in ("bool", "enum"):
+                sel_val = self.query_one("#config-edit-select", Select).value
+                if not isinstance(sel_val, str):
+                    self._set_status("edit_invalid")
+                    return
+                raw_text = sel_val
+            else:
+                raw_text = self.query_one("#config-edit-input", Input).value
+            try:
+                parsed = config_edit.parse_input(row.key, raw_text)
+            except ValueError as exc:
+                self._clear_edit_preview()
+                msg = (
+                    f"{self._text('edit_invalid')} ({spec.hint('en')})"
+                    if self._lang == "en"
+                    else str(exc)
+                )
+                self._set_status(raw=msg, tone="status-error")
+                self._controls()
+                return
+
+        targets = None if self._edit_target == _ALL_TARGETS else (self._edit_target,)
+        directory = self.directory
+        field_key = row.key
+        self._edit_plan = None
+
+        def work(_task: Any) -> config_edit.EditPlan:
+            return config_edit.preview_edit(directory, field_key, parsed, targets)
+
+        def done(plan: config_edit.EditPlan) -> None:
+            self._edit_plan = plan
+            self._working = False
+            self._render_detail(reset_inputs=False)
+            self._set_status("edit_noop" if plan.no_op else "edit_preview_ready")
+            self._controls()
+            self.call_after_refresh(self._scroll_widget_into_view, "#config-edit-preview-box")
+
+        self._run(work, done, lane="read")
