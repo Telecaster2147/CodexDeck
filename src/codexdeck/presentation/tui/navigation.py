@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from rich.cells import cell_len
@@ -195,14 +196,17 @@ def thread_workspace(
     root_id: str,
     grouped: bool,
     language: str = "zh",
+    *,
+    sessions: Mapping[str, SessionHealth] | None = None,
 ) -> str:
     if root_id in tree.subagents:
         return t("nav.unowned_subagents", language)
     if not grouped:
         return ""
-    for session in instance.sessions:
-        if session.session_id == root_id:
-            return session_workspace(session, language)
+    if sessions is None:
+        sessions = {session.session_id: session for session in instance.sessions}
+    if root_id in sessions:
+        return session_workspace(sessions[root_id], language)
     ancestor = instance.thread_ancestors.get(root_id)
     if ancestor and ancestor.cwd:
         return operator_text(compact_path(ancestor.cwd), max_cells=96)
@@ -237,53 +241,61 @@ def active_group_keys(
     branches: set[str] = set()
     for instance in snapshot.instances:
         tree = navigation_tree(instance, show_hidden)
-        for session in instance.sessions:
+        sessions = {session.session_id: session for session in instance.sessions}
+        for session in sessions.values():
             if session.session_id in tree.hidden:
                 continue
             ancestors = tree.ancestors_of(session.session_id)
             branches.update(thread_branch_key(instance, ancestor) for ancestor in ancestors)
             root = ancestors[-1] if ancestors else session.session_id
             workspaces.add(workspace_group_key(
-                instance.instance_id, thread_workspace(instance, tree, root, True, language),
+                instance.instance_id, thread_workspace(instance, tree, root, True, language, sessions=sessions),
             ))
     return workspaces, branches
+
+
+@dataclass(frozen=True)
+class NavigationRow:
+    """Desired content and domain keys, independent of widget construction."""
+
+    _content: Text
+    kind: str
+    key: str
+    instance_id: str
+    session_key: str = ""
+    classes: str = ""
+    branch_key: str = ""
+    title: str = ""
+
+    @property
+    def key_value(self) -> str:
+        return self.key
 
 
 class NavigationItem(ListItem):
     """A focusable row carrying a domain key."""
 
-    def __init__(
-        self,
-        content: Text,
-        *,
-        kind: str,
-        key: str,
-        instance_id: str,
-        session_key: str = "",
-        classes: str = "",
-        branch_key: str = "",
-        title: str = "",
-    ) -> None:
-        super().__init__(Static(content), classes=classes)
-        self._content = content
-        self.tooltip = Text(title) if title else None
-        self.kind = kind
-        self.key_value = key
-        self.instance_id = instance_id
-        self.session_key = session_key
-        self.branch_key = branch_key
+    def __init__(self, row: NavigationRow) -> None:
+        super().__init__(Static(row._content), classes=row.classes)
+        self._content = row._content
+        self.tooltip = Text(row.title) if row.title else None
+        self.kind = row.kind
+        self.key_value = row.key
+        self.instance_id = row.instance_id
+        self.session_key = row.session_key
+        self.branch_key = row.branch_key
 
-    def update_from(self, item: NavigationItem) -> bool:
+    def update_from(self, row: NavigationRow) -> bool:
         """Refresh row content without replacing the focused widget."""
 
-        changed = self._content != item._content
-        self._content = item._content
-        self.kind = item.kind
-        self.instance_id = item.instance_id
-        self.session_key = item.session_key
-        self.branch_key = item.branch_key
-        if self.tooltip != item.tooltip:
-            self.tooltip = item.tooltip
+        changed = self._content != row._content
+        self._content = row._content
+        self.kind = row.kind
+        self.instance_id = row.instance_id
+        self.session_key = row.session_key
+        self.branch_key = row.branch_key
+        if (self.tooltip.plain if isinstance(self.tooltip, Text) else "") != row.title:
+            self.tooltip = Text(row.title) if row.title else None
         if changed:
             self.query_one(Static).update(self._content)
         return changed
@@ -303,7 +315,7 @@ def _workspace_item(
     width: int,
     colors: Mapping[str, str],
     language: str,
-) -> NavigationItem:
+) -> NavigationRow:
     marker = "▼" if open_group else "▶"
     label = _fit(Text(f"{marker}  {workspace}", style="bold"), width)
     sessions_key = "nav.workspace_session_one" if len(sessions) == 1 else "nav.workspace_sessions"
@@ -328,7 +340,7 @@ def _workspace_item(
         )
     label.append("\n")
     label.append_text(_fit(status, width))
-    return NavigationItem(
+    return NavigationRow(
         label,
         kind="workspace",
         key=workspace_group_key(instance.instance_id, workspace),
@@ -405,7 +417,7 @@ def _session_item(
     agent_count: int = 0,
     agent_attention: int = 0,
     context: str = "",
-) -> NavigationItem:
+) -> NavigationRow:
     hidden_label = session_hidden_label(session, language)
     marker, color = session_marker(session, colors)
     if hidden_label:
@@ -479,7 +491,7 @@ def _session_item(
     fitted.append(f"· {age}", style=colors["muted"])
     label.append("\n")
     label.append_text(fitted)
-    return NavigationItem(
+    return NavigationRow(
         label,
         kind="session",
         key=f"session:{session.key}",
@@ -504,7 +516,7 @@ def _ancestor_item(
     width: int,
     colors: Mapping[str, str],
     language: str,
-) -> NavigationItem:
+) -> NavigationRow:
     title = operator_text(
         (ancestor.title or ancestor.relation.nickname if ancestor else "") or thread_id[:8],
         max_cells=512,
@@ -518,7 +530,7 @@ def _ancestor_item(
     label.append_text(
         _fit(Text(f"{indent}   {t('nav.no_active_ancestor', language)}", style=colors["muted"]), width)
     )
-    return NavigationItem(
+    return NavigationRow(
         label, kind="ancestor", key=branch_key, instance_id=instance.instance_id,
         classes="session-row", branch_key=branch_key, title=title,
     )
@@ -536,7 +548,7 @@ def _session_order(item: SessionHealth) -> tuple[bool, bool, bool, bool, bool, b
     )
 
 
-def navigation_items(
+def navigation_rows(
     snapshot: MonitorSnapshot,
     *,
     query: str,
@@ -549,10 +561,10 @@ def navigation_items(
     colors: Mapping[str, str] = STATE_COLORS,
     session_context: Callable[[SessionHealth], str] | None = None,
     language: str = "zh",
-) -> list[NavigationItem]:
+) -> list[NavigationRow]:
     """Project one snapshot into desired rows without touching mounted widgets."""
 
-    projected: list[NavigationItem] = []
+    projected: list[NavigationRow] = []
     observed_at = time.time() if now is None else now
     for instance in snapshot.instances:
         tree = navigation_tree(instance, show_hidden)
@@ -564,7 +576,12 @@ def navigation_items(
         }
         if not matches:
             continue
-        included = matches | {parent for key in matches for parent in tree.ancestors_of(key)}
+        ancestors = {key: tree.ancestors_of(key) for key in matches}
+        included = matches | {parent for chain in ancestors.values() for parent in chain}
+        root_sessions: dict[str, list[SessionHealth]] = {}
+        for key in sorted(matches):
+            chain = ancestors[key]
+            root_sessions.setdefault(chain[-1] if chain else key, []).append(sessions[key])
         children: dict[str, list[str]] = {}
         groups: dict[str, list[str]] = {}
         counts: dict[str, int] = {}
@@ -573,7 +590,7 @@ def navigation_items(
             if key not in tree.parents:
                 continue
             needs_attention = session_attention_item(sessions[key]) is not None
-            for ancestor in tree.ancestors_of(key):
+            for ancestor in ancestors[key]:
                 counts[ancestor] = counts.get(ancestor, 0) + 1
                 if needs_attention:
                     attention[ancestor] = attention.get(ancestor, 0) + 1
@@ -581,17 +598,15 @@ def navigation_items(
             if key in tree.parents:
                 children.setdefault(tree.parents[key], []).append(key)
                 continue
-            workspace = thread_workspace(instance, tree, key, grouped, language)
+            workspace = thread_workspace(instance, tree, key, grouped, language, sessions=sessions)
             groups.setdefault(workspace, []).append(key)
 
         for workspace, roots in sorted(groups.items(), key=lambda entry: entry[0].casefold()):
             if workspace:
                 group_key = workspace_group_key(instance.instance_id, workspace)
                 open_group = group_key not in collapsed
-                root_set = set(roots)
                 workspace_sessions = [
-                    sessions[key] for key in sorted(matches)
-                    if ([key, *tree.ancestors_of(key)][-1]) in root_set
+                    session for root in roots for session in root_sessions[root]
                 ]
                 projected.append(
                     _workspace_item(
@@ -639,3 +654,24 @@ def navigation_items(
                 if branch_open:
                     pending.extend((child, depth + 1) for child in reversed(children[key]))
     return projected
+
+
+def navigation_items(
+    snapshot: MonitorSnapshot,
+    *,
+    query: str,
+    grouped: bool,
+    show_hidden: bool,
+    collapsed: set[str],
+    now: float | None = None,
+    expanded_threads: set[str] | None = None,
+    width: int = 36,
+    colors: Mapping[str, str] = STATE_COLORS,
+    session_context: Callable[[SessionHealth], str] | None = None,
+    language: str = "zh",
+) -> list[NavigationItem]:
+    return [NavigationItem(row) for row in navigation_rows(
+        snapshot, query=query, grouped=grouped, show_hidden=show_hidden,
+        collapsed=collapsed, now=now, expanded_threads=expanded_threads, width=width,
+        colors=colors, session_context=session_context, language=language,
+    )]

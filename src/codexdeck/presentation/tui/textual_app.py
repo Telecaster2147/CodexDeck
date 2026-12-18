@@ -52,7 +52,7 @@ from codexdeck.presentation.tui.inspector import user_notice as user_notice
 from codexdeck.presentation.tui.navigation import (
     NavigationItem,
     active_group_keys,
-    navigation_items,
+    navigation_rows,
     navigation_tree,
     session_is_visible,
     session_status,
@@ -163,6 +163,8 @@ class CodexDeckApp(App[MonitorSnapshot]):
         self._status_message = ""
         self._status_message_until = 0.0
         self._header_signature: tuple[object, ...] | None = None
+        self._counts_snapshot: MonitorSnapshot | None = None
+        self._counts_cache: dict[bool, tuple[int, int, int, int]] = {}
         self._inspector_initialized = False
         self._nav_has_items = False
         self._status_line_value = ""
@@ -449,6 +451,11 @@ class CodexDeckApp(App[MonitorSnapshot]):
             self.set_timer(0.02, self._reflow_terminal_after_layout)
 
     def _session_counts(self, *, include_hidden: bool = False) -> tuple[int, int, int, int]:
+        if self._counts_snapshot is not self.snapshot:
+            self._counts_cache.clear()
+            self._counts_snapshot = self.snapshot
+        if include_hidden in self._counts_cache:
+            return self._counts_cache[include_hidden]
         sessions = dashboard_sessions(self.snapshot)
         visible = [s for s in sessions if include_hidden or session_is_visible(s)]
         hidden = len(sessions) - len(visible)
@@ -459,7 +466,9 @@ class CodexDeckApp(App[MonitorSnapshot]):
             or s.silence.state in {SilenceState.STALL_SUSPECT, SilenceState.OBSERVER_BLIND}
             for s in visible
         )
-        return len(visible), hidden, pending, issues
+        result = len(visible), hidden, pending, issues
+        self._counts_cache[include_hidden] = result
+        return result
 
     def _update_header(self, *, width: int | None = None) -> None:
         lang = self.language
@@ -619,7 +628,7 @@ class CodexDeckApp(App[MonitorSnapshot]):
         try:
             list_view = self.query_one("#session-list", ListView)
             query = self.query_one("#search", Input).value.strip()
-            items = navigation_items(
+            rows = navigation_rows(
                 self.snapshot,
                 query=query,
                 grouped=self.grouped,
@@ -633,13 +642,14 @@ class CodexDeckApp(App[MonitorSnapshot]):
             )
             previous = self.selected_key
             current_items = [item for item in list_view.children if isinstance(item, NavigationItem)]
-            keys = [item.key_value for item in items]
+            keys = [row.key_value for row in rows]
             stable_structure = [item.key_value for item in current_items] == keys
             if stable_structure:
-                for current, updated in zip(current_items, items, strict=True):
+                for current, updated in zip(current_items, rows, strict=True):
                     current.update_from(updated)
                 items = current_items
             else:
+                items = [NavigationItem(row) for row in rows]
                 await list_view.clear()
                 if self._monitor_closing or not list_view.is_attached:
                     return
