@@ -37,70 +37,14 @@ from codexdeck.model_evidence import SnapshotTemporalCut as SnapshotTemporalCut
 from codexdeck.model_evidence import StringEnum as StringEnum
 from codexdeck.model_evidence import TerminalCapability as TerminalCapability
 from codexdeck.model_evidence import UnparsedPayload as UnparsedPayload
+from codexdeck.model_identity import CodexPaths as CodexPaths
 from codexdeck.model_identity import InstanceIdentity as InstanceIdentity
 from codexdeck.model_identity import InstanceIdentityRegistry as InstanceIdentityRegistry
 from codexdeck.model_identity import ProcessIdentity as ProcessIdentity
+from codexdeck.model_identity import RolloutIdentity as RolloutIdentity
 from codexdeck.model_identity import SessionIdentity as SessionIdentity
-
-
-@dataclass(frozen=True)
-class RolloutIdentity:
-    path: Path
-    device: int
-    inode: int
-    generation: int = 0
-
-    @property
-    def storage_key(self) -> str:
-        return f"{self.device}:{self.inode}:{self.generation}:{self.path}"
-
-    @property
-    def display_key(self) -> str:
-        return self.path.name
-
-
-@dataclass(frozen=True)
-class TerminalIdentity:
-    session: SessionIdentity
-    process_id: str
-    root_call_id: str
-    invocation: int
-
-    @property
-    def storage_key(self) -> str:
-        anchor = self.process_id or self.root_call_id or "terminal"
-        return f"{self.session.storage_key}:{anchor}:{self.invocation}"
-
-    @property
-    def display_key(self) -> str:
-        return self.process_id or self.root_call_id or f"terminal-{self.invocation}"
-
-
-@dataclass(frozen=True)
-class SocketFlowIdentity:
-    local: str
-    peer: str
-    pid: int
-    fd: int | None = None
-
-    @property
-    def storage_key(self) -> str:
-        fd = "" if self.fd is None else str(self.fd)
-        return f"{self.pid}:{fd}:{self.local}->{self.peer}"
-
-    @property
-    def display_key(self) -> str:
-        return f"{self.local}->{self.peer}"
-
-
-@dataclass(frozen=True)
-class CodexPaths:
-    codex_home: Path
-    sqlite_home: Path
-    state_db: Path
-    log_db: Path
-    session_index: Path
-    sessions_dir: Path
+from codexdeck.model_identity import SocketFlowIdentity as SocketFlowIdentity
+from codexdeck.model_identity import TerminalIdentity as TerminalIdentity
 
 
 @dataclass(frozen=True)
