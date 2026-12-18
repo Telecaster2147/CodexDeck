@@ -10,7 +10,6 @@ from dataclasses import replace
 
 from codexdeck.config import (
     EVENT_LABELS,
-    LIFECYCLE_LABELS,
     MAX_EVENTS_PER_SESSION,
 )
 from codexdeck.immutable import freeze_value
@@ -22,7 +21,6 @@ from codexdeck.models import (
     Confidence,
     DiagnosisFinding,
     EvidenceCoverage,
-    LifecycleState,
     NetworkEvidence,
     NormalizedEvent,
     ObservationPulse,
@@ -39,7 +37,6 @@ from codexdeck.state_dedupe import DEDUPE_FILTER_BITS, BoundedDedupeFilter
 from codexdeck.state_ingress import IngestionMixin
 from codexdeck.state_kinds import (
     AXIS_BASELINE_KINDS,
-    DISPLAY_PHASE_KINDS,
     NON_SEMANTIC_KINDS,
     TERMINAL_KINDS,
 )
@@ -599,80 +596,6 @@ class SessionStateMachine(ObservationMixin, IngestionMixin, TurnMixin, AxisDeriv
                 ),
             )
         return findings
-
-    def _derive_lifecycle_axis(
-        self,
-        state: SessionHealth,
-        authoritative: list[NormalizedEvent],
-        context: TurnDerivationContext,
-    ) -> None:
-        task_terminal = context.task_terminal
-        current_turn = context.current_turn
-        relevant = context.relevant
-        lifecycle_event = context.lifecycle_event
-        process_exit = context.process_exit
-        if process_exit and process_exit is authoritative[-1]:
-            current_turn = False
-            context.current_turn = False
-            state.process_exited = True
-            state.process_exited_at = process_exit.timestamp
-        failure_event = context.failure_event
-        compact_abort = context.compact_abort
-        if not current_turn and task_terminal:
-            terminal_states = {
-                "TURN_FAILED": LifecycleState.FAILED,
-                "TURN_ABORTED": LifecycleState.ABORTED,
-            }
-            state.lifecycle = terminal_states.get(task_terminal.kind, LifecycleState.COMPLETED)
-            if task_terminal.kind == "TURN_FAILED":
-                state.current_failure = task_terminal.failure
-        elif failure_event:
-            state.lifecycle = LifecycleState.FAILED
-            state.current_failure = failure_event.failure
-        elif compact_abort:
-            state.lifecycle = LifecycleState.ABORTED
-        elif current_turn and lifecycle_event:
-            generating = {
-                "MODEL_PROGRESS",
-                "REASONING_SUMMARY",
-                "PLAN_UPDATED",
-                "RESPONSE_STARTED",
-                "TOOL_COMPLETED",
-                "FILE_CHANGE_APPLIED",
-                "FILE_CHANGE_FAILED",
-                "COMPACT_COMPLETED",
-            }
-            if context.compacting:
-                state.lifecycle = LifecycleState.COMPACTING
-            elif lifecycle_event.kind == "TOOL_RUNNING":
-                state.lifecycle = LifecycleState.RUNNING_TOOL
-            elif lifecycle_event.kind in generating:
-                state.lifecycle = LifecycleState.GENERATING
-            elif lifecycle_event.kind == "REQUEST_SENT":
-                state.lifecycle = LifecycleState.WAITING_RESPONSE
-            else:
-                state.lifecycle = LifecycleState.STARTING
-        if state.process_exited:
-            state.lifecycle = LifecycleState.IDLE
-            state.current_failure = None
-        phase_event = (
-            process_exit
-            if state.process_exited and process_exit
-            else task_terminal
-            if task_terminal and not current_turn
-            else context.compact_start
-            if context.compacting
-            else self._latest(relevant, *DISPLAY_PHASE_KINDS)
-        )
-        if phase_event:
-            state.phase = EVENT_LABELS.get(
-                phase_event.kind, LIFECYCLE_LABELS[state.lifecycle.value]
-            )
-            state.phase_since = phase_event.timestamp
-            state.lifecycle_confidence = phase_event.confidence
-            state.lifecycle_provenance = phase_event.provenance
-        else:
-            state.phase = LIFECYCLE_LABELS[state.lifecycle.value]
 
     def _derive_recovery_axis(
         self,
