@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from typing import Any
 
 from codexdeck.config import EVENT_LABELS
 from codexdeck.models import Confidence, FailureInfo, NormalizedEvent, UnparsedPayload
-from codexdeck.utils import message_text, redact_sensitive
+from codexdeck.utils import message_text, redact_sensitive, redact_structured
 
 COMPACT_COMMAND = re.compile(r"^/compact(?:\s+.*)?$", re.IGNORECASE)
 
@@ -106,6 +108,51 @@ def _attention_event(
         source_id=source_id,
         turn_id=turn_id,
         metadata=metadata,
+    )
+
+
+def _unparsed_event(
+    timestamp: float,
+    record_type: str,
+    item_type: str,
+    payload: dict[str, Any],
+    source_id: str,
+    turn_id: str,
+) -> NormalizedEvent:
+    serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    cleaned = json.dumps(
+        redact_structured(payload),
+        ensure_ascii=False,
+        sort_keys=True,
+        default=str,
+    )
+    retained = cleaned[:MAX_DIAGNOSTIC_PAYLOAD_CHARS]
+    dropped_chars = len(cleaned) - len(retained)
+    limit = 240
+    unparsed = UnparsedPayload(
+        f"{record_type}:{item_type or 'unknown'}",
+        len(serialized),
+        hashlib.sha256(serialized.encode("utf-8")).hexdigest(),
+        cleaned[:limit],
+        len(cleaned) > limit,
+    )
+    semantic_scope = _unknown_semantic_scope(record_type, item_type, payload)
+    return _event(
+        timestamp,
+        "UNPARSED_PAYLOAD",
+        f"{unparsed.source_type} · {unparsed.length} chars · {unparsed.sha256[:10]}",
+        source="rollout",
+        source_id=source_id,
+        turn_id=turn_id,
+        confidence=Confidence.LOW,
+        complete=False,
+        metadata={
+            "diagnostic_payload": retained,
+            "diagnostic_payload_dropped_chars": dropped_chars,
+            "diagnostic_redaction": "best_effort_known_formats",
+            "semantic_scope": semantic_scope,
+        },
+        unparsed=unparsed,
     )
 
 
