@@ -176,3 +176,20 @@ class LibraryChromeMixin:
         if str(button.label) != label:
             button.label = label
             button.refresh(layout=True)
+
+    def _set_select_options(
+        self,
+        selector: str,
+        options: list[tuple[str, str]],
+        value: str,
+    ) -> None:
+        select = self.query_one(selector, Select)
+        with select.prevent(Select.Changed):
+            select.set_options(options)
+            select.value = value
+            prompt = next((label for label, opt_val in options if opt_val == value), None)
+            if prompt is not None:
+                try:
+                    select.query_one("SelectCurrent").update(prompt)
+                except Exception:
+                    pass

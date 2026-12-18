@@ -262,23 +262,6 @@ class LibraryPage(LibraryChromeMixin, Container):
         if self._details is not None and self._details.key in self._visible:
             self._render_detail_body()
 
-    def _set_select_options(
-        self,
-        selector: str,
-        options: list[tuple[str, str]],
-        value: str,
-    ) -> None:
-        select = self.query_one(selector, Select)
-        with select.prevent(Select.Changed):
-            select.set_options(options)
-            select.value = value
-            prompt = next((label for label, opt_val in options if opt_val == value), None)
-            if prompt is not None:
-                try:
-                    select.query_one("SelectCurrent").update(prompt)
-                except Exception:
-                    pass
-
     def apply_language(self, lang: str) -> None:
         self._lang = "en" if lang == "en" else "zh"
         if not self.children:
