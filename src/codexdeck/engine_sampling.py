@@ -14,9 +14,14 @@ from codexdeck.codex.events import normalize_log
 from codexdeck.codex.paths import ResolvedInstance
 from codexdeck.codex.rollout import RolloutActivity
 from codexdeck.codex.state_store import StateStore, ThreadRecord
-from codexdeck.codex.thread_relations import ThreadAncestor, ThreadRelation
+from codexdeck.codex.thread_relations import ThreadAncestor
 from codexdeck.diagnostics import make_diagnostic
 from codexdeck.engine_collectors import DiscoveryStage, SocketStage
+from codexdeck.engine_identity import (
+    InstanceIdentityStage,
+    InstanceProcessStage,
+    _merge_thread_relations,
+)
 from codexdeck.models import (
     AdapterResult,
     AdapterStatus,
@@ -38,25 +43,6 @@ from codexdeck.utils import compact_path, one_line
 
 
 @dataclass
-class InstanceIdentityStage:
-    store: StateStore
-    adapter_results: list[AdapterResult]
-    sessions_by_pid: dict[int, str]
-    rollout_by_pid: dict[int, Path | None]
-    records: dict[str, ThreadRecord]
-    names: dict[str, str]
-
-
-@dataclass
-class InstanceProcessStage:
-    store: StateStore
-    adapter_results: list[AdapterResult]
-    processes: list[ProcessInfo]
-    rollout_paths: set[str]
-    thread_ancestors: dict[str, ThreadAncestor]
-
-
-@dataclass
 class InstanceLogStage:
     events_by_session: dict[str, list[NormalizedEvent]]
     activity_by_session: dict[str, float]
@@ -75,23 +61,6 @@ class SessionEvidenceStage:
     rollout_activities: list[RolloutActivity]
     rollout_activity: RolloutActivity
     process_tree_available: bool
-
-
-def _merge_thread_relations(rollout: ThreadRelation, stored: ThreadRelation) -> ThreadRelation:
-    if "guardian_review" in {rollout.kind, stored.kind}:
-        return rollout if rollout.kind == "guardian_review" else stored
-    if "sidechat" in {rollout.kind, stored.kind}:
-        return rollout if rollout.kind == "sidechat" else stored
-    disagreement = bool(
-        rollout.parent_id and stored.parent_id and rollout.parent_id != stored.parent_id
-    )
-    return ThreadRelation(
-        rollout.root_id or stored.root_id,
-        rollout.parent_id or stored.parent_id,
-        rollout.kind or stored.kind,
-        rollout.conflicting or stored.conflicting or disagreement,
-        rollout.nickname or stored.nickname,
-    )
 
 
 class InstanceSamplingMixin:
