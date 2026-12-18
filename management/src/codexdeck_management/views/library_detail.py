@@ -7,7 +7,7 @@ from pathlib import Path
 from rich.text import Text
 from textual.widgets import Button, Select, Static
 
-from .library_data import Entry
+from ..library_data import Entry
 
 
 class LibraryDetailMixin:

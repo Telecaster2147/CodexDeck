@@ -6,8 +6,8 @@ from collections.abc import Callable
 
 from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
 
-from .i18n import op_description, op_label
-from .page_help import category_hint
+from ..i18n import op_description, op_label
+from ..page_help import category_hint
 
 CATEGORIES_ZH = {
     "main": "主会话（含子代理）",

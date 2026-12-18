@@ -10,10 +10,10 @@ from textual.widgets import Checkbox, Input, Select, Static
 from codex_auto import config_edit, config_sync
 from codex_auto.config_fields import GROUPS
 
+from ..panel_common import Choice, ChoiceDialog
+from ..tasks import submit
 from . import config_panel_view as view
 from .config_panel_fields import _ALL_TARGETS
-from .panel_common import Choice, ChoiceDialog
-from .tasks import submit
 
 
 class ConfigActionsMixin:

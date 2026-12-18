@@ -7,8 +7,8 @@ from pathlib import Path
 
 from rich.cells import cell_len
 
-from .library_data import Entry
-from .sessions import fmt_ts
+from ..library_data import Entry
+from ..sessions import fmt_ts
 
 
 def _tree_branches(entries: list[Entry]) -> list[tuple[Entry, list[tuple[Entry, int]]]]:

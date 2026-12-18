@@ -5,8 +5,8 @@ from __future__ import annotations
 from textual.containers import VerticalScroll
 from textual.widgets import Button, Checkbox, DataTable, Input, Select
 
-from . import library_data
-from .library_data import Entry
+from .. import library_data
+from ..library_data import Entry
 
 _INPUT_SAFE_ACTIONS = {"show_library"}
 

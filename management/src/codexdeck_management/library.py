@@ -17,9 +17,15 @@ from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
 
 from . import library_data, maintenance_backend
 from .i18n import MAINT
-from .library_actions import LibraryActionsMixin
-from .library_chrome import CATEGORIES as CATEGORIES
-from .library_chrome import (
+from .library_data import Entry, Library, entry_display_name
+from .maintenance import present_plans
+from .page_help import category_hint
+from .panel_common import MarkedCheckbox
+from .sessions import fmt_size
+from .tasks import submit
+from .views.library_actions import LibraryActionsMixin
+from .views.library_chrome import CATEGORIES as CATEGORIES
+from .views.library_chrome import (
     CATEGORIES_EN,
     CATEGORIES_ZH,
     LibraryChromeMixin,
@@ -27,21 +33,15 @@ from .library_chrome import (
     _operation_desc,
     _operation_options,
 )
-from .library_chrome import OPERATIONS as OPERATIONS
-from .library_data import Entry, Library, entry_display_name
-from .library_detail import LibraryDetailMixin
-from .library_tree import _compact_ts as _compact_ts
-from .library_tree import _subagent_badge as _subagent_badge
-from .library_tree import _tree as _tree
-from .library_tree import _tree_branches as _tree_branches
-from .library_tree import _tree_prefixes as _tree_prefixes
-from .library_tree import _truncate_cells as _truncate_cells
-from .library_tree import _unique_prefix as _unique_prefix
-from .maintenance import present_plans
-from .page_help import category_hint
-from .panel_common import MarkedCheckbox
-from .sessions import fmt_size
-from .tasks import submit
+from .views.library_chrome import OPERATIONS as OPERATIONS
+from .views.library_detail import LibraryDetailMixin
+from .views.library_tree import _compact_ts as _compact_ts
+from .views.library_tree import _subagent_badge as _subagent_badge
+from .views.library_tree import _tree as _tree
+from .views.library_tree import _tree_branches as _tree_branches
+from .views.library_tree import _tree_prefixes as _tree_prefixes
+from .views.library_tree import _truncate_cells as _truncate_cells
+from .views.library_tree import _unique_prefix as _unique_prefix
 
 _SAFE_OPERATIONS = frozenset({"repair-spawn-index"})
 _DANGER_OPERATIONS = frozenset({"delete"})

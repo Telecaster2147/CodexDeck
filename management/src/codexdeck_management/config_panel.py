@@ -18,14 +18,14 @@ from codex_auto import config_edit, config_sync
 from codex_auto.config_fields import DEFAULT_GROUPS, GROUPS
 from codex_auto.constants import auto_directory
 
-from . import config_panel_view as view
-from .config_panel_actions import ConfigActionsMixin
-from .config_panel_fields import (
+from .i18n import normalize_lang
+from .panel_common import MarkedCheckbox
+from .views import config_panel_view as view
+from .views.config_panel_actions import ConfigActionsMixin
+from .views.config_panel_fields import (
     _ALL_TARGETS,
     ConfigFieldsMixin,
 )
-from .i18n import normalize_lang
-from .panel_common import MarkedCheckbox
 
 _STATUS_CLASSES = {
     "failed": "status-error",
