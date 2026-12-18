@@ -17,6 +17,7 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 from queue import Empty
+from threading import Thread
 
 from . import terminal_guard
 from .child_review import Review, review_now
@@ -190,15 +191,21 @@ def _run_session(
         # A resume picker can start in a different directory from its selection.
         if cwd is not None:
             before_trust_check(cwd)
+    def scan_installs() -> None:
+        try:
+            deduplicate_installs(home)
+        except (OSError, ValueError, RuntimeError) as error:
+            log_note(home, f"安装文件去重未完成 · {type(error).__name__}")
+
     frontend = guard = None
+    install_scan = None
     try:
         for sig in (signal.SIGTERM, signal.SIGHUP):
             handlers[sig] = signal.signal(sig, stop)
         ensure_local_daemon(real_codex, env)
-        try:
-            deduplicate_installs(home)
-        except OSError as error:
-            log_note(home, f"安装文件去重未完成：{error}")
+        scan_thread = Thread(target=scan_installs, name="install-dedup")
+        scan_thread.start()
+        install_scan = scan_thread
         with native_server(
             real_codex,
             env,
@@ -307,9 +314,13 @@ def _run_session(
                 raise ResumeRejected(resume_goal) from None
             return _native_status(frontend.returncode), None
     finally:
-        for sig, handler in handlers.items():
-            if not retaining or sig != signal.SIGINT:
-                signal.signal(sig, handler)
+        try:
+            if install_scan is not None:
+                install_scan.join()
+        finally:
+            for sig, handler in handlers.items():
+                if not retaining or sig != signal.SIGINT:
+                    signal.signal(sig, handler)
 
 
 def _resume_args(failure: QuotaFailure, source: Path, target: Path) -> list[str] | None:
