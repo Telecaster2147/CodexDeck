@@ -21,7 +21,7 @@ from uuid import UUID
 
 from codex_auto.space import inspect_installs
 
-from . import clean, sessions, sessions_vacuum
+from . import clean, sessions, sessions_scope, sessions_vacuum
 from .sessions_guards import digest, identity, quota_exclusion
 
 PRUNE = {"prune", *sessions.ATOMIC_COMMANDS}
@@ -235,12 +235,12 @@ def preview_step(step: dict, *, removable=frozenset(), extra_scope=()) -> dict:
     if operation in HISTORY:
         if code or not details:
             raise RuntimeError(error or "历史预览未返回结果")
-        if operation == "restore-history" and any(sessions.scan_codex_homes(scope).values()):
+        if operation == "restore-history" and any(sessions_scope.scan_codex_homes(scope).values()):
             issues.append("目标 Home 正在使用，不能覆盖本地历史。")
         return {"step": step, "scope": list(map(str, scope)), "details": details, "issues": issues,
                 **_cli_fields(step), "token": digest([step, rooted(scope), details])}
     if operation != "vacuum" or scope:
-        for home, running in sessions.scan_codex_homes(scope).items():
+        for home, running in sessions_scope.scan_codex_homes(scope).items():
             pids = [str(pid) for pid, _ in running if pid not in removable]
             if pids:
                 issues.append(f"{home} · 仍有 Codex 客户端或后台进程 PID {', '.join(pids)}")
