@@ -13,16 +13,22 @@ from codexdeck.models import (
     AttentionRequest,
     AttentionState,
     AxisCompleteness,
+    CurrentOperationSummary,
     LifecycleState,
+    NetworkEvidence,
+    NetworkState,
     NormalizedEvent,
+    RecoveryState,
     SessionCompleteness,
 )
 from codexdeck.presentation.tui.textual_app import (
     CodexDeckApp,
     NavigationItem,
+    SampleCompleted,
     SessionInspector,
     session_marker,
 )
+from codexdeck.state_machine import SessionStateMachine
 from tests.test_tui import FakeEngine, make_snapshot
 
 
@@ -352,3 +358,92 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("等待警告", str(row.query_one(Static).render()))
             self.assertIn("gpt-refreshed", str(runtime.render()))
             self.assertEqual(tuple(app.query(NavigationItem)), previous_navigation)
+
+    async def test_session_row_shows_readable_status_details(self) -> None:
+        snapshot = make_snapshot(2)
+        reconnecting, failed = snapshot.sessions
+        reconnecting.recovery = RecoveryState.RECONNECTING
+        reconnecting.current_operation = CurrentOperationSummary(
+            "recovery",
+            "响应流正在重连",
+            'stream disconnected - retrying sampling request (1/4 in 1s)... {"id":"CALL"}',
+        )
+        failed.lifecycle = LifecycleState.FAILED
+        failed.current_operation = CurrentOperationSummary(
+            "failure", "失败", '{"error":{"message":"请求超时","code":"timeout"}}'
+        )
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 24)) as pilot:
+            await pilot.pause()
+            rows = {
+                item.session_key: str(item.query_one(Static).render())
+                for item in app.query(NavigationItem)
+                if item.kind == "session"
+            }
+            self.assertIn("[重连] 重试 1/4", rows[reconnecting.key])
+            self.assertIn("[出错] 请求超时", rows[failed.key])
+            self.assertTrue(all("{" not in row for row in rows.values()))
+
+    async def test_session_row_clears_completion_when_next_turn_progress_arrives(self) -> None:
+        snapshot = make_snapshot(1)
+        process = snapshot.sessions[0].process
+        network = NetworkEvidence(NetworkState.IDLE)
+        machine = SessionStateMachine(900)
+        machine.ingest(
+            "session",
+            [
+                NormalizedEvent(10, "TURN_STARTED", "开始", turn_id="TURN_A", source_id="start"),
+                NormalizedEvent(
+                    11, "TURN_COMPLETED", "完成", turn_id="TURN_A", source_id="complete"
+                ),
+            ],
+        )
+        snapshot.instances[0].sessions[0] = machine.derive("session", process, network, 11)
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 24)) as pilot:
+            row = next(item for item in app.query(NavigationItem) if item.kind == "session")
+            self.assertIn("✓", str(row.query_one(Static).render()))
+
+            machine.ingest(
+                "session",
+                [NormalizedEvent(12, "TOOL_RUNNING", "执行", turn_id="TURN_B", source_id="tool")],
+            )
+            refreshed = make_snapshot(1)
+            refreshed.instances[0].sessions[0] = machine.derive("session", process, network, 12)
+            app._apply_snapshot(refreshed)
+            await pilot.pause()
+
+            rendered = str(row.query_one(Static).render())
+            self.assertNotIn("✓", rendered)
+            self.assertIn("执行中", rendered)
+
+    async def test_sample_result_and_collector_error_follow_publication_lifecycle(self) -> None:
+        snapshot = make_snapshot(1)
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+
+        async with app.run_test(size=(120, 24)) as pilot:
+            refreshed = make_snapshot(1)
+            refreshed.sessions[0].process.model = "gpt-worker-result"
+            app.post_message(SampleCompleted(refreshed))
+            await pilot.pause()
+
+            self.assertIs(app.snapshot, refreshed)
+            self.assertIn(
+                "gpt-worker-result",
+                str(app.query_one("#health-strip", Static).render()),
+            )
+            app._show_collector_error("socket probe failed")
+            await app._clock_tick()
+            self.assertIn(
+                "状态更新遇到问题",
+                str(app.query_one("#status-line", Static).render()),
+            )
+
+            app._finish_sample(snapshot, "")
+            await pilot.pause()
+            self.assertNotIn(
+                "COLLECTOR ERROR",
+                str(app.query_one("#status-line", Static).render()),
+            )
