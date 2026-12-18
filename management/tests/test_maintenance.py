@@ -148,7 +148,7 @@ def test_maintenance_keyboard_blocked_and_scoped_preview(sandbox, monkeypatch):
         async with app.run_test(size=(80, 28)) as pilot:
             app.query_one(MaintenancePage).refresh_page()
             await pilot.pause(.15)
-            app.query_one("#maintenance-preview", Button).focus()
+            app.query_one("#maint-preview-clean", Button).focus()
             await pilot.press("enter")
             await pilot.pause(.15)
             assert isinstance(app.screen, PlanScreen)
@@ -158,7 +158,11 @@ def test_maintenance_keyboard_blocked_and_scoped_preview(sandbox, monkeypatch):
             app.query_one("#maintenance-step-clean", Checkbox).value = True
             app.query_one("#maintenance-step-sync", Checkbox).value = False
             app.query_one("#maintenance-step-align", Checkbox).value = False
-            app.query_one("#maintenance-combine", Button).focus()
+            await pilot.pause()
+            combine = app.query_one("#maintenance-combine", Button)
+            assert not combine.disabled
+            assert "(1)" in str(combine.label)
+            combine.focus()
             await pilot.press("enter")
             await pilot.pause(.15)
             assert isinstance(app.screen, PlanScreen)
@@ -220,41 +224,49 @@ print(json.dumps([1]))
 
 def test_maintenance_wide_and_narrow_responsive_layout():
     async def check():
-        app = MaintenanceHarness()
-        async with app.run_test(size=(120, 30)) as pilot:
-            await pilot.pause()
-            page = app.query_one(MaintenancePage)
-            assert not page.has_class("narrow")
-            left = page.query_one("#maintenance-left")
-            right = page.query_one("#maintenance-right")
-            assert left.region.x < right.region.x
-            for widget_id in (
-                "#maintenance-home", "#maintenance-rescan", "#maintenance-single",
-                "#maintenance-preview", "#maintenance-combine", "#maintenance-history",
-                "#maintenance-status", "#maintenance-integrations",
-            ):
-                region = page.query_one(widget_id).region
-                assert region.width > 0 and region.right <= 120
+        for width, height in ((120, 34), (100, 30)):
+            app = MaintenanceHarness()
+            async with app.run_test(size=(width, height)) as pilot:
+                await pilot.pause()
+                page = app.query_one(MaintenancePage)
+                assert not page.has_class("narrow")
+                assert not page.query("#maintenance-guide")
+                assert not page.query("#maintenance-env-card")
+                assert not page.query("#maintenance-integrations")
+                assert not page.query("#maintenance-single")
+                left = page.query_one("#maintenance-left")
+                right = page.query_one("#maintenance-right")
+                assert left.region.x < right.region.x
+                for widget_id in (
+                    "#maintenance-home", "#maintenance-rescan", "#maint-prune-mode",
+                    "#maint-history-stats", "#maint-full-history",
+                    "#maintenance-preview", "#maintenance-combine",
+                    "#maintenance-step-guide-title", "#maintenance-status",
+                ):
+                    region = page.query_one(widget_id).region
+                    assert region.width > 0 and region.right <= width
 
-        app_narrow = MaintenanceHarness()
-        async with app_narrow.run_test(size=(50, 20)) as pilot:
-            await pilot.pause()
-            page = app_narrow.query_one(MaintenancePage)
-            assert page.has_class("narrow")
-            left = page.query_one("#maintenance-left")
-            right = page.query_one("#maintenance-right")
-            assert right.region.y >= left.region.y + left.region.height
-            for widget_id in (
-                "#maintenance-home", "#maintenance-rescan", "#maintenance-single",
-                "#maintenance-preview", "#maintenance-combine",
-            ):
-                region = page.query_one(widget_id).region
-                assert region.width > 0 and region.right <= 50
+        for width, height in ((80, 24), (50, 20)):
+            app_narrow = MaintenanceHarness()
+            async with app_narrow.run_test(size=(width, height)) as pilot:
+                await pilot.pause()
+                page = app_narrow.query_one(MaintenancePage)
+                assert page.has_class("narrow")
+                left = page.query_one("#maintenance-left")
+                right = page.query_one("#maintenance-right")
+                assert right.region.y >= left.region.y + left.region.height
+                for widget_id in (
+                    "#maintenance-home", "#maintenance-rescan", "#maint-prune-mode",
+                    "#maint-history-stats", "#maint-preview-prune-history",
+                    "#maintenance-preview", "#maintenance-combine",
+                ):
+                    region = page.query_one(widget_id).region
+                    assert region.width > 0 and region.right <= width
 
     asyncio.run(check())
 
 
-def test_maintenance_bilingual_hooks_and_single_tool_description():
+def test_maintenance_bilingual_hooks_and_step_guidance():
     async def check():
         app = MaintenanceHarness()
         async with app.run_test(size=(100, 30)) as pilot:
@@ -264,14 +276,21 @@ def test_maintenance_bilingual_hooks_and_single_tool_description():
             page.apply_language("en")
             await pilot.pause()
             assert str(page.query_one("#maintenance-scope-title", Static).content) == "Scope"
-            assert str(page.query_one("#maintenance-combo-title", Static).content) == "Combo Maintenance"
+            assert str(page.query_one("#maintenance-combo-title", Static).content) == "Maintenance Task List"
+            assert str(page.query_one("#maintenance-step-guide-title", Static).content) == "Current Step & Safety"
             assert str(page.query_one("#maintenance-home").query_one("SelectCurrent").query_one("#label").content) == "All Homes"
             assert page.query_one("#maintenance-step-vacuum", Checkbox).value is True
+            assert "(1)" in str(page.query_one("#maintenance-combine", Button).label)
 
-            page.query_one("#maintenance-single", Select).value = "dedup-installs"
+            page.query_one("#maint-preview-dedup-installs", Button).focus()
             await pilot.pause()
             assert "Hardlink duplicate Codex installs" in str(
-                page.query_one("#maintenance-single-desc", Static).content
+                page.query_one("#maintenance-step-guide-body", Static).content
+            )
+            page.query_one("#maint-preview-prune-history", Button).focus()
+            await pilot.pause()
+            assert "never deletes chats" in str(
+                page.query_one("#maintenance-step-guide-body", Static).content
             )
             hints = page.footer_hints("en")
             assert any(key == "p" for key, _, _ in hints)
@@ -283,8 +302,12 @@ def test_maintenance_bilingual_hooks_and_single_tool_description():
             page.apply_language("zh")
             await pilot.pause()
             assert str(page.query_one("#maintenance-scope-title", Static).content) == "目标范围"
+            assert str(page.query_one("#maintenance-step-guide-title", Static).content) == "当前步骤说明与安全边界"
             assert str(page.query_one("#maintenance-home").query_one("SelectCurrent").query_one("#label").content) == "全部 Home"
-            assert "硬链接" in str(page.query_one("#maintenance-single-desc", Static).content)
+            assert "绝不删聊天记录" in str(page.query_one("#maintenance-step-guide-body", Static).content)
+            page.query_one("#maint-preview-dedup-installs", Button).focus()
+            await pilot.pause()
+            assert "硬链接" in str(page.query_one("#maintenance-step-guide-body", Static).content)
 
     asyncio.run(check())
 
@@ -354,10 +377,11 @@ def test_planscreen_structured_sections_and_prune_empty_readonly():
 def test_single_tools_and_integration_detection_are_scoped_to_codex(monkeypatch):
     from codexdeck_management.maintenance import SINGLE_TOOLS
 
-    assert SINGLE_TOOLS == (
+    assert set(SINGLE_TOOLS) == {
         "clean", "sync", "align", "vacuum", "prune", "dedup-installs",
         "history-stats", "prune-history", "restore-history", "recover",
-    )
+        "prune-reviews", "prune-sidechats", "prune-archived", "prune-ghosts",
+    }
     probes = []
     monkeypatch.setattr(backend.shutil, "which", lambda name: probes.append(name))
     assert backend.integrations() == "未检测到编辑器命令"
@@ -366,7 +390,7 @@ def test_single_tools_and_integration_detection_are_scoped_to_codex(monkeypatch)
         backend.command({"op": "instances", "mode": "prune"})
 
 
-def test_default_prune_is_explicit_and_single_only(sandbox, monkeypatch):
+def test_default_prune_and_targeted_categories_are_single_only(sandbox, monkeypatch):
     from codexdeck_management import maintenance
 
     requests = []
@@ -374,17 +398,17 @@ def test_default_prune_is_explicit_and_single_only(sandbox, monkeypatch):
 
     async def check():
         app = MaintenanceHarness()
-        async with app.run_test(size=(50, 20)) as pilot:
+        async with app.run_test(size=(100, 30)) as pilot:
             page = app.query_one(MaintenancePage)
-            select = page.query_one("#maintenance-single", Select)
-            select.value = "prune"
+            select = page.query_one("#maint-prune-mode", Select)
             select.focus()
             await pilot.pause()
             assert "prune" not in backend.COMBINATION
             assert not page.query("#maintenance-step-prune")
-            screen = "\n".join(line.text for line in app.screen._compositor.render_strips())
-            assert "codex-s prune -e" in screen
-            assert "删除自动评审、旁聊、已归档会话、缺文件记录" in screen
+            guide_body = str(page.query_one("#maintenance-step-guide-body", Static).content)
+            guide_cli = str(page.query_one("#maintenance-step-guide-cli", Static).content)
+            assert "codex-s prune -e" in guide_cli
+            assert "删除自动评审、旁聊、已归档会话、缺文件记录" in guide_body
             page.action_preview_single()
             assert requests == [{"op": "prune", "home": None}]
             assert backend.command(requests[0]) == ["prune", "--json"]
@@ -392,12 +416,20 @@ def test_default_prune_is_explicit_and_single_only(sandbox, monkeypatch):
             assert "缺文件记录" in maintenance.describe(plan)
             assert "codex-s prune -e" in maintenance._format_step_detail(plan, "zh").plain
             assert "archives" in maintenance.describe(plan, "en")
+
+            # Targeted category cleanup (e.g., prune-reviews) is selectable
+            select.value = "prune-reviews"
+            await pilot.pause()
+            page.action_preview_single()
+            assert requests[-1] == {"op": "prune-reviews", "home": None}
+
             home = page.query_one("#maintenance-home", Select)
             home.set_options([("local", str(sandbox[0]))])
             home.value = str(sandbox[0])
+            select.value = "prune"
             await pilot.pause()
-            hint = str(page.query_one("#maintenance-single-desc", Static).content)
-            assert "共享副本" in hint and "codex-s prune -e" not in hint
+            hint = str(page.query_one("#maintenance-step-guide-body", Static).content)
+            assert "共享副本" in hint
             page.action_preview_single()
             assert requests[-1]["home"] == str(sandbox[0])
 
@@ -580,10 +612,10 @@ def test_maintenance_narrow_layout_notifications_and_status_language_switch(monk
             subtabs = page.query_one("#maintenance-subtabs")
             tab_config = page.query_one("#maint-tab-config", Button)
             assert tab_config.region.right <= subtabs.content_region.right
-            single = page.query_one("#maintenance-single", Select)
-            preview = page.query_one("#maintenance-preview", Button)
-            assert single.region.width >= 36
-            assert preview.region.y > single.region.y
+            prune_select = page.query_one("#maint-prune-mode", Select)
+            prune_preview = page.query_one("#maint-preview-prune", Button)
+            assert prune_select.region.width >= 36
+            assert prune_preview.region.y > prune_select.region.y
 
             # Trigger validation error while #maintenance-summary-card is off-screen
             page.action_preview_combo()
@@ -595,20 +627,18 @@ def test_maintenance_narrow_layout_notifications_and_status_language_switch(monk
             app.language = "en"
             page.apply_language("en")
             await pilot.pause()
-            assert "Select at least one" in str(page.query_one("#maintenance-status", Static).content)
+            assert "Check at least one" in str(page.query_one("#maintenance-status", Static).content)
 
             # Execution rows also re-render when language changes
             page._record_rows([{"op": "clean", "state": "已完成", "result": {"deleted": 2}}])
             await pilot.pause()
-            assert "Stop Daemons" in str(page.query_one("#maintenance-status", Static).content)
+            assert "Stop Idle Daemons" in str(page.query_one("#maintenance-status", Static).content)
             app.language = "zh"
             page.apply_language("zh")
             await pilot.pause()
-            assert "停止后台服务" in str(page.query_one("#maintenance-status", Static).content)
+            assert "停止空闲后台服务" in str(page.query_one("#maintenance-status", Static).content)
 
             # Pressing c inside restore-history input does NOT switch to Shared Config tab
-            single.value = "restore-history"
-            await pilot.pause()
             thread_input = page.query_one("#maintenance-history-thread", Input)
             thread_input.focus()
             await pilot.press("c")

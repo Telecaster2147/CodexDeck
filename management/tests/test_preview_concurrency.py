@@ -7,7 +7,7 @@ import pytest
 from test_library import LibraryHarness
 from test_maintenance import MaintenanceHarness
 from test_maintenance import sandbox as sandbox
-from textual.widgets import Button, Checkbox, Select
+from textual.widgets import Button, Checkbox
 
 from codexdeck_management import maintenance_backend as backend
 from codexdeck_management import sessions, sessions_guards, tasks
@@ -66,13 +66,11 @@ def test_maintenance_scan_and_single_preview_during_quota_cannot_apply(sandbox, 
 
                 page.query_one("#maintenance-step-clean", Checkbox).value = True
                 page.action_preview_combo()
-                page.query_one("#maintenance-single", Select).value = "align"
-                page.action_preview_single()
+                page.action_preview_single("align")
                 await pilot.pause()
                 assert not calls
 
-                page.query_one("#maintenance-single", Select).value = "clean"
-                page.action_preview_single()
+                page.action_preview_single("clean")
                 await pilot.pause(.15)
                 assert isinstance(app.screen, PlanScreen)
                 button = app.screen.query_one("#plan-apply", Button)
