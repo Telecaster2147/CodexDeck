@@ -245,3 +245,85 @@ def test_show_distinguishes_enabled_switch_from_rotation_without_group(rotation,
     output = capsys.readouterr().out
     assert "自动切号开关  开启" in output
     assert "轮换状态  未启用（未选择轮换组）" in output
+
+
+@pytest.mark.parametrize("status", ["paused", "usageLimited", "complete", "blocked"])
+def test_rotated_goal_waits_for_native_resume_and_lookup(status):
+    from codex_auto.local_server import ResumeGoal
+
+    bridge = ResumeGoal(THREAD)
+    goal = {"threadId": THREAD, "status": status, "objective": "Continue fixture"}
+    bridge.client({"id": 1, "method": "thread/goal/get", "params": {"threadId": THREAD}})
+    early = {"id": 1, "result": {"goal": goal}}
+    assert bridge.server(early) == (early, None)
+    bridge.client({"id": 2, "method": "thread/resume", "params": {"threadId": THREAD}})
+    bridge.server({"id": 2, "result": {"thread": {"id": THREAD}}})
+    bridge.client({"id": 3, "method": "thread/goal/get", "params": {"threadId": THREAD}})
+    lookup = {"id": 3, "result": {"goal": goal}}
+    response, request = bridge.server(lookup)
+    if status != "usageLimited":
+        assert (response, request) == (lookup, None)
+        return
+    assert response is None
+    assert request["method"] == "thread/goal/set"
+    assert request["params"] == {"threadId": THREAD, "status": "active"}
+    assert bridge.server({"id": request["id"], "error": {"message": "denied"}}) == (lookup, None)
+    assert bridge.server(lookup) == (lookup, None)
+
+
+@pytest.mark.parametrize(
+    ("latest_id", "status", "user_started", "should_send"),
+    [
+        ("failed-id", "idle", False, True),
+        ("different-id", "idle", False, False),
+        ("failed-id", "active", False, False),
+        ("failed-id", "idle", True, False),
+    ],
+)
+def test_auto_continue_requires_native_resume_and_the_same_latest_turn(
+    latest_id, status, user_started, should_send
+):
+    from codex_auto.local_server import ResumeGoal
+
+    resume = ResumeGoal(THREAD, "failed-id")
+    resume.client({"method": "thread/resume", "id": 1, "params": {"threadId": THREAD}})
+    resume.server({"id": 1, "result": {"thread": {"id": THREAD, "status": {"type": status}}}})
+    resume.client({"method": "thread/goal/get", "id": 2, "params": {"threadId": THREAD}})
+    lookup = {"id": 2, "result": {"goal": None}}
+    response, request = resume.server(lookup)
+    assert response == lookup
+    if status == "active":
+        assert request is None
+        return
+    assert request["method"] == "thread/turns/list"
+    if user_started:
+        resume.client({"method": "turn/start", "id": 3, "params": {"threadId": THREAD}})
+    history = {"id": request["id"], "result": {"data": [{"id": latest_id, "status": "failed"}]}}
+    reply, follow_up = resume.server(history)
+    assert reply is None
+    if should_send:
+        assert follow_up["method"] == "turn/start"
+        assert follow_up["params"] == {
+            "threadId": THREAD,
+            "input": [{"type": "text", "text": "continue"}],
+        }
+        assert resume.server(history) == (None, None)
+    else:
+        assert follow_up is None
+
+
+def test_goal_resume_hides_prompt_only_after_activation_succeeds():
+    from codex_auto.local_server import ResumeGoal
+
+    resume = ResumeGoal(THREAD, "failed-id")
+    resume.client({"method": "thread/resume", "id": 1, "params": {"threadId": THREAD}})
+    resume.server({"id": 1, "result": {"thread": {"id": THREAD, "status": {"type": "idle"}}}})
+    resume.client({"method": "thread/goal/get", "id": 2, "params": {"threadId": THREAD}})
+    goal = {"threadId": THREAD, "status": "usageLimited"}
+    reply, request = resume.server({"id": 2, "result": {"goal": goal}})
+    assert reply is None and request["method"] == "thread/goal/set"
+    active = {**goal, "status": "active"}
+    assert resume.server({"id": request["id"], "result": {"goal": active}}) == (
+        {"id": 2, "result": {"goal": active}},
+        None,
+    )
