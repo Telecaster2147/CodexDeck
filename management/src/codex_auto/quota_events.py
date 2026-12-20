@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from collections.abc import Callable
@@ -11,6 +12,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING
+
+from codexdeck_management.session.store import find_history_dbs
 
 from .goal_handoff import QuotaPause
 from .storage import latest_log_db, log_sequence
@@ -187,8 +190,14 @@ class QuotaLogReader:
                 return None
 
 
+def _gateway_error(value: object) -> bool:
+    return isinstance(value, dict) and value.get("codexErrorInfo") in (
+        "gatewaySpendLimitExceeded", "gateway_spend_limit_exceeded",
+    )
+
+
 def _quota_error(value: object) -> bool:
-    if not isinstance(value, dict):
+    if not isinstance(value, dict) or _gateway_error(value):
         return False
     category = value.get("codexErrorInfo")
     message = value.get("message")
@@ -197,6 +206,23 @@ def _quota_error(value: object) -> bool:
         or _workspace_error(message)
         or (isinstance(message, str) and bool(_USAGE_ERROR.match(message)))
     )
+
+
+def logged_account_quota(home: Path, thread_id: str, turn_id: str) -> bool:
+    """Verify ambiguous native log or Goal evidence against the typed turn record."""
+    try:
+        paths = find_history_dbs(home)
+        if not paths:
+            return False
+        with closing(sqlite3.connect(paths[0].as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
+            row = db.execute(
+                "SELECT error_json FROM thread_turns WHERE thread_id=? AND turn_id=?",
+                (thread_id, turn_id),
+            ).fetchone()
+        error = json.loads(row[0]) if row and row[0] else None
+        return _quota_error(error)
+    except (OSError, sqlite3.Error, ValueError):
+        return False
 
 
 def _workspace_error(message: object) -> bool:
@@ -278,6 +304,9 @@ class TurnEvents:
         self.last_turn: str | None = None
         self.user_interrupt: str | None = None
         self.workspace_blocked = False
+        self.gateway_blocked = False
+        self.goal_limited = False
+        self.typed_terminal_errors = False
         self.rotating = False
         self.withhold = False
 
@@ -303,6 +332,7 @@ class TurnEvents:
                     self.active = (thread_id, self.open_threads[thread_id])
                     self.running_turn = self.user_interrupt = None
                     self.last_turn = None
+                    self.gateway_blocked = self.goal_limited = False
                     self.model = self.effort = None
                 if method == "thread/goal/set":
                     self.goal_thread = thread_id
@@ -360,6 +390,7 @@ class TurnEvents:
                             self.model = self.effort = None
                             self.running_turn = self.user_interrupt = None
                             self.last_turn = None
+                            self.gateway_blocked = self.goal_limited = False
                         self.active = (tid, Path(cwd))
                         self._model_settings(result, "reasoningEffort")
                         if self.running_turn is None:
@@ -386,28 +417,32 @@ class TurnEvents:
             if isinstance(turn, dict) and turn.get("status") == "inProgress" and isinstance(turn.get("id"), str):
                 self.running_turn = turn["id"]
                 self.last_turn = turn["id"]
+                self.gateway_blocked = self.goal_limited = False
 
         rpc_error = message.get("error")
         if (
             self.active is not None
             and request in ("turn/start", "turn/steer")
             and owner == self.active[0]
-            and _quota_error(rpc_error)
         ):
-            self.rotating = self.withhold = True
-            return QuotaFailure(
-                *self.active,
-                recovery_time(str(rpc_error.get("message") or ""), observed),
-                workspace=_workspace_error(rpc_error.get("message")),
-                model=self.model, effort=self.effort,
-            )
+            if sequence == self.bound_at and _gateway_error(rpc_error):
+                self._block_gateway()
+                return None
+            if _quota_error(rpc_error):
+                self.rotating = self.withhold = True
+                return QuotaFailure(
+                    *self.active,
+                    recovery_time(str(rpc_error.get("message") or ""), observed),
+                    workspace=_workspace_error(rpc_error.get("message")),
+                    model=self.model, effort=self.effort,
+                )
 
         read_stop = (
             request == "account/rateLimits/read"
             and isinstance(result, dict)
             and _workspace_hard_stop(result.get("rateLimits"))
         )
-        if notification_stop or read_stop:
+        if (notification_stop or read_stop) and not self.gateway_blocked:
             self.workspace_blocked = True
             # Only suppress the notification. RPC replies must reach the native client.
             self.withhold = self.active is not None and notification_stop
@@ -429,17 +464,25 @@ class TurnEvents:
                 if goal.get("status") == "active":
                     self.goal_thread = self.active[0]
                 elif goal.get("status") == "usageLimited" and self.goal_thread == self.active[0]:
-                    self.rotating = True
-                    return QuotaFailure(
-                        *self.active, None, model=self.model, effort=self.effort,
-                    )
+                    if self.gateway_blocked:
+                        return None
+                    # The native Goal pause can precede the typed terminal error.
+                    if self.running_turn is not None or self.typed_terminal_errors:
+                        self.goal_limited = True
+                    else:
+                        self.rotating = True
+                        return QuotaFailure(*self.active, None, model=self.model, effort=self.effort)
                 elif goal.get("status") in ("complete", "paused", "blocked"):
                     self.goal_thread = None
+                    self.goal_limited = False
         if method == "thread/goal/cleared":
             self.goal_thread = None
+            self.goal_limited = False
         error = params.get("error")
         turn = params.get("turn")
         if method == "turn/started" and isinstance(turn, dict) and isinstance(turn.get("id"), str):
+            if turn["id"] != self.last_turn:
+                self.gateway_blocked = self.goal_limited = False
             self.running_turn = turn["id"]
             self.last_turn = turn["id"]
             return None
@@ -447,6 +490,13 @@ class TurnEvents:
             reported = turn.get("id") if isinstance(turn, dict) else params.get("turnId")
             if reported and reported != self.running_turn:
                 return None
+        if (
+            method == "error" and params.get("willRetry") is False
+            and isinstance(params.get("turnId"), str)
+            and _gateway_error(error)
+        ):
+            self._block_gateway()
+            return None
         if method == "error" and params.get("willRetry") is False and _quota_error(error):
             turn_id = params.get("turnId")
             if isinstance(turn_id, str):
@@ -469,6 +519,10 @@ class TurnEvents:
         prior = None
         error = turn.get("error")
         status = turn.get("status")
+        if status == "failed" and _gateway_error(error):
+            self._block_gateway()
+        if self.gateway_blocked or _gateway_error(error):
+            return None
         if (
             not _quota_error(error) and was_running
             and status in ("completed", "failed", "interrupted") and self.logged_failure is not None
@@ -479,6 +533,7 @@ class TurnEvents:
         # Native Codex can close a quota-stopped turn with a regular completion.
         quota_failed = status in ("completed", "failed", "interrupted") and (
             _quota_error(error) or prior is not None
+            or (was_running and error is None and self.goal_limited)
             or (status != "completed" and error is None and self.workspace_blocked and was_running)
         )
         if not quota_failed and not (self.workspace_blocked and self.running_turn is None):
@@ -497,3 +552,8 @@ class TurnEvents:
             interrupted_turn=turn_id if quota_failed and self.user_interrupt != turn_id else None,
             model=self.model, effort=self.effort,
         )
+
+    def _block_gateway(self) -> None:
+        self.gateway_blocked = True
+        self.workspace_blocked = self.goal_limited = False
+        self.goal_thread = None
