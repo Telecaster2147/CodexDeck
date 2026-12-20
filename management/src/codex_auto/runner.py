@@ -51,7 +51,7 @@ from .project_trust import (
     trust_cwd_enabled,
 )
 from .quota import refresh_rotation_quota, run_quota
-from .quota_events import QuotaFailure, read_exit_quota
+from .quota_events import QuotaFailure, logged_account_quota, read_exit_quota
 from .quota_recheck import pending_rechecks, recheck_expired, schedule_expired_recheck
 from .rotation import ROTATION_OVERRIDES, RotationState, rotation_blocker
 from .rotation_window import RotationWindow
@@ -292,7 +292,14 @@ def _run_session(
         # Look up only the last observed turn of this window. Explicit normal
         # exits do not initiate automatic recovery.
         if frontend.returncode and (events := getattr(bridge, "last_events", None)):
-            if events.active and events.last_turn and events.user_interrupt != events.last_turn:
+            if (
+                events.active and events.last_turn and events.user_interrupt != events.last_turn
+                and not getattr(events, "gateway_blocked", False)
+                and (
+                    not getattr(events, "typed_terminal_errors", False)
+                    or logged_account_quota(home, events.active[0], events.last_turn)
+                )
+            ):
                 observed = read_exit_quota(
                     home, bridge.last_started_ns,
                     thread_id=events.active[0], turn_id=events.last_turn,

@@ -36,10 +36,16 @@ from .constants import SESSIONS_MODULE
 from .goal_handoff import RunningGoal
 from .handoff import Handoff
 from .lifecycle import SessionLifecycle
-from .quota_events import QuotaFailure, QuotaLogReader, TurnEvents, status_reset
+from .quota_events import (
+    QuotaFailure,
+    QuotaLogReader,
+    TurnEvents,
+    logged_account_quota,
+    status_reset,
+)
 from .reconnect_replay import ReconnectReplay
 from .resume_goal import ResumeGoal as ResumeGoal
-from .rotation_window import RotationWindow, supports_input_recovery
+from .rotation_window import RotationWindow, supports_input_recovery, tui_version
 from .runtime import temporary_runtime
 from .storage import log_note
 
@@ -441,8 +447,15 @@ class LocalServer:
     ) -> None:
         started_ns = time.time_ns()
 
-        reader = QuotaLogReader(Path(self.env.get("CODEX_HOME") or Path.home() / ".codex"), started_ns)
-        logged_failure = reader.read
+        home = Path(self.env.get("CODEX_HOME") or Path.home() / ".codex")
+        quota_reader = QuotaLogReader(home, started_ns)
+
+        def logged_failure(thread: str, turn: str):
+            observed = quota_reader.read(thread, turn)
+            if (observed is not None and events.typed_terminal_errors
+                    and not logged_account_quota(home, thread, turn)):
+                return None
+            return observed
 
         events = TurnEvents(
             observe_only=not self.rotate,
@@ -535,7 +548,13 @@ class LocalServer:
                             if cleared and isinstance(result, dict) and result.get("cleared") is True:
                                 self.sync_cleared_goal(cleared)
                         previous_thread = events.active
+                        gateway_blocked = events.gateway_blocked
                         failure = events.server(message, datetime.now())
+                        if not gateway_blocked and events.gateway_blocked and self.env.get("CODEX_HOME"):
+                            log_note(
+                                Path(self.env["CODEX_HOME"]),
+                                "网关支出上限已达到，自动轮换暂停。请按原生 Codex 提示处理。",
+                            )
                         if self.rotate:
                             running_goal.observe(events, message)
                             if failure:
@@ -550,7 +569,7 @@ class LocalServer:
                         reply, request = self.goal.server(message)
                         release = None
                         if self.reconnecting and self.goal.resumed and not was_resumed:
-                            if not events.running_turn and not events.rotating:
+                            if not (events.running_turn or events.rotating or events.gateway_blocked):
                                 active = events.active[0] if events.active else None
                                 request = replay.begin(message, active)
                                 if request:
@@ -570,7 +589,7 @@ class LocalServer:
                                 log_note(home, f"自动续接已打开原会话 · 会话={self.resume_thread}")
                             if request and not events.rotating:
                                 log_note(home, f"自动续接发出 {request['method']} · 会话={self.resume_thread}")
-                        if request and not events.rotating:
+                        if request and not events.rotating and not events.gateway_blocked:
                             if request["id"] != self.goal.reminder_id:
                                 events.client(request)
                             send(json.dumps(request).encode())
@@ -626,18 +645,24 @@ class LocalServer:
                 with lock:
                     if events.rotating:
                         return
+                    if events.gateway_blocked:
+                        continue
+                    typed_errors = events.typed_terminal_errors
                     active = events.active
                     turn = events.running_turn
                     goal = events.goal_thread
                     if active is None or (not turn and goal != active[0]):
                         continue
                 limited = goal == active[0] and _limited_goal(home, active[0], started_ns)
-                observed = logged_failure(active[0], turn) if turn else None
+                observed = quota_reader.read(active[0], turn) if turn else None
                 if not limited and observed is None:
+                    continue
+                if typed_errors and (not turn or not logged_account_quota(home, active[0], turn)):
                     continue
                 with lock:
                     if (
                         stopped.is_set() or events.rotating or events.active != active
+                        or events.gateway_blocked or events.typed_terminal_errors != typed_errors
                         or events.running_turn != turn or events.goal_thread != goal
                         or (turn is not None and events.user_interrupt == turn)
                     ):
@@ -732,6 +757,8 @@ class LocalServer:
                         data = json.dumps(decoded).encode()
                     if replay.refresh_page(decoded):
                         data = json.dumps(decoded).encode()
+                    if method == "initialize":
+                        events.typed_terminal_errors = tui_version(decoded.get("params")) >= (0, 179, 0)
                     running_goal.client(decoded)
                     events.client(decoded)
                     self.goal.client(decoded)

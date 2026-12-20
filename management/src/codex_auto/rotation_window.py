@@ -10,14 +10,18 @@ from . import terminal_guard
 from .processes import restore_terminal, terminate_process_tree
 
 
-def supports_input_recovery(params: object) -> bool:
+def tui_version(params: object) -> tuple[int, ...]:
     info = params.get("clientInfo") if isinstance(params, dict) else None
     if not isinstance(info, dict) or info.get("name") != "codex-tui":
-        return False
+        return ()
     parts = str(info.get("version")).split("-", 1)[0].split(".")
-    return len(parts) == 3 and all(p.isdecimal() and len(p) < 8 for p in parts) and (
-        tuple(map(int, parts)) >= (0, 177, 3)
-    )
+    if len(parts) != 3 or not all(p.isdecimal() and len(p) < 8 for p in parts):
+        return ()
+    return tuple(map(int, parts))
+
+
+def supports_input_recovery(params: object) -> bool:
+    return tui_version(params) >= (0, 177, 3)
 
 
 class RotationWindow:
