@@ -6,13 +6,15 @@
 
 [简体中文](README.md) · **English**
 
-![Version](https://img.shields.io/badge/version-1.2.1-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/prerelease-1.3.0rc1-2563eb?style=flat-square)
 ![Platform](https://img.shields.io/badge/-Linux-334155?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
 
 [Why CodexDeck](#why-codexdeck) · [Four Pages](#four-pages) · [Install](#install) · [Documentation](#documentation)
 
 </div>
+
+> This branch is a local preview with [Persistent recovery](docs/homes-and-rotation.en.md). Online installation still fetches the latest stable release. [1.3.0rc1](CHANGELOG.md#130rc1) · `codexdeck-1.3.0rc1-py3-none-any.whl.sha256`
 
 CodexDeck is built for developers running multiple Codex CLI terminals at once. Keep your existing shell, tmux, or SSH workflow while seeing in one dashboard which workspace is running tests, waiting for approval, or stalled on the network—plus optional multi-account directory (**Home**) management, automatic quota rotation, and preview-first maintenance.
 
@@ -50,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/Telecaster2147/CodexDeck/main/insta
 sh install.sh
 ```
 
-The installer downloads release wheels, verifies their SHA-256 checksums (e.g. `codexdeck-1.2.1-py3-none-any.whl.sha256`), installs them into an isolated user-owned environment, and links commands into `~/.local/bin`. The bilingual wizard checks the environment and asks for confirmation after showing planned changes. Pass `--yes` for scripts. See [Getting Started](docs/getting-started.en.md) for local wheel/offline installs, `uv` source installs, the optional Bash wrapper (`--wrap-codex`), upgrading, and uninstalling.
+The installer downloads release wheels, verifies their SHA-256 checksums, installs them into an isolated user-owned environment, and links commands into `~/.local/bin`. The bilingual wizard checks the environment and asks for confirmation after showing planned changes. Pass `--yes` for scripts. See [Getting Started](docs/getting-started.en.md) for local wheel/offline installs, `uv` source installs, the optional Bash wrapper (`--wrap-codex`), upgrading, and uninstalling.
 
 The Full edition includes `codexdeck auto` for starting and resuming Codex, `codexdeck sessions` for the session library, and `codexdeck clean` for idle daemon maintenance. The standalone commands remain available. [CLI Reference](docs/cli-reference.en.md)
 

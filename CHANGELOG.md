@@ -2,6 +2,15 @@
 
 See the [documentation index](docs/README.md#版本说明--releases) for release notes.
 
+## 1.3.0rc1
+
+**本地预发布 · Unreleased preview**
+
+- 自动轮换核验 Persistent 模式、工作目录及权限，按中断回合防止重复续跑。手动恢复等待用户输入。
+- F1 显示休眠与模型预算，F2 提供恢复策略和实际额度窗口，F4 核对目标模型能力。
+- Auto verifies Persistent mode, workspace and permissions before continuing once per interrupted turn. Manual resume waits for input.
+- F1 shows sleep and catalog budgets. F2 adds recovery controls and quota windows. F4 checks destination model support.
+
 ## 1.2.1
 
 [GitHub Release](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.2.1)

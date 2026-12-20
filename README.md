@@ -6,13 +6,15 @@
 
 **简体中文** · [English](README.en.md)
 
-![Version](https://img.shields.io/badge/version-1.2.1-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/prerelease-1.3.0rc1-2563eb?style=flat-square)
 ![Platform](https://img.shields.io/badge/-Linux-334155?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
 
 [核心特点](#核心特点与差异) · [四个页面](#四个页面) · [安装](#安装) · [文档导航](#文档导航)
 
 </div>
+
+> 当前分支为本地预发布版，包含 [Persistent 与长期任务恢复](docs/homes-and-rotation.md)。在线安装仍获取最新正式版。 [1.3.0rc1](CHANGELOG.md#130rc1) · `codexdeck-1.3.0rc1-py3-none-any.whl.sha256`
 
 CodexDeck 面向同时运行多个 Codex CLI 终端的开发者：无需改变原有的终端与启动习惯，在一个看板里就能看清各工作区会话是在跑测试、等待审批还是遇到网络阻塞；安装可选管理组件后，还可以管理多个独立账号目录（Home）、在额度用尽时自动切换账号续接对话，并安全预览维护操作。
 
@@ -50,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/Telecaster2147/CodexDeck/main/insta
 sh install.sh
 ```
 
-安装脚本从 GitHub Release 下载 wheel 并校验 SHA-256（如 `codexdeck-1.2.1-py3-none-any.whl.sha256`）后装入用户隔离环境，默认将命令链接到 `~/.local/bin`。双语向导会检测环境、展示变更清单并询问是否继续。自动化安装可加 `--yes`。本地 wheel 离线安装、`uv` 源码安装、可选 Bash 接管（`--wrap-codex`）、升级与卸载方式见[安装与入门](docs/getting-started.md)。
+安装脚本从 GitHub Release 下载 wheel 并校验 SHA-256后装入用户隔离环境，默认将命令链接到 `~/.local/bin`。双语向导会检测环境、展示变更清单并询问是否继续。自动化安装可加 `--yes`。本地 wheel 离线安装、`uv` 源码安装、可选 Bash 接管（`--wrap-codex`）、升级与卸载方式见[安装与入门](docs/getting-started.md)。
 
 完整版在同一入口提供 `codexdeck auto`（启动与续接）、`codexdeck sessions`（会话库）和 `codexdeck clean`（空闲服务维护）。原有命令行入口仍可使用。[CLI 参考](docs/cli-reference.md)
 

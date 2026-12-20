@@ -265,7 +265,13 @@ class StaticQualityBudgetTests(unittest.TestCase):
             self.assertLessEqual(len(overview.splitlines()), 350)
             self.assertIn("](docs/README.md)", overview)
             combined = [overview]
-            self.assertIn(f"https://github.com/Telecaster2147/CodexDeck/releases/tag/v{VERSION}", overview)
+            release = f"https://github.com/Telecaster2147/CodexDeck/releases/tag/v{VERSION}"
+            if "rc" in VERSION:
+                self.assertIn(f"[{VERSION}](CHANGELOG.md#{VERSION.replace('.', '')})", overview)
+                self.assertNotIn(release, overview)
+                self.assertIn(f"## {VERSION}\n", (PROJECT_ROOT / "CHANGELOG.md").read_text())
+            else:
+                self.assertIn(release, overview)
             for doc in user_docs:
                 self.assertIn(f"]({doc}{suffix}.md)", overview)
             for doc in user_docs:
