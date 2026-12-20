@@ -137,3 +137,29 @@ def test_ordinary_automatic_recovery_shares_claim_with_persistent(status):
     assert request["method"] == ("turn/start" if status is None else "thread/goal/set")
     assert not prepare(ordinary(), status)
     assert not prepare(resume(), status)
+
+
+@pytest.mark.parametrize("before", [None, "usageLimited"])
+@pytest.mark.parametrize("after", [None, "paused", "active", "complete"])
+def test_goal_changed_by_another_window_during_history_check(before, after):
+    goal = resume().goal
+    original = {"threadId": "main", "status": before} if before else None
+    lookup = {"id": goal.reconnect_id, "result": {"goal": original}}
+    _, request = goal.server(lookup)
+    assert request["method"] == "thread/turns/list"
+    params = {"threadId": "main"}
+    if after:
+        params["goal"] = {"threadId": "main", "status": after}
+    goal.server({"method": "thread/goal/updated" if after else "thread/goal/cleared", "params": params})
+    reply, request = goal.server({"id": goal.history_id, "result": {
+        "data": [{"id": "old", "status": "failed"}]}})
+    assert not request
+    assert reply == (lookup if before else None)
+
+
+@pytest.mark.parametrize("key", ["reasoningEffort", "reasoning_effort"])
+def test_alternative_settings_notification_cancels_recovery(key):
+    gate = resume()
+    gate.goal.server({"method": "thread/settings/updated", "params": {
+        "threadId": "main", "threadSettings": {key: "high"}}})
+    assert not prepare(gate)

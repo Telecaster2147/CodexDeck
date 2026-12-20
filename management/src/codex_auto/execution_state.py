@@ -7,6 +7,8 @@ def selection(params: dict, effort_key: str = "effort") -> dict:
     if isinstance(settings, dict):
         params = settings
         effort_key = "reasoning_effort" if "reasoning_effort" in params else "reasoningEffort"
+    elif effort_key == "effort" and effort_key not in params:
+        effort_key = "reasoningEffort" if "reasoningEffort" in params else "reasoning_effort"
     selected = {}
     model = params.get("model")
     if isinstance(model, str) and model:

@@ -19,6 +19,7 @@ class ResumeGoal:
         self.interrupted_turn = interrupted_turn
         self.pause_check: Callable[[], bool] | None = None
         self.pending_pause: dict | None = None
+        self.checking_history = False
         self.resume_id: int | str | None = None
         self.lookup_id: int | str | None = None
         self.resumed = False
@@ -160,6 +161,7 @@ class ResumeGoal:
             self.reminder_thread = None
             return original, None
         if response_id == self.history_id:
+            self.checking_history = False
             paused, self.pending_pause = self.pending_pause, None
             thread_id, self.thread_id = self.thread_id, None
             result = message.get("result")
@@ -216,6 +218,14 @@ class ResumeGoal:
             and params.get("threadId") == self.thread_id
         ):
             status = params.get("status")
+            if self.checking_history and message.get("method") in {
+                "thread/goal/updated", "thread/goal/cleared",
+            }:
+                # A different window can supersede the Goal lookup before the
+                # last-turn reply. Only an identical snapshot is still safe.
+                original = self.pending_pause and self.pending_pause["result"]["goal"]
+                if not original or params.get("goal") != original or message["method"] == "thread/goal/cleared":
+                    self.thread_id = None
             if message.get("method") == "turn/started" or (
                 message.get("method") == "thread/status/changed"
                 and isinstance(status, dict)
@@ -265,6 +275,7 @@ class ResumeGoal:
             )
         ):
             self.lookup_id = None
+            self.checking_history = True
             return None if self.pending_pause else message, {
                 "id": self.history_id,
                 "method": "thread/turns/list",
