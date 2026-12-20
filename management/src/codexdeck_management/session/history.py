@@ -30,17 +30,52 @@ from .store import (
     resolve_codex_bin,
 )
 
+PROJECTION_TABLE = "thread_history_projection_state"
+REVISION_FIELDS = ("items_revision", "items_revision_byte_offset")
 HISTORY_TABLES = {
     "thread_turns": ("turn_id",),
     "thread_items": ("turn_id", "item_id"),
     "thread_realtime_items": ("item_id",),
-    "thread_history_projection_state": (),
+    PROJECTION_TABLE: (),
 }
 
 
 def history_layout(db: sqlite3.Connection) -> dict[str, tuple[str, ...]]:
     return {table: tuple(row[1] for row in db.execute(f"PRAGMA table_info({table})"))
             for table in HISTORY_TABLES}
+
+
+def compatible_history_layout(source, target):
+    """Compare persisted history independent of each database's revision token."""
+    layouts = []
+    for layout in (source, target):
+        fields = layout[PROJECTION_TABLE]
+        revision_fields = set(fields).intersection(REVISION_FIELDS)
+        if revision_fields and revision_fields != set(REVISION_FIELDS):
+            return None
+        layouts.append({**layout, PROJECTION_TABLE: tuple(
+            field for field in fields if field not in REVISION_FIELDS
+        )})
+    return layouts[0] if layouts[0] == layouts[1] else None
+
+
+def write_projection(db, fields, target_fields, row):
+    """Write a checkpoint with a new local revision on schemas that support it."""
+    values = dict(zip(fields, row))
+    if all(field in target_fields for field in REVISION_FIELDS):
+        values.update(zip(REVISION_FIELDS, (
+            uuid.uuid4().hex.upper(), values["next_rollout_byte_offset"],
+        )))
+    columns = ", ".join(values)
+    placeholders = ", ".join("?" for _ in values)
+    tid = values["thread_id"]
+    updated = {field: value for field, value in values.items() if field != "thread_id"}
+    assignments = ", ".join(f"{field}=?" for field in updated)
+    count = db.execute(f"UPDATE {PROJECTION_TABLE} SET {assignments} WHERE thread_id=?",
+                       (*updated.values(), tid)).rowcount
+    if not count:
+        db.execute(f"INSERT INTO {PROJECTION_TABLE} ({columns}) VALUES ({placeholders})",
+                   tuple(values.values()))
 
 
 def history_snapshot(db, tid, layout):
@@ -54,11 +89,10 @@ def history_snapshot(db, tid, layout):
 
 
 def projection_position(snapshot, layout):
-    table = "thread_history_projection_state"
-    row = snapshot.get(table, {}).get(())
+    row = snapshot.get(PROJECTION_TABLE, {}).get(())
     if row is None:
         return None
-    return tuple(row[layout[table].index(key)]
+    return tuple(row[layout[PROJECTION_TABLE].index(key)]
                  for key in ("next_rollout_byte_offset", "next_rollout_ordinal"))
 
 
@@ -72,7 +106,7 @@ def extends_history(previous, incoming, layout):
     old_pos = projection_position(previous, layout)
     new_pos = projection_position(incoming, layout)
     for table, rows in previous.items():
-        if table == "thread_history_projection_state":
+        if table == PROJECTION_TABLE:
             continue
         for key, row in rows.items():
             candidate = incoming.get(table, {}).get(key)
@@ -109,6 +143,33 @@ def extends_history(previous, incoming, layout):
             if final_item is not None and (*key, final_item) not in incoming.get("thread_items", {}):
                 return False
     return True
+
+
+def apply_history(db, previous, incoming, layout, target_layout):
+    for table, rows in incoming.items():
+        fields = layout[table]
+        if table == PROJECTION_TABLE:
+            if () in rows:
+                write_projection(db, fields, target_layout[table], rows[()])
+            continue
+        if table == "thread_turns":
+            positions = [fields.index(name) for name in
+                         ("status", *TURN_COMPLETION_FIELDS, "error_json") if name in fields]
+            updates = [
+                tuple(row[index] for index in positions) + (row[fields.index("thread_id")], key[0])
+                for key, row in rows.items()
+                if key in previous[table] and row != previous[table][key]
+            ]
+            if updates:
+                assignments = ", ".join(f"{fields[index]}=?" for index in positions)
+                db.executemany(f"UPDATE thread_turns SET {assignments} WHERE thread_id=? AND turn_id=?",
+                               updates)
+        additions = [row for key, row in rows.items() if key not in previous[table]]
+        if additions:
+            db.executemany(
+                f"INSERT INTO {table} ({', '.join(fields)}) VALUES ({', '.join('?' for _ in fields)})",
+                additions,
+            )
 
 
 def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, execute: bool, plan=None):
@@ -160,7 +221,10 @@ def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, e
             )))
         else:
             db = stack.enter_context(closing(open_sqlite_ro(target)))
-        layout = history_layout(db)
+        target_layout = history_layout(db)
+        layout = compatible_history_layout(target_layout, target_layout)
+        if layout is None:
+            raise ValueError("分页历史结构不一致")
         state = find_state_db(home)
         with closing(open_sqlite_ro(state)) as conn:
             paginated = {row[0] for row in _scoped_rows(
@@ -179,60 +243,41 @@ def repair_spawn_history(home: Path, root: str | None, binary: Path | None, *, e
             old_pos = projection_position(previous, layout) or (0, 0)
             options = []
             for filename, donor, schema, paths in donors:
-                if (filename != target.name or schema != layout or not paths.get(tid)
-                        or Path(paths[tid]).resolve() != rollout):
+                if not paths.get(tid) or Path(paths[tid]).resolve() != rollout:
                     continue
+                if filename != target.name or compatible_history_layout(schema, target_layout) is None:
+                    conflicts += 1
+                    options.clear()
+                    break
                 incoming = history_snapshot(donor, tid, layout)
                 pos = projection_position(incoming, layout)
                 if (incoming.get("thread_items") and pos is not None
-                        and old_pos[0] <= pos[0] <= size and old_pos[1] <= pos[1]
-                        and (pos != old_pos or not previous.get("thread_items"))):
+                        and old_pos[0] <= pos[0] <= size and old_pos[1] <= pos[1]):
                     options.append((pos, incoming))
             if not options:
                 continue
-            _, incoming = max(options, key=lambda option: option[0])
+            new_pos, incoming = max(options, key=lambda option: option[0])
             if (not extends_history(previous, incoming, layout) or any(
-                    not extends_history(other, incoming, layout) for _, other in options)):
+                    pos[1] > new_pos[1] or not extends_history(other, incoming, layout)
+                    for pos, other in options)):
                 conflicts += 1
+                continue
+            if new_pos == old_pos and previous.get("thread_items"):
+                if incoming != previous:
+                    conflicts += 1
                 continue
             if not execute:
                 repaired += 1
                 continue
             with lock_thread_writer(home, tid), db:
                 db.execute("BEGIN IMMEDIATE")
-                if history_snapshot(db, tid, layout) != previous:
+                if history_layout(db) != target_layout or history_snapshot(db, tid, layout) != previous:
                     conflicts += 1
                     continue
                 if path.resolve() != rollout or rollout_version(rollout.stat()) != rollout_version(info):
                     conflicts += 1
                     continue
-                for table, rows in incoming.items():
-                    fields = layout[table]
-                    if table == "thread_history_projection_state":
-                        db.execute(f"DELETE FROM {table} WHERE thread_id=?", (tid,))
-                    additions = [
-                        row for key, row in rows.items()
-                        if table == "thread_history_projection_state" or key not in previous[table]
-                    ]
-                    if table == "thread_turns":
-                        updates = [
-                            row for key, row in rows.items()
-                            if key in previous[table] and row != previous[table][key]
-                        ]
-                        if updates:
-                            positions = [fields.index(name) for name in
-                                         ("status", *TURN_COMPLETION_FIELDS, "error_json") if name in fields]
-                            assignments = ", ".join(f"{fields[index]}=?" for index in positions)
-                            db.executemany(
-                                f"UPDATE thread_turns SET {assignments} WHERE thread_id=? AND turn_id=?",
-                                [tuple(row[index] for index in positions) + (tid, row[fields.index("turn_id")])
-                                 for row in updates],
-                            )
-                    if additions:
-                        db.executemany(
-                            f"INSERT INTO {table} ({', '.join(fields)}) "
-                            f"VALUES ({', '.join('?' for _ in fields)})", additions,
-                        )
+                apply_history(db, previous, incoming, layout, target_layout)
                 if history_snapshot(db, tid, layout) != incoming:
                     raise RuntimeError(f"校验子代理分页历史失败：{tid}")
             repaired += 1
@@ -311,7 +356,8 @@ def cmd_preserve_home(args: argparse.Namespace) -> int:
         ) as dest:
             donor.execute("BEGIN")
             source_layout, target_layout = history_layout(donor), history_layout(dest)
-            if source_layout != target_layout or any(not cols for cols in source_layout.values()):
+            layout = compatible_history_layout(source_layout, target_layout)
+            if layout is None or not all(layout.values()):
                 raise ValueError("分页历史结构不一致")
             ids = set()
             for table in HISTORY_TABLES:
@@ -322,15 +368,15 @@ def cmd_preserve_home(args: argparse.Namespace) -> int:
                     raise ValueError(f"分页历史缺少共享会话正文：{tid}")
                 if tid not in target_ids:
                     raise ValueError(f"主 Home 缺少会话索引，请先同步：{tid}")
-                old = history_snapshot(dest, tid, target_layout)
-                new = history_snapshot(donor, tid, source_layout)
-                old_pos = projection_position(old, target_layout) or (0, 0)
-                new_pos = projection_position(new, source_layout) or (0, 0)
-                if extends_history(new, old, source_layout) and all(
+                old = history_snapshot(dest, tid, layout)
+                new = history_snapshot(donor, tid, layout)
+                old_pos = projection_position(old, layout) or (0, 0)
+                new_pos = projection_position(new, layout) or (0, 0)
+                if extends_history(new, old, layout) and all(
                     before >= after for before, after in zip(old_pos, new_pos)
                 ):
                     continue
-                if not extends_history(old, new, source_layout) or any(
+                if not extends_history(old, new, layout) or any(
                     after < before for before, after in zip(old_pos, new_pos)
                 ):
                     raise ValueError(f"分页历史存在冲突：{tid}")
@@ -342,31 +388,13 @@ def cmd_preserve_home(args: argparse.Namespace) -> int:
                     locks.enter_context(lock_thread_writer(target, tid))
                 with dest:
                     dest.execute("BEGIN IMMEDIATE")
+                    if history_layout(dest) != target_layout:
+                        raise ValueError("主 Home 分页历史结构发生变化")
                     for tid, old, new in plans:
-                        if history_snapshot(dest, tid, target_layout) != old:
+                        if history_snapshot(dest, tid, layout) != old:
                             raise ValueError(f"主 Home 历史发生变化：{tid}")
-                        for table, rows in new.items():
-                            fields = target_layout[table]
-                            if table == "thread_history_projection_state":
-                                dest.execute(f"DELETE FROM {table} WHERE thread_id=?", (tid,))
-                            if table == "thread_turns":
-                                for key, row in rows.items():
-                                    if key in old[table] and old[table][key] != row:
-                                        positions = [fields.index(name) for name in
-                                                     ("status", *TURN_COMPLETION_FIELDS, "error_json")
-                                                     if name in fields]
-                                        dest.execute(
-                                            "UPDATE thread_turns SET " +
-                                            ", ".join(f"{fields[pos]}=?" for pos in positions) +
-                                            " WHERE thread_id=? AND turn_id=?",
-                                            tuple(row[pos] for pos in positions) + (tid, key[0]),
-                                        )
-                            additions = [row for key, row in rows.items()
-                                         if table == "thread_history_projection_state" or key not in old[table]]
-                            if additions:
-                                dest.executemany(f"INSERT INTO {table} ({', '.join(fields)}) VALUES "
-                                                 f"({', '.join('?' for _ in fields)})", additions)
-                        if history_snapshot(dest, tid, target_layout) != new:
+                        apply_history(dest, old, new, layout, target_layout)
+                        if history_snapshot(dest, tid, layout) != new:
                             raise ValueError(f"分页历史校验失败：{tid}")
     count = sync_goals(target, goals, binary, execute=True, lock_target_thread=True)
     protected_goals = read_goals(target)
