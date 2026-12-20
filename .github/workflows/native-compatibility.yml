@@ -56,3 +56,6 @@ jobs:
           test "$actual" = "codex-cli ${expected#rust-v}"
           .venv/bin/python -m unittest tests.test_governance tests.test_replay
           .venv/bin/python -m pytest -q management/tests/test_live_index_native.py management/tests/test_tab_rotation.py
+          if [[ "$expected" != rust-v0.177.4 ]]; then
+            .venv/bin/python -m pytest -q management/tests/test_persistent_native.py
+          fi
