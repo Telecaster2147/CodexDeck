@@ -165,6 +165,19 @@ codex-auto show
 3. Explicit `--model`/`-m`/`-p`/`-c` flags take priority over historical model fallback.
 4. If a candidate cannot resume the thread, Auto skips to the next member. If the global maintenance write lock remains busy after a short wait, Auto pauses rotation and prints `codex resume <thread_id>`.
 
+### Persistent and long-running work
+
+Persistent selects a reasoning mode. A Goal stores the objective. You can use both together. On manual resume, Auto tries to restore a compatible model and reasoning effort and waits for your input. Explicit launch options take precedence.
+
+- **F1** shows observed mode, Goal or daemon recovery, and an estimated wake time for timed sleep. The full edition also shows recovery receipts for five minutes. Catalog budgets describe initial time or cost units. They cannot tell you how much quota remains.
+- **F2 Auto settings** and option 9 in `codex-a` control recovery. Persistent continuation, original model preference and child handoff review default to on. Fallback to a non-Persistent effort defaults to off. Inspect these settings with `codex-auto show`.
+- **F4** checks the main and default child models against each destination Home's local catalog. Persistent edits and sync stop if support cannot be verified, including missing catalogs and custom providers or catalogs.
+- **Quota windows** follow their reported duration. A weekly-only account has no applicable five-hour window. Unknown and inapplicable windows are distinct. Wake requires a verified five-hour window.
+
+Auto checks the main thread for a quota interruption. Persistent recovery also checks the returned model, effort, workspace and known permissions. By default Auto skips incompatible Homes. If none qualify, check the session before continuing manually.
+
+Windows sharing an Auto state directory claim each interrupted thread and turn once. The destination must be idle with the same latest turn. Auto reactivates an eligible Goal first and sends a continuation request only when no Goal exists. Native recovery, user interruption and completed Goals prevent another start. Check the thread before retrying if a receipt is missing.
+
 ### Tab queue during automatic reconnection
 
 When the same native TUI reconnects during rotation (tested with Codex CLI 0.177.3), Auto first resumes an eligible Goal or sends `continue` for a confirmed interrupted task. Tab messages remain in the native queue until the resumed turn ends. The TUI then processes them in order. A draft stays in the composer. If recovery fails or times out, check the conversation before retrying. Keep the window open to retain its local inputs.
