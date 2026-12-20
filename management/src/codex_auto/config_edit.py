@@ -21,6 +21,7 @@ from .config_field_values import FIELDS
 from .config_fields import GROUPS, category, extract, render
 from .config_files import commit, read
 from .config_merge import EMPTY, digest
+from .config_model_capabilities import validate_persistent
 from .config_sync import _STATE, _baseline, _encode, _groups, _lock
 from .homes import DEFAULT_HOME, home_path, list_homes
 
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
     from .config_sync import Plan
 
 EDITABLE_GROUPS = ("ui", "model", "agents")
-_EFFORT_CHOICES = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+_EFFORT_CHOICES = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent")
 _RESUME_CWD_CHOICES = ("current", "session")
 _INT_PATTERN = re.compile(r"[+-]?[0-9]+")
 _TRUE_WORDS = frozenset({"true", "1", "yes", "on", "是", "开启"})
@@ -754,6 +755,7 @@ def _prepare_edit(
                     rendered = render(before[path] or b"", {key: raw_target})
                 except (ValueError, RecursionError, OverflowError):
                     raise ValueError(f"{name} 的配置无法安全更新") from None
+                validate_persistent(path, rendered, {key: raw_target}, before)
                 if before[path] is None or rendered != before[path]:
                     after[path] = rendered
             after_values[name] = raw_target

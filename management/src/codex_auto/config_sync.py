@@ -16,6 +16,7 @@ from codexdeck.xdg import private_directory
 from .config_fields import DEFAULT_GROUPS, GROUPS, extract, render
 from .config_files import commit, read
 from .config_merge import merge
+from .config_model_capabilities import validate_persistent
 from .constants import config_directory
 from .homes import DEFAULT_HOME, home_path, list_homes
 
@@ -144,6 +145,7 @@ def _prepare(directory, groups, resolutions, *, automatic_run=False):
             after[path] = render(before[path] or b"", changes)
         except (ValueError, RecursionError, OverflowError):
             raise ValueError(f"{name} 的配置无法安全更新") from None
+        validate_persistent(path, after[path], changes, before)
     changed = previous != merged.baseline
     if changed:
         after[state] = _encode(fields=merged.baseline)

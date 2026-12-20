@@ -11,6 +11,8 @@ from textual.css.query import NoMatches
 from textual.widgets import Button, DataTable, Input, Select, Static
 
 from codex_auto import config_edit
+from codex_auto.config_model_capabilities import persistent_available
+from codex_auto.homes import home_path
 
 from . import config_panel_view as view
 
@@ -266,7 +268,8 @@ class ConfigFieldsMixin:
         edit_hint = self.query_one("#config-edit-hint", Static)
         edit_preview_btn = self.query_one("#config-edit-preview", Button)
 
-        edit_hint.update(spec.hint(self._lang))
+        if reset_inputs or "persistent" not in spec.choices:
+            edit_hint.update(spec.hint(self._lang))
         edit_preview_btn.display = spec.editable
 
         if reset_inputs:
@@ -312,6 +315,13 @@ class ConfigFieldsMixin:
                 edit_select.display = True
                 edit_input.display = False
                 choices = ("true", "false") if spec.kind == "bool" else spec.choices
+                if "persistent" in choices and self._snapshot is not None:
+                    homes = (self._snapshot.homes if self._edit_target == _ALL_TARGETS
+                             else (self._edit_target,))
+                    if not all(persistent_available(home_path(home), row.key) for home in homes):
+                        choices = tuple(choice for choice in choices if choice != "persistent")
+                if "persistent" in spec.choices:
+                    self.query_one("#config-edit-hint", Static).update(", ".join(choices))
                 options = [(choice, choice) for choice in choices]
                 prefill = config_edit.format_editable_input(row.key, sample)
                 target_val = prefill if prefill in choices else Select.NULL

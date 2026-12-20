@@ -62,7 +62,7 @@ def _preset(value: object) -> bool:
     )
 
 
-_EFFORT = _choices("none minimal low medium high xhigh max")
+_EFFORT = _choices("none minimal low medium high xhigh max persistent")
 FIELDS: dict[str, dict[str, Callable[[object], bool]]] = {
     "ui": {
         "tui.status_line": _identifiers,

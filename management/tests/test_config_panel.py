@@ -605,3 +605,33 @@ def test_config_all_unset_fallback_keeps_table_nonempty(config_homes):
             assert note.display and "暂无已设置项" in str(note.content)
 
     asyncio.run(run())
+
+
+def test_persistent_effort_available_only_for_supported_targets(config_homes):
+    _, primary, child = config_homes
+    for path in (primary, child):
+        path.write_text('model = "model-a"\nmodel_reasoning_effort = "high"\n')
+    (primary.parent / "models_cache.json").write_text(
+        '{"models":[{"slug":"model-a","supported_reasoning_levels":[{"effort":"persistent"}]}]}'
+    )
+
+    async def run():
+        app = ConfigHarness("en")
+        async with app.run_test(size=(110, 32)) as pilot:
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+            await pilot.click("#config-group-model")
+            await pilot.pause()
+            _select_field(panel, "model_reasoning_effort")
+            await pilot.pause()
+            hint = panel.query_one("#config-edit-hint", Static)
+            assert "persistent" not in str(hint.content)
+            panel.query_one("#config-edit-target", Select).value = ".codex"
+            await pilot.pause()
+            assert "persistent" in str(hint.content)
+            panel.query_one("#config-edit-select", Select).value = "persistent"
+            assert await pilot.click("#config-edit-preview")
+            await wait_status(panel, pilot, "Review single-field diff")
+
+    asyncio.run(run())

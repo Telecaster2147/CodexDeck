@@ -47,10 +47,10 @@ def test_field_specs_cover_all_groups_and_22_editable_fields():
 
     assert edit.field_spec("tui.resume_cwd").choices == ("current", "session")
     assert edit.field_spec("model_reasoning_effort").choices == (
-        "none", "minimal", "low", "medium", "high", "xhigh", "max",
+        "none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent",
     )
     assert edit.field_spec("agents.default_subagent_reasoning_effort").choices == (
-        "none", "minimal", "low", "medium", "high", "xhigh", "max",
+        "none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent",
     )
     sidebar = edit.field_spec("tui.sidebar_width_percent")
     assert sidebar.kind == "int" and sidebar.minimum == 1 and sidebar.maximum == 100
@@ -500,3 +500,69 @@ def test_copy_preset_from_source_home_syncs_and_converges(multi_homes):
     assert "check status" not in (directory / "config-sync-baseline.json").read_text()
     follow_up = sync.preview(directory, ("presets",))
     assert not follow_up.conflicts and not any(follow_up.changes.values())
+
+
+def _cached_model(config, model, *, persistent=True):
+    (config.parent / "models_cache.json").write_text(json.dumps({
+        "models": [{"slug": model, "supported_reasoning_levels": [
+            {"effort": "persistent" if persistent else "high"}
+        ]}]
+    }))
+
+
+def test_persistent_edit_checks_target_model_and_catalog_again(multi_homes):
+    state, main, work, backup = multi_homes
+    for config in (main, work, backup):
+        config.write_text('model = "model-a"\n')
+    _cached_model(main, "model-a")
+    with pytest.raises(ValueError, match="Persistent"):
+        edit.preview_edit(state, "model_reasoning_effort", "persistent")
+    plan = edit.preview_edit(state, "model_reasoning_effort", "persistent", [".codex"])
+    _cached_model(main, "model-a", persistent=False)
+    with pytest.raises(ValueError, match="Persistent"):
+        edit.apply_edit(plan)
+    _cached_model(main, "model-a")
+    edit.apply_edit(edit.preview_edit(state, "model_reasoning_effort", "persistent", [".codex"]))
+    assert tomllib.loads(main.read_text())["model_reasoning_effort"] == "persistent"
+    with pytest.raises(ValueError, match="Persistent"):
+        edit.preview_edit(state, "model", "model-b", [".codex"])
+
+
+def test_persistent_sync_checks_destination_models(multi_homes):
+    state, main, work, backup = multi_homes
+    main.write_text('model = "model-a"\nmodel_reasoning_effort = "persistent"\n')
+    for config in (work, backup):
+        config.write_text('model = "model-a"\n')
+    _cached_model(work, "model-a")
+    with pytest.raises(ValueError, match="Persistent"):
+        sync.preview(state, ("model",))
+    _cached_model(backup, "model-a")
+    plan = sync.preview(state, ("model",))
+    _cached_model(backup, "model-a", persistent=False)
+    with pytest.raises(ValueError, match="Persistent"):
+        sync.apply(plan)
+    assert "model_reasoning_effort" not in work.read_text()
+
+
+def test_persistent_child_effort_follows_effective_model(multi_homes):
+    state, main, _, _ = multi_homes
+    main.write_text('model = "model-a"\n')
+    _cached_model(main, "model-a")
+    field = "agents.default_subagent_reasoning_effort"
+    edit.apply_edit(edit.preview_edit(state, field, "persistent", [".codex"]))
+    with pytest.raises(ValueError, match="Persistent"):
+        edit.preview_edit(state, "agents.default_subagent_model", "model-b", [".codex"])
+    with pytest.raises(ValueError, match="Persistent"):
+        edit.preview_edit(state, "model", "model-b", [".codex"])
+
+
+def test_persistent_preview_invalidated_by_changed_catalog(multi_homes):
+    state, main, _, _ = multi_homes
+    main.write_text('model = "model-a"\n')
+    _cached_model(main, "model-a")
+    plan = edit.preview_edit(state, "model_reasoning_effort", "persistent", [".codex"])
+    cache = main.parent / "models_cache.json"
+    cache.write_text(cache.read_text() + "\n")
+    with pytest.raises(ValueError, match="重新预览"):
+        edit.apply_edit(plan)
+    assert "model_reasoning_effort" not in main.read_text()
