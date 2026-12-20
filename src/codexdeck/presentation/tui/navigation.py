@@ -58,6 +58,12 @@ def session_status(session: SessionHealth, language: str = "zh") -> str:
             "AUTH_ELICITATION": "nav.attention_auth",
         }
         return t(attention_keys.get(session.attention.value, "nav.attention_default"), language)
+    if session.resting_until is not None:
+        remaining = session.resting_until - time.time()
+        if remaining > 0:
+            status = t("nav.status_resting", language)
+            wake = t("inspector.wake_estimate", language, duration=format_duration(remaining))
+            return f"{status} · {wake}"
     if (
         session.lifecycle == LifecycleState.RUNNING_TOOL
         and session.current_operation.category != "idle"

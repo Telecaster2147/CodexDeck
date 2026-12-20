@@ -21,6 +21,7 @@ from codexdeck.presentation.tui.activity import (
 )
 from codexdeck.presentation.tui.i18n import normalize_language, t
 from codexdeck.presentation.tui.navigation import session_marker, session_status, session_title
+from codexdeck.presentation.tui.persistent_budget import budget_label
 from codexdeck.presentation.tui.terminal_panel import TerminalPanel, active_background_terminals
 from codexdeck.presentation.tui.theme import STATE_COLORS, state_colors
 from codexdeck.utils import format_duration
@@ -45,6 +46,7 @@ class SessionInspector(Vertical):
 
     _session_title_value: Text | None = None
     _health_strip_value: Text | None = None
+    _mode_strip_value: Text | None = None
     _location_strip_value: Text | None = None
     _terminal_count_value: int = -1
     _terminal_count_lang: str = ""
@@ -61,6 +63,7 @@ class SessionInspector(Vertical):
         with Vertical(id="inspector-header"):
             yield Static(t("inspector.select_session", lang), id="session-title")
             yield Static(t("inspector.waiting_session", lang), id="health-strip")
+            yield Static("", id="session-mode")
             yield Static("", id="source-location")
         yield Static("", id="session-notice")
         yield Tabs(
@@ -86,6 +89,7 @@ class SessionInspector(Vertical):
         self._terminal_count_lang = ""
         self._session_title_value = None
         self._health_strip_value = None
+        self._mode_strip_value = None
         self._location_strip_value = None
         self.query_one(TerminalPanel).apply_language(language)
 
@@ -114,11 +118,15 @@ class SessionInspector(Vertical):
         if session is None:
             self.query_one("#session-title", Static).tooltip = None
             self.query_one("#health-strip", Static).tooltip = None
+            mode_widget = self.query_one("#session-mode", Static)
+            mode_widget.display = False
+            mode_widget.tooltip = None
             location_widget = self.query_one("#source-location", Static)
             location_widget.tooltip = None
             location_widget.display = False
             self._session_title_value = None
             self._health_strip_value = None
+            self._mode_strip_value = None
             self._location_strip_value = None
             self.query_one("#session-title", Static).update(t("inspector.select_session", language))
             self.query_one("#health-strip", Static).update(t("inspector.waiting_session", language))
@@ -173,6 +181,7 @@ class SessionInspector(Vertical):
             health.append(f"·  {duration_str}  ·  {model_name}", style=colors["muted"])
         else:
             health.append(f"·  {model_name}", style=colors["muted"])
+        self._refresh_session_mode(session, language)
         if health != self._health_strip_value:
             self._health_strip_value = health
             health_widget = self.query_one("#health-strip", Static)
@@ -216,6 +225,34 @@ class SessionInspector(Vertical):
             self._location_strip_value = loc_text
             location_widget.update(loc_text)
             location_widget.tooltip = Text(compact_loc)
+
+    def _refresh_session_mode(self, session: SessionHealth, language: str) -> None:
+        labels = []
+        if session.continuation_trigger in ("goal", "daemon_recovery"):
+            key = (
+                "inspector.goal_continuation" if session.continuation_trigger == "goal"
+                else "inspector.daemon_recovery"
+            )
+            labels.append(t(key, language))
+        if session.process.reasoning_effort.lower() == "persistent":
+            identity = session.process.instance_identity
+            budget = budget_label(identity.codex_home, session.process.model, language) if identity else ""
+            labels.append(budget or t("inspector.persistent", language))
+        elif session.process.reasoning_effort and not labels:
+            labels.append(t("inspector.ordinary", language))
+        recovery_label = getattr(self.app, "recovery_label", None)
+        if callable(recovery_label):
+            receipt = recovery_label(session.session_id, language)
+            if receipt:
+                labels.append(receipt)
+        text = Text(" · ".join(labels), overflow="fold")
+        if text == self._mode_strip_value:
+            return
+        self._mode_strip_value = text
+        mode_widget = self.query_one("#session-mode", Static)
+        mode_widget.update(text)
+        mode_widget.display = bool(labels)
+        mode_widget.tooltip = text if labels else None
 
     def _render_empty_onboarding(self, log: RichLog, language: str) -> None:
         dark = self.app.current_theme.dark
