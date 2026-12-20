@@ -2,6 +2,16 @@
 
 See the [documentation index](docs/README.md#版本说明--releases) for release notes.
 
+## 1.2.1
+
+[GitHub Release](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.2.1)
+
+- Shared session indexes refresh at startup and before resume. Managed Homes receive verified archive and name changes.
+- The dashboard adds quick guides, clearer quota controls, focused library actions and a grouped maintenance list.
+- Long conversations reuse unchanged history and defer hidden terminal rendering.
+- History repair supports the 0.177.4 and 0.179.0 checkpoint layouts. Shared deletion verifies native turn cache entries.
+- Auto recognizes Gateway spending limits and offers CLI and daemon diagnostics with `codex-auto show --versions`.
+
 ## 1.1.0
 
 [GitHub Release](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0)

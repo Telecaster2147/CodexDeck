@@ -64,6 +64,12 @@ codexdeck auto resume
   - `--auto-account-switch` / `--auto-no-account-switch`: enable or disable rotation for one run.
   - `--auto-help` / `--auto-codex-help`.
 
+#### Version diagnostics
+
+Run `codex-auto show --versions` to compare the installed CLI package with the daemon responding at the current Home’s verified local control socket. This sends an initialization handshake only. It does not start a daemon or query quota. A cached update version is informational. Unknown versions remain unknown. Ordinary `show` skips this handshake.
+
+Auto distinguishes a Gateway spend limit from account quota exhaustion. When Codex reports `gatewaySpendLimitExceeded`, follow its guidance. Changing Homes may still use the same Gateway.
+
 #### Automatic session index sync
 
 Managed interactive clients sync by default when their Homes share both the active and archived session directories. F2 Auto settings and option 8 in `codex-a` control this independently of new-Home alignment and configuration sync.

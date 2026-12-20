@@ -64,6 +64,12 @@ codexdeck auto resume
   - `--auto-account-switch` / `--auto-no-account-switch`：覆盖本次自动轮换开关。
   - `--auto-help` / `--auto-codex-help`。
 
+#### 版本诊断
+
+运行 `codex-auto show --versions` 可比较 CLI 安装元数据与当前 Home 的运行中 daemon 版本。仅向经过验证的本地控制套接字发起初始化握手，不启动 daemon，不查询额度。更新缓存仅供参考，无法确认的版本显示未知。普通 `show` 不发起握手。
+
+Auto 会区分网关支出上限和账号额度耗尽。出现 `gatewaySpendLimitExceeded` 时请按 Codex 提示处理，其他 Home 也可能共用该网关。
+
 #### 自动会话索引同步
 
 受管交互客户端默认对同时共享会话和归档目录的 Home 开启。F2 的 Auto 设置或 `codex-a` 菜单第 8 项可切换，与新建 Home 时的对齐和共享配置同步相互独立。

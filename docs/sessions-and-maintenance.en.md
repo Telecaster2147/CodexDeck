@@ -24,6 +24,12 @@ Unlike F1's observation filters, **F3 Library** covers `~/.codex`, all managed s
 - **Index status toggle**: In the details pane, click **Index Status** (`Idx` on narrow screens) to expand or collapse per-Home index consistency details for the selected session.
 - **Quitting from Library**: While typing in the search field, `q` enters text; press `Esc` or switch back to F1 before pressing `q` to quit.
 
+### History revisions and local caches
+
+CodexDeck recognizes the two extra checkpoint fields in Codex 0.179 when comparing paginated history with 0.177.4. A new destination revision refers to the actual copied checkpoint. Divergent histories and incomplete schema upgrades remain protected.
+
+The native turn metadata cache stays local. Shared deletion records evidence for the selected sessions only. Cleanup skips unknown formats, links and unverifiable rows. If the cache changes during recovery, review the retained entries before trying again.
+
 ### Seeing the same conversations after a Home switch
 
 With automatic session sync enabled, changing the default Home prepares its local index. Auto checks again at interactive startup and before the first page of each resume picker. New conversations, forks, renames, completions, archives and restores trigger background updates. A plain native client bypasses these hooks. Reopen the managed picker to catch changes made elsewhere.
