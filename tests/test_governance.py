@@ -18,7 +18,7 @@ from codexdeck.codex.compatibility import (
 )
 from codexdeck.codex.events import normalize_log
 from codexdeck.codex.replay import ProtocolReplayRunner
-from codexdeck.codex.state_store import LogRecord, StateStore
+from codexdeck.codex.state_store import StateStore
 from codexdeck.engine_state import ENGINE_STATE_OWNERS, engine_state_fields
 from codexdeck.models import CodexPaths
 
@@ -76,58 +76,50 @@ class CompatibilityBudgetTests(unittest.TestCase):
         self.assertLessEqual(stats["long_unobserved_count"], stats["handler_count"])
         self.assertEqual(stats["supported_release_count"], 2)
 
-    def test_supported_release_matrix_uses_production_replay_and_sqlite_readers(self) -> None:
+    def test_release_fixtures_use_production_replay_and_sqlite_readers(self) -> None:
         manifest = json.loads((FIXTURES / "compatibility_manifest.json").read_text())
         runner = ProtocolReplayRunner()
 
-        for release in manifest["supported_releases"]:
+        for release in manifest["supported_releases"] + manifest["historical_releases"]:
             with self.subTest(release=release["minor"]):
                 rollout = FIXTURES / release["rollout"]
                 summary = runner.replay_file(rollout, chunk_sizes=(17, 31, 73))
-                self.assertEqual(summary.lifecycle, "COMPLETED")
-                self.assertEqual(len(summary.terminal_sessions), 1)
-                self.assertEqual(sum(count for _, count in summary.unknown_events), 0)
+                self.assertEqual(summary.lifecycle, release["expected_lifecycle"])
+                self.assertEqual(summary.unknown_events, ())
+                terminal, = summary.terminal_sessions
+                self.assertEqual(terminal.status, "completed")
+                self.assertGreater(terminal.retained_bytes, 0)
 
                 schema = json.loads((FIXTURES / release["sqlite"]).read_text())
+                log = json.loads((FIXTURES / release["logs"]).read_text().splitlines()[0])
+                self.assertIn(schema["observed_version"], release["observed_versions"])
                 with tempfile.TemporaryDirectory() as temporary:
                     root = Path(temporary)
                     state_path = root / "state_5.sqlite"
                     log_path = root / "logs_2.sqlite"
-                    with sqlite3.connect(state_path) as connection:
-                        columns = ", ".join(
-                            f"{name} TEXT" for name in schema["state"]["columns"]
-                        )
-                        connection.execute(f"CREATE TABLE threads ({columns})")
-                        values = [
-                            "SESSION_ID",
-                            str(rollout),
-                            "/workspace-a",
-                            "Compatibility fixture",
-                            "gpt-test",
-                            "high",
-                            "preview",
-                            "request",
-                        ]
-                        connection.execute(
-                            f"INSERT INTO threads VALUES ({','.join('?' for _ in values)})",
-                            values,
-                        )
-                    with sqlite3.connect(log_path) as connection:
-                        declarations = {
-                            "id": "INTEGER",
-                            "ts": "INTEGER",
-                            "ts_nanos": "INTEGER",
-                        }
-                        columns = ", ".join(
-                            f"{name} {declarations.get(name, 'TEXT')}"
-                            for name in schema["logs"]["columns"]
-                        )
-                        connection.execute(f"CREATE TABLE logs ({columns})")
-                        connection.execute(
-                            "INSERT INTO logs VALUES (1,1767247200,0,'WARN',"
-                            "'codex_core::responses_retry','SESSION_ID',"
-                            "'pid:42:PROCESS','stream disconnected - retrying request')"
-                        )
+                    create_fixture_table(state_path, schema["state"], {
+                        "id": "SESSION_ID",
+                        "rollout_path": str(rollout),
+                        "cwd": "/workspace-a",
+                        "title": "Compatibility fixture",
+                        "model": "gpt-test",
+                        "reasoning_effort": "high",
+                        "preview": "preview",
+                        "first_user_message": "request",
+                        "cli_version": schema["observed_version"],
+                        "history_mode": "paginated",
+                    })
+                    create_fixture_table(log_path, schema["logs"], {
+                        "id": log["id"],
+                        "ts": int(log["timestamp"]),
+                        "ts_nanos": 0,
+                        "level": log["level"],
+                        "target": log["target"],
+                        "thread_id": log["thread_id"],
+                        "process_uuid": log["process_uuid"],
+                        "message": log["body"],
+                        "feedback_log_body": log["body"],
+                    })
                     paths = CodexPaths(
                         root,
                         root,
@@ -137,24 +129,34 @@ class CompatibilityBudgetTests(unittest.TestCase):
                         root / "sessions",
                     )
                     store = StateStore(paths)
-                    self.assertIn("SESSION_ID", store.threads(["SESSION_ID"]))
-                    self.assertEqual(store.active_threads([42]), {42: "SESSION_ID"})
-                    self.assertEqual(len(store.logs_since([42], 0, 0)), 1)
-                    store.close()
+                    try:
+                        thread = store.threads(["SESSION_ID"])["SESSION_ID"]
+                        self.assertEqual(thread.rollout_path, str(rollout))
+                        self.assertEqual(thread.model, "gpt-test")
+                        self.assertEqual(store.active_threads([42]), {42: "SESSION_ID"})
+                        record, = store.logs_since([42], 0, 0)
+                        self.assertEqual(record.body, log["body"])
+                        self.assertEqual(
+                            [event.kind for event in normalize_log(record)],
+                            [release["expected_log_event"]],
+                        )
+                    finally:
+                        store.close()
 
-                log = json.loads((FIXTURES / release["logs"]).read_text().splitlines()[0])
-                events = normalize_log(
-                    LogRecord(
-                        log["id"],
-                        log["timestamp"],
-                        log["level"],
-                        log["target"],
-                        log["thread_id"],
-                        log["process_uuid"],
-                        log["body"],
-                    )
-                )
-                self.assertTrue(events)
+
+def create_fixture_table(path: Path, schema: dict, row: dict) -> None:
+    names = schema["columns"]
+    declarations = {"id": "INTEGER", "ts": "INTEGER", "ts_nanos": "INTEGER"}
+    if schema["table"] == "threads":
+        declarations = {}
+    columns = ", ".join(f"{name} {declarations.get(name, 'TEXT')}" for name in names)
+    placeholders = ", ".join("?" for _ in names)
+    with sqlite3.connect(path) as connection:
+        connection.execute(f"CREATE TABLE {schema['table']} ({columns})")
+        connection.execute(
+            f"INSERT INTO {schema['table']} VALUES ({placeholders})",
+            [row[name] for name in names],
+        )
 
 
 class StaticQualityBudgetTests(unittest.TestCase):

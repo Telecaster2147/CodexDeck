@@ -8,14 +8,17 @@ claiming that every future Codex release has a stable internal schema.
 
 ## Validated rolling window
 
-The repository keeps two labeled fixture windows:
+| Window | Codex CLI minor | Version used to build synthetic fixtures |
+| --- | --- | --- |
+| Current | `0.179.x` | `0.179.0` |
+| Previous | `0.177.x` | `0.177.4` |
 
-- current validated fixture minor: Codex CLI `0.145.x`;
-- previous validated fixture minor: Codex CLI `0.144.x`.
-
-"Current" means the current repository fixture window, not necessarily the newest upstream release.
-Each window is exercised through the production incremental rollout reader, normalizer, replay, SQLite
-reader, state machine, and terminal association store.
+"Current" refers to the repository's validation window. Synthetic fixtures follow the upstream
+protocol and SQLite migrations for each version. They cover command completion and turn termination
+in paginated rollouts, and SQLite structured logs. Replay exercises the production incremental reader,
+normalizer, state machine, and terminal association store. SQLite tests exercise the production reader
+against the thread index and the `feedback_log_body` column. The `0.144.x` and `0.145.x` fixtures
+remain in the historical replay suite.
 
 `codexdeck doctor` reports observed CLI versions, known/unknown family counts, schema capabilities, and
 the repository's validated fixture minors.
