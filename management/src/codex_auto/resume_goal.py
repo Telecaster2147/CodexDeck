@@ -5,11 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from uuid import uuid4
 
+from .recovery_receipts import record
+from .resume_coordinator import ResumeCoordinator
+
 
 class ResumeGoal:
     """Resume a quota-limited Goal or continue a confirmed interrupted turn."""
 
     def __init__(self, thread_id: str | None, interrupted_turn: str | None = None):
+        self.coordinator: ResumeCoordinator | None = None
         self.thread_id = thread_id
         self.interrupted_turn = interrupted_turn
         self.pause_check: Callable[[], bool] | None = None
@@ -83,6 +87,7 @@ class ResumeGoal:
         elif method == "thread/goal/get" and self.resumed and self.lookup_id is None:
             self.lookup_id = message.get("id")
         elif method in {
+            "thread/settings/update",
             "thread/goal/set",
             "thread/goal/clear",
             "turn/start",
@@ -101,7 +106,30 @@ class ResumeGoal:
                 "params": {"threadId": active}}
 
     def server(self, message: dict) -> tuple[dict | None, dict | None]:
+        result = self._receive(message)
+        gate = self.coordinator
+        if gate and gate.claimed:
+            if self.continuation_accepted and self.reminder_turn and (
+                self.expected_continue_turn in (None, self.reminder_turn)
+            ):
+                record(gate.thread, "accepted")
+                gate.claimed = False
+                gate.refused = True
+            elif message.get("id") in (self.request_id, self.continue_id) and not self.continuation_accepted:
+                record(gate.thread, "uncertain")
+        return result
+
+    def _receive(self, message):
         response_id = message.get("id")
+        gate = self.coordinator
+        if gate:
+            gate.observe(message)
+            if response_id is not None and response_id == self.resume_id:
+                result = message.get("result")
+                if not isinstance(result, dict) or not gate.confirm(result):
+                    self.rejected = True
+                    self.thread_id = None
+                    return message, None
         if response_id == self.reminder_id:
             return None, None
         if response_id == self.continue_id:
@@ -143,12 +171,15 @@ class ResumeGoal:
                 and latest.get("id") == self.interrupted_turn
                 and latest.get("status") in {"failed", "interrupted", "completed"}
             ):
-                if paused is not None:
-                    if self.pause_check and self.pause_check():
-                        return self._activate(thread_id, paused)
+                if paused is not None and paused["result"]["goal"]["status"] != "usageLimited":
+                    if not (self.pause_check and self.pause_check()):
+                        return paused, None
+                if gate and not gate.authorize(latest):
                     return paused, None
+                if paused is not None:
+                    return self._activate(thread_id, paused)
                 self.reminder_thread = thread_id
-                return None, {
+                start = {
                     "id": self.continue_id,
                     "method": "turn/start",
                     "params": {
@@ -156,6 +187,9 @@ class ResumeGoal:
                         "input": [{"type": "text", "text": "continue"}],
                     },
                 }
+                if gate:
+                    gate.continuation(start["params"])
+                return None, start
             return paused, None
         params = message.get("params")
         if (
@@ -201,8 +235,16 @@ class ResumeGoal:
         goal = result.get("goal")
         thread_id = self.thread_id
         if isinstance(goal, dict) and goal.get("threadId") == thread_id:
+            if gate:
+                gate.goal_seen = True
+            if gate and goal.get("status") == "complete":
+                self.thread_id = None
+                return message, None
             if goal.get("status") == "usageLimited":
-                return self._activate(thread_id, message)
+                if not gate:
+                    return self._activate(thread_id, message)
+                if self.idle and self.interrupted_turn:
+                    self.pending_pause = message
             if goal.get("status") == "paused" and self.pause_check and self.pause_check():
                 self.pending_pause = message
         if (

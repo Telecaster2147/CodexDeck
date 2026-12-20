@@ -21,6 +21,7 @@ def selection(params: dict, effort_key: str = "effort") -> dict:
 class ExecutionState:
     def __init__(self):
         self.model = self.effort = None
+        self.permissions = {}
         self.root_turn_id = self.sleep_id = None
         self.pending: dict[int | str, dict] = {}
         self.daemon_turn: str | None = None
@@ -56,3 +57,8 @@ class ExecutionState:
                 self.sleep_id = key
             elif method == "item/completed" and self.sleep_id == key:
                 self.sleep_id = None
+
+    def observe_permissions(self, settings):
+        for key in ("approvalPolicy", "sandbox", "activePermissionProfile"):
+            if settings.get(key) is not None:
+                self.permissions[key] = settings[key]

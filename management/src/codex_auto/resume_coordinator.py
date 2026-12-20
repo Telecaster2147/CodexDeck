@@ -1,0 +1,107 @@
+"""Verify actual resume settings and serialize automatic quota continuation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from .execution_state import selection
+from .recovery_receipts import claim, record
+
+PROMPT = ("Continue the interrupted task from the saved conversation. "
+          "Check current state before repeating any actions.")
+
+
+class ResumeCoordinator:
+    def __init__(self, thread, turn, model, policy, *, sleeping=False, root=None, cwd=None, permissions=None):
+        self.thread = thread
+        self.turn = turn
+        self.model = model
+        self.policy = policy
+        self.sleeping = sleeping
+        self.root = root
+        self.cwd = cwd
+        self.permissions = permissions or {}
+        self.verified = False
+        self.refused = False
+        self.claimed = False
+        self.persistent = False
+        self.goal_seen = False
+
+    def confirm(self, result):
+        thread = result.get("thread")
+        if not isinstance(thread, dict) or thread.get("id") != self.thread:
+            return False
+        status = thread.get("status")
+        if isinstance(status, dict) and status.get("type") == "active":
+            self.refused = True
+            record(self.thread, "native")
+            return True
+        if self.cwd is not None:
+            cwd = result.get("cwd") or thread.get("cwd")
+            if not isinstance(cwd, str) or Path(cwd) != self.cwd:
+                record(self.thread, "unverified")
+                return False
+        if any(result.get(key) != value for key, value in self.permissions.items()):
+            record(self.thread, "unverified")
+            return False
+        self.persistent = (result.get("model") == self.model
+                           and result.get("reasoningEffort") == "persistent")
+        self.verified = self.persistent or (
+            self.policy.allow_downgrade and bool(result.get("model"))
+            and result.get("reasoningEffort") in {"none", "minimal", "low", "medium", "high",
+                                                  "xhigh", "max"}
+        )
+        record(self.thread, "verified" if self.persistent else
+               "fallback" if self.verified else "unverified")
+        return self.verified
+
+    def observe(self, message):
+        params = message.get("params")
+        if not isinstance(params, dict) or params.get("threadId") != self.thread:
+            return
+        method = message.get("method")
+        if method == "thread/settings/updated":
+            settings = params.get("threadSettings")
+            effective = selection(settings) if isinstance(settings, dict) else {}
+            if isinstance(settings, dict) and any(
+                key in settings and settings[key] != value for key, value in self.permissions.items()
+            ):
+                self.refused = True
+            if self.persistent and (
+                effective.get("effort", "persistent") != "persistent"
+                or effective.get("model", self.model) != self.model
+            ):
+                self.verified = False
+                record(self.thread, "unverified")
+        if not self.claimed and method == "thread/goal/updated":
+            goal = params.get("goal")
+            self.goal_seen = self.goal_seen or isinstance(goal, dict)
+            if isinstance(goal, dict) and goal.get("status") in {"active", "complete", "blocked"}:
+                self.refused = True
+        # A resume with no Goal sends an initial cleared notification. Explicit
+        # user clears are intercepted in ResumeGoal.client before forwarding.
+        if not self.claimed and (method == "turn/started" or (
+            method == "thread/goal/cleared" and self.goal_seen
+        )):
+            self.refused = True
+            record(self.thread, "native" if method == "turn/started" else "manual")
+
+    def authorize(self, latest):
+        if (self.refused or not self.verified or self.sleeping or not self.turn
+                or not self.policy.resume_persistent or self.claimed
+                or latest.get("id") != self.turn
+                or latest.get("status") not in ("failed", "interrupted", "completed")
+                or (self.root and latest.get("rootTurnId") not in (None, self.root))
+                or not claim(self.thread, self.turn)):
+            self.refused = True
+            record(self.thread, "manual")
+            return False
+        self.claimed = True
+        record(self.thread, "pending")
+        return True
+
+    def continuation(self, params):
+        params["input"][0]["text"] = PROMPT
+        if self.persistent:
+            params.update(model=self.model, effort="persistent")
+        return params

@@ -86,6 +86,7 @@ class QuotaFailure:
     children: Review | None = None
     sleeping: bool = False
     root_turn_id: str | None = None
+    permissions: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -316,6 +317,7 @@ class TurnEvents(ExecutionState):
         return QuotaFailure(
             *args, **kwargs, model=self.model, effort=self.effort,
             sleeping=self.sleeping, root_turn_id=self.root_turn_id,
+            permissions=dict(self.permissions) if self.effort == "persistent" else None,
         )
 
     def client(self, message: dict) -> None:
@@ -418,6 +420,7 @@ class TurnEvents(ExecutionState):
                             self.last_turn = None
                             self.gateway_blocked = self.goal_limited = False
                         self.active = (tid, Path(cwd))
+                        self.observe_permissions(result)
                         self.settings(selection(result, "reasoningEffort"))
                         if self.running_turn is None:
                             for turn in reversed(thread.get("turns") or []):
@@ -433,6 +436,7 @@ class TurnEvents(ExecutionState):
             and params.get("threadId") == self.active[0]
             and isinstance(params.get("threadSettings"), dict)
         ):
+            self.observe_permissions(params["threadSettings"])
             self.settings(selection(params["threadSettings"]))
 
         if (

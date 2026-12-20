@@ -33,6 +33,11 @@ class ReconnectReplay:
         self.goal.thread_id = None
         self.goal.reminder_thread = None
         self.goal.pending_pause = None
+        if self.goal.coordinator:
+            from .recovery_receipts import record
+
+            record(self.thread, "uncertain")
+            self.goal.coordinator.refused = True
         self.waiting_for = None
         # Native reconnect treats -32600 as unavailable (retains input).
         # A transient error retries against an idle backend and drains Tab.
@@ -76,6 +81,8 @@ class ReconnectReplay:
                     data = result.get("data")
                     if not isinstance(data, list) or not data or not isinstance(data[0], dict):
                         return self.fail()
+                if goal.coordinator and goal.coordinator.refused and not self.started:
+                    return self.fail()
                 # An intentional pause, newer turn or other ineligible state.
                 return self._release()
 
