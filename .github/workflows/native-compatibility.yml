@@ -1,0 +1,58 @@
+name: Native compatibility
+
+on:
+  schedule:
+    - cron: "25 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [latest, rust-v0.177.4, rust-v0.179.0]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+      - name: Install both components
+        run: |
+          uv venv
+          uv pip install . ./management pytest
+      - name: Verify the upstream Linux binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ matrix.release }}
+        run: |
+          set -euo pipefail
+          endpoint=latest
+          if [[ "$RELEASE" != latest ]]; then endpoint="tags/$RELEASE"; fi
+          asset=codex-x86_64-unknown-linux-musl
+          gh api "repos/openai/codex/releases/$endpoint" > "$RUNNER_TEMP/release.json"
+          tag=$(jq -er 'select(.prerelease == false and .draft == false) | .tag_name' "$RUNNER_TEMP/release.json")
+          [[ "$tag" =~ ^rust-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          digest=$(jq -er --arg file "$asset.tar.gz" '.assets[] | select(.name == $file) | .digest' "$RUNNER_TEMP/release.json")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          cd "$RUNNER_TEMP"
+          gh release download "$tag" --repo openai/codex --pattern "$asset.tar.gz"
+          printf '%s  %s\n' "${digest#sha256:}" "$asset.tar.gz" | sha256sum --check --strict
+          tar -xOzf "$asset.tar.gz" "$asset" > codex
+          chmod 700 codex
+          echo "CODEXDECK_TEST_TUI=$RUNNER_TEMP/codex" >> "$GITHUB_ENV"
+          echo "Testing $tag" >> "$GITHUB_STEP_SUMMARY"
+      - name: Exercise native session lists, recovery, and protocol readers
+        run: |
+          set -euo pipefail
+          actual=$("$CODEXDECK_TEST_TUI" --version)
+          expected=$(jq -r .tag_name "$RUNNER_TEMP/release.json")
+          test "$actual" = "codex-cli ${expected#rust-v}"
+          .venv/bin/python -m unittest tests.test_governance tests.test_replay
+          .venv/bin/python -m pytest -q management/tests/test_live_index_native.py management/tests/test_tab_rotation.py
