@@ -685,3 +685,25 @@ def test_stale_tilde_prefix_and_footer_refresh_on_query(auto_state):
             assert footer_updates == [True, False]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("size", [(50, 20), (110, 32)])
+def test_recovery_policy_settings_modal(auto_state, monkeypatch, size):
+    from codex_auto.recovery_policy import load_policy
+
+    monkeypatch.setattr(cli, "resolve_real_codex", lambda *_: "/fixture")
+
+    async def run():
+        app = Harness(auto_state)
+        async with app.run_test(size=size) as pilot:
+            await pilot.pause()
+            await pilot.press("i")
+            assert await pilot.click("#quota-recovery-policy")
+            await pilot.pause()
+            assert isinstance(app.screen, ChoiceDialog)
+            assert "Persistent" in app.screen.explanation
+            assert await pilot.click("#recovery-allow_downgrade")
+            await wait_for(pilot, lambda: load_policy(auto_state).allow_downgrade)
+            assert load_policy(auto_state).resume_persistent
+
+    asyncio.run(run())

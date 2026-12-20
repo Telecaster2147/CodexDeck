@@ -6,7 +6,7 @@ import os
 from collections.abc import Callable
 from dataclasses import replace
 
-from codex_auto import cli, sync_settings
+from codex_auto import cli, recovery_policy, sync_settings
 from codex_auto.constants import config_directory
 from codex_auto.home_archive import archive_path
 from codex_auto.homes import DEFAULT_HOME
@@ -444,6 +444,9 @@ class HomeActionsMixin:
             line = f"新建 Home 自动补索引 · {'开' if enabled else '关（手动）'}\n{explanation}"
 
         def toggle(choice: str | None) -> None:
+            if choice == "quota-recovery-policy":
+                self._recovery_settings()
+                return
             if choice == "quota-toggle-session-sync":
                 def save_sync(_: Task) -> str:
                     active = sync_settings.toggle(self.directory)
@@ -471,5 +474,42 @@ class HomeActionsMixin:
         self.app.push_screen(ChoiceDialog(
             title,
             f"{sync_label} · {sync_line}\n{line}\n{body}",
-            (Choice("quota-toggle-align", label, "primary"), Choice("quota-toggle-session-sync", sync_toggle)),
+            (
+                Choice("quota-toggle-align", label, "primary"),
+                Choice("quota-toggle-session-sync", sync_toggle),
+                Choice("quota-recovery-policy", "Recovery" if en else "恢复策略"),
+            ),
+        ), toggle)
+
+    def _recovery_settings(self) -> None:
+        en = self._en()
+        title = "Recovery policy" if en else "恢复策略"
+        explanation = (
+            "Automatic recovery requires verified interruption, thread and turn evidence."
+            if en else "自动续跑始终需要核实中断、线程和回合证据。"
+        )
+        options = recovery_policy.rows(self.directory, en=en)
+        explanation += "\n" + "\n".join(f"{label} · {status}" for _, label, status in options)
+        short_labels = (
+            ("Resume", "Fallback", "Model", "Children") if en
+            else ("续跑", "降级", "原模型", "子代理")
+        )
+
+        def toggle(choice: str | None) -> None:
+            if choice is None:
+                return
+            name = choice.removeprefix("recovery-")
+            label = next(label for key, label, _ in options if key == name)
+
+            def save(_: Task) -> str:
+                enabled = recovery_policy.toggle(self.directory, name)
+                status = ("On" if enabled else "Off") if en else ("开" if enabled else "关")
+                return f"{label} · {status}"
+
+            self._run(title, save, lane="config")
+
+        self.app.push_screen(ChoiceDialog(
+            title, explanation,
+            tuple(Choice(f"recovery-{name}", f"{label} · {status}")
+                  for (name, _, status), label in zip(options, short_labels, strict=True)),
         ), toggle)

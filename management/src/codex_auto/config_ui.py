@@ -10,7 +10,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import sync_settings
+from . import recovery_policy, sync_settings
 from .cli import (
     align_new_home,
     edit_settings,
@@ -385,6 +385,20 @@ def run_home_picker(home: Path) -> int:
     return 0
 
 
+def recovery_menu(panel: Panel) -> str:
+    while True:
+        panel.heading("恢复策略")
+        panel.line("自动续跑仍需确认中断、目标线程及回合。", "2")
+        options = recovery_policy.rows(AUTO_DIR)
+        for index, (_, label, status) in enumerate(options, 1):
+            panel.row(str(index), label, status)
+        choice = panel.read("编号切换，Enter 返回 > ").lower()
+        if choice in BACK:
+            return "已返回配置"
+        if choice in {"1", "2", "3", "4"}:
+            recovery_policy.toggle(AUTO_DIR, options[int(choice) - 1][0])
+
+
 def run_config(home: Path, *, initial_notice: str | None = None) -> int:
     if not sys.stdin.isatty():
         print("请在交互式终端运行 --auto-config。", file=sys.stderr)
@@ -417,6 +431,7 @@ def run_config(home: Path, *, initial_notice: str | None = None) -> int:
                 align = align_new_home(AUTO_DIR)
                 panel.row("7", "新建 Home 自动对齐", "开启" if align else "关闭（手动对齐）")
                 panel.row("8", "自动会话同步", sync_settings.status_label(AUTO_DIR))
+                panel.row("9", "恢复策略", "Persistent / 子代理")
                 if notice.startswith("已切换 Home"):
                     panel.home(notice, state, current_name, time.time())
                 else:
@@ -462,6 +477,8 @@ def run_config(home: Path, *, initial_notice: str | None = None) -> int:
                 elif choice == "8":
                     enabled = sync_settings.toggle(AUTO_DIR)
                     notice = "已开启自动会话同步" if enabled else "已关闭自动会话同步"
+                elif choice == "9":
+                    notice = recovery_menu(panel)
                 elif choice:
                     notice = "请输入菜单编号或 q"
             except (OSError, ValueError) as error:

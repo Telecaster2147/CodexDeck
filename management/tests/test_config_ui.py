@@ -447,3 +447,21 @@ def test_fit_exact_width_narrow_divider_empty_states_and_draft_guard(config_home
     assert "暂无轮换组" in output
     assert "暂无受限 Home" in output
     assert "尚未保存" in output
+
+
+def test_recovery_policy_menu_is_independent(config_home, monkeypatch, capsys):
+    from codex_auto.recovery_policy import RecoveryPolicy, load_policy
+
+    assert load_policy(config_home) == RecoveryPolicy()
+    config_ui.save_settings({"CODEX_AUTO_ACCOUNT_SWITCH": "0"})
+    assert run_menu(monkeypatch, config_home, "9", "2", "1", "", "q") == 0
+    assert load_policy(config_home) == RecoveryPolicy(resume_persistent=False, allow_downgrade=True)
+    assert cli.load_settings(config_home)["CODEX_AUTO_ACCOUNT_SWITCH"] == "0"
+
+    from codex_auto.rotation import RotationState
+    from codex_auto.show import show_config
+
+    show_config(config_home, RotationState(config_home))
+    output = capsys.readouterr().out
+    assert "Persistent 自动续跑  关" in output
+    assert "允许非 Persistent 降级续跑  开" in output
