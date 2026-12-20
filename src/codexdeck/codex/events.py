@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from codexdeck.codex.event_metadata import (
@@ -369,6 +370,10 @@ def normalize_tool_record(
                 tool_payload.update(name=extension_name, input=item.get("query"))
         metadata = _tool_metadata(tool_payload, item_kind or "item")
         metadata["item_id"] = str(payload.get("item_id") or item.get("id") or "")
+        if item_kind == "clock.sleep":
+            duration = item.get("durationMs")
+            if type(duration) is int and 1 <= duration <= 43_200_000:
+                metadata["sleep_duration_ms"] = duration
         if item_kind in {
             "command_execution",
             "mcp_tool_call",
@@ -536,7 +541,22 @@ def normalize_response_item(
         "local_shell_call",
         "tool_search_call",
     }:
+        is_sleep = item_type == "function_call" and (
+            payload.get("name") == "clock.sleep"
+            or (payload.get("namespace") == "clock" and payload.get("name") == "sleep")
+        )
+        if is_sleep:
+            payload = {**payload, "name": "clock.sleep"}
         metadata = _tool_metadata(payload, item_type)
+        if is_sleep:
+            # Native rollout retains the function call even when ItemStarted is omitted.
+            try:
+                arguments = json.loads(payload.get("arguments", ""))
+            except (TypeError, ValueError):
+                arguments = None
+            duration = arguments.get("duration_ms") if isinstance(arguments, dict) else None
+            if type(duration) is int and 1 <= duration <= 43_200_000:
+                metadata["sleep_duration_ms"] = duration
         return [
             _event(
                 timestamp,
@@ -671,6 +691,10 @@ def normalize_rollout_record(
             ]
         if item_type in {"task_started", "turn_started"}:
             metadata = _timing(payload)
+            attribution = payload.get("turn_attribution")
+            trigger = attribution.get("turn_trigger") if isinstance(attribution, dict) else None
+            if trigger in ("daemon_recovery", "goal"):
+                metadata["continuation_trigger"] = trigger
             metadata.update(
                 {
                     "trace_id": str(payload.get("trace_id") or ""),

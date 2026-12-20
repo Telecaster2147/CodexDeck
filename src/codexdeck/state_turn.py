@@ -63,7 +63,7 @@ class TurnMixin(SummaryDerivationMixin):
         authoritative = sorted(
             decision_events.values(), key=lambda event: (event.timestamp, event.source_id)
         )
-        model_config = self._latest(all_events, "MODEL_CONFIG")
+        model_config = self._latest(authoritative, "MODEL_CONFIG")
         if model_config:
             model = str(model_config.metadata.get("model") or "")
             reasoning_effort = str(model_config.metadata.get("reasoning_effort") or "")
@@ -227,6 +227,25 @@ class TurnMixin(SummaryDerivationMixin):
                 state.lifecycle = LifecycleState.WAITING_RESPONSE
             else:
                 state.lifecycle = LifecycleState.STARTING
+        if current_turn and not state.process_exited:
+            start = self._latest(relevant, "TURN_STARTED")
+            if start and start.metadata.get("continuation_trigger") in ("goal", "daemon_recovery"):
+                state.continuation_trigger = start.metadata["continuation_trigger"]
+            if (
+                state.lifecycle == LifecycleState.RUNNING_TOOL
+                and lifecycle_event is not None
+                and lifecycle_event.source == "rollout"
+                and lifecycle_event.metadata.get("tool_name") == "clock.sleep"
+                and lifecycle_event.metadata.get("call_id")
+                and (
+                    not start or not lifecycle_event.turn_id
+                    or lifecycle_event.turn_id == start.turn_id
+                )
+                and not lifecycle_event.clock_uncertain
+            ):
+                duration = lifecycle_event.metadata.get("sleep_duration_ms")
+                if type(duration) is int and 1 <= duration <= 43_200_000:
+                    state.resting_until = lifecycle_event.timestamp + duration / 1000
         if state.process_exited:
             state.lifecycle = LifecycleState.IDLE
             state.current_failure = None

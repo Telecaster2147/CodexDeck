@@ -639,7 +639,7 @@ class SessionStateMachine(ObservationMixin, IngestionMixin, TurnMixin, AxisDeriv
         current_turn: bool,
         now: float,
     ) -> None:
-        if current_turn:
+        if current_turn and not (state.resting_until is not None and now < state.resting_until):
             self._derive_alert(state, relevant, now)
         if (
             state.silence.state == SilenceState.STALL_SUSPECT
@@ -649,7 +649,8 @@ class SessionStateMachine(ObservationMixin, IngestionMixin, TurnMixin, AxisDeriv
             state.alert = "SILENCE_STALL"
             state.alert_level = "严重"
             state.alert_reason = state.silence.reason
-            state.alert_age_seconds = max(0, int(now - (state.observation.last_semantic_at or now)))
+            since = state.resting_until or state.observation.last_semantic_at or now
+            state.alert_age_seconds = max(0, int(now - since))
         pending_agents = list(state.agents)
         agent_errors = []
         while pending_agents:

@@ -718,6 +718,8 @@ class SessionHealth(PublishedGuard):
     turns: list[TurnSummary] = field(default_factory=list)
     compactions: list[CompactionSummary] = field(default_factory=list)
     tool_executions: list[ToolExecutionSummary] = field(default_factory=list)
+    resting_until: float | None = field(default=None, metadata={"public": False})
+    continuation_trigger: str = field(default="", metadata={"public": False})
     terminal_sessions: list[TerminalSessionSummary] = field(default_factory=list)
     terminal_association: TerminalAssociationSummary = field(
         default_factory=TerminalAssociationSummary

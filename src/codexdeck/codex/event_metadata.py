@@ -345,6 +345,7 @@ def _model_metadata(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "model": str(payload.get("model") or settings.get("model") or ""),
         "reasoning_effort": str(
-            payload.get("reasoning_effort") or settings.get("reasoning_effort") or ""
+            payload.get("reasoning_effort") or payload.get("effort")
+            or settings.get("reasoning_effort") or ""
         ),
     }

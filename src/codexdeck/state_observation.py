@@ -124,6 +124,18 @@ class ObservationMixin(SummaryDerivationMixin):
                 "warning",
                 Provenance("collector-health", Confidence.HIGH, derived=True, complete=False),
             )
+        if state.resting_until is not None and now < state.resting_until:
+            return SilenceAssessment(
+                SilenceState.NORMAL,
+                "clock.sleep 正在计划等待",
+                now,
+                semantic_at,
+                pulse.last_evidence_at,
+                "info",
+                Provenance("rollout", Confidence.MEDIUM, derived=True),
+            )
+        if state.resting_until is not None:
+            silence_age = max(0.0, now - state.resting_until)
         if silence_age < 30:
             return SilenceAssessment(
                 SilenceState.NORMAL,
@@ -173,7 +185,8 @@ class ObservationMixin(SummaryDerivationMixin):
         threshold = thresholds.get(state.lifecycle, 120)
         if pulse.silence_baseline_samples >= 3 and pulse.silence_p95_seconds is not None:
             threshold = max(threshold, pulse.silence_p95_seconds * 1.5)
-        phase_age = max(0.0, now - (state.phase_since or semantic_at))
+        phase_since = max(state.phase_since or semantic_at, state.resting_until or semantic_at)
+        phase_age = max(0.0, now - phase_since)
         if phase_age >= threshold and pulse.quiet_full_samples >= 2:
             severe_thresholds: dict[LifecycleState, float] = {
                 LifecycleState.STARTING: 180,
@@ -281,7 +294,7 @@ class ObservationMixin(SummaryDerivationMixin):
                 reason = "持续收到 keepalive，但没有模型语义进展"
         if not alert:
             return
-        age = max(0, int(now - since))
+        age = max(0, int(now - max(since, state.resting_until or since)))
         warning, severe = ALERT_THRESHOLDS[alert]
         if age >= warning:
             state.alert = alert
