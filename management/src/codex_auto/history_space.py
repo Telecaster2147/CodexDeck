@@ -9,6 +9,8 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from codexdeck_management.session.history import compatible_history_layout
+
 MIB = 1024 * 1024
 
 
@@ -83,7 +85,7 @@ def compact_snapshot(api, db, tid, layout):
         fields = layout[table]
         body = fields.index("item_json") if "item_json" in fields else None
         rows = {}
-        for raw in db.execute(f"SELECT * FROM {table} WHERE thread_id=?", (tid,)):
+        for raw in db.execute(f"SELECT {', '.join(fields)} FROM {table} WHERE thread_id=?", (tid,)):
             key = tuple(raw[fields.index(k)] for k in keys)
             if key in rows:
                 raise ValueError("分页历史主键重复")
@@ -125,8 +127,8 @@ def shared_file(api, record, catalog):
 
 
 def verify_prefix(api, record, dest, donor, source, path):
-    layout = api.history_layout(dest)
-    if layout != api.history_layout(source) or not all(layout.values()):
+    layout = compatible_history_layout(api.history_layout(dest), api.history_layout(source))
+    if layout is None or not all(layout.values()):
         raise ValueError("分页历史结构不一致")
     before = compact_snapshot(api, dest, record.tid, layout)
     after = compact_snapshot(api, source, record.tid, layout)

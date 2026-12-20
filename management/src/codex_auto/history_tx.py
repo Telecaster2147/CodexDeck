@@ -6,6 +6,12 @@ import shutil
 import sqlite3
 from contextlib import ExitStack, closing, contextmanager
 
+from codexdeck_management.session.history import (
+    PROJECTION_TABLE,
+    compatible_history_layout,
+    write_projection,
+)
+
 from .history_plan import _check_images, _goal_guard, _position_rank, image_evidence
 from .history_space import (
     Projection,
@@ -189,6 +195,10 @@ def plan_restore(api, home, tid, homes, records):
         images = _check_images(source, donor, path)
     info = dict(home=home.name, thread=tid, source=donor.home.name, bytes=donor.size)
     with closing(api.open_sqlite_ro(target.db)) as db:
+        with closing(api.open_sqlite_ro(donor.db)) as source:
+            layout = compatible_history_layout(api.history_layout(source), api.history_layout(db))
+            if layout is None or not all(layout.values()):
+                raise ValueError("分页历史结构不一致")
         for table in api.HISTORY_TABLES:
             if db.execute(f"SELECT 1 FROM {table} WHERE thread_id=? LIMIT 1", (tid,)).fetchone():
                 raise ValueError("目标历史非空，拒绝覆盖")
@@ -210,8 +220,9 @@ def execute_restore(api, item):
                 raise RuntimeError("正文索引发生变化")
         source.execute("BEGIN")
         db.execute("BEGIN IMMEDIATE")
-        layout = api.history_layout(source)
-        if layout != api.history_layout(db) or not all(layout.values()):
+        target_layout = api.history_layout(db)
+        layout = compatible_history_layout(api.history_layout(source), target_layout)
+        if layout is None or not all(layout.values()):
             raise ValueError("分页历史结构不一致")
         _check_tables(db, api.HISTORY_TABLES)
         original = compact_snapshot(api, source, tid, layout)
@@ -226,6 +237,9 @@ def execute_restore(api, item):
                 raise ValueError("未知的分页历史字段")
             fields = ",".join(columns)
             data = source.execute(f"SELECT {fields} FROM {table} WHERE thread_id=?", (tid,))
+            if table == PROJECTION_TABLE:
+                write_projection(db, columns, target_layout[table], data.fetchone())
+                continue
             db.executemany(f"INSERT OR ABORT INTO {table} ({fields}) VALUES ({','.join('?' * len(columns))})", data)
         if compact_snapshot(api, db, tid, layout) != original:
             raise RuntimeError("恢复校验失败")
