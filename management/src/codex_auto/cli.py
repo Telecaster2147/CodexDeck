@@ -48,7 +48,7 @@ def print_help() -> None:
   codex-a config-sync            预览各 Home 的配置同步；加 -e 执行
   codex-a session-sync [status|on|off|check]  查看、开关或执行共享会话索引同步
   codex-auto home-path           输出当前 Home 的绝对路径
-  codex-auto show
+  codex-auto show [--versions]    查看配置，可选诊断本地版本差异
   codex-auto --watch | -w
 选项:
   --auto-account-switch / --auto-no-account-switch

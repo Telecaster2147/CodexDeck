@@ -135,7 +135,9 @@ def _print_home_rows(view: QuotaView, current_name: str | None, now: float) -> N
         print(f"  {row.name} {format_quota_row(row, now)}{current}")
 
 
-def show_config(home: Path, state: RotationState | None = None) -> None:
+def show_config(
+    home: Path, state: RotationState | None = None, *, versions: bool = False,
+) -> None:
     from .config_sync import preferences
 
     cfg, _, _ = parse_wrapper_args([])
@@ -147,7 +149,7 @@ def show_config(home: Path, state: RotationState | None = None) -> None:
     try:
         binary = resolve_real_codex(cfg["codex_bin"])
     except FileNotFoundError:
-        binary = "未找到"
+        binary = None
     now = time.time()
     view = read_quota(state=state, now=now)
     default_path = home_path(DEFAULT_HOME)
@@ -165,7 +167,7 @@ def show_config(home: Path, state: RotationState | None = None) -> None:
         ("当前 Home", f"{home_label(home)} {current_status}"),
         ("配置目录", config_directory(AUTO_DIR)),
         ("状态目录", AUTO_DIR),
-        ("原生 Codex", binary),
+        ("原生 Codex", binary or "未找到"),
         ("新建 Home 自动对齐", "开启" if align_new_home(state.path.parent) else "关闭（手动对齐）"),
         ("自动会话同步", status_label(state.path.parent)),
         ("自动配置同步", "开启" if sync_enabled else "关闭"),
@@ -177,6 +179,11 @@ def show_config(home: Path, state: RotationState | None = None) -> None:
         ("环境覆盖", ", ".join(sorted(_OVERRIDES.intersection(os.environ))) or "无"),
     ):
         print(f"  {label}  {value}")
+    if versions:
+        from .version_diagnostics import version_rows
+
+        for label, value in version_rows(home, binary):
+            print(f"  {label}  {value}")
     print("\nHome 状态")
     print(f"  {quota_query_status(state.path.parent)}")
     _print_home_rows(view, current_name, now)
@@ -206,11 +213,13 @@ def run_list(args: list[str]) -> int:
 
 
 def run_show(args: list[str]) -> int:
-    argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(
         prog="codex-auto show", description="查看 codex-auto 当前配置"
-    ).parse_args(args)
+    )
+    parser.add_argument("--versions", action="store_true", help="查询原生 CLI 和本地 daemon 版本")
+    options = parser.parse_args(args)
     try:
-        show_config(active_home(load_settings()))
+        show_config(active_home(load_settings()), versions=options.versions)
     except (OSError, ValueError) as error:
         print(f"[codex-auto] {error}", file=sys.stderr)
         return 2
