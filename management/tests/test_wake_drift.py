@@ -23,6 +23,7 @@ def snapshot(reset, used=0, week=25):
     (150, 3, "reversed"), (150, 3, "pending"), (150, 3, "already"),
     (150, 3, "changed"), (150, 3, "before-send"), (150, 3, "busy"), (150, 3, "changed-before-send"),
     (150, 3, "removed"), (150, 3, "removed-before-send"),
+    (150, 3, "weekly-only"), (150, 3, "weekly-only-before-send"),
 ])
 def test_queued_full_window(tmp_path, monkeypatch, queue, preflight, condition):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -59,6 +60,14 @@ def test_queued_full_window(tmp_path, monkeypatch, queue, preflight, condition):
                 RotationState(tmp_path).mark_blocked(".codex", START + 900)
             if condition == "removed-before-send":
                 RotationState(tmp_path).set_group(group, ["other"])
+        if condition == "weekly-only" or (
+            condition == "weekly-only-before-send" and client.snapshot.call_count == 2
+        ):
+            weekly = wake.parse_snapshot({"rateLimits": {
+                "primary": {"windowDurationMins": 10080, "usedPercent": 25, "resetsAt": START + 86400},
+                "secondary": None,
+            }})
+            return "account", weekly
         offset = {"jump": 3600, "reversed": -120, "fixed": 0}.get(condition, clock.now - START)
         used = 1 if condition == "used" or (condition == "before-send" and client.snapshot.call_count == 2) else 0
         return ("other" if condition == "identity" else "account",
@@ -83,6 +92,8 @@ def test_queued_full_window(tmp_path, monkeypatch, queue, preflight, condition):
             "pending": "仍有唤醒待核", "changed-before-send": "发送前额度标记已更新",
             "changed": "排队期间额度标记已更新", "identity": "排队期间账号身份已变化",
             "before-send": "发送前额度窗口已改变",
+            "weekly-only": "无 5h 额度窗口",
+            "weekly-only-before-send": "发送前额度窗口已改变",
             "removed": "Home 已移出查询时的轮换组",
             "removed-before-send": "Home 已移出查询时的轮换组",
         }

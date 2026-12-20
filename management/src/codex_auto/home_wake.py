@@ -49,6 +49,7 @@ class QuotaTransportError(ProbeError):
 class Window:
     used: int
     reset: int | None
+    minutes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -80,10 +81,8 @@ class Snapshot:
             return "unknown"
         if any(window.used and (window.reset is None or window.reset <= now) for window in windows):
             return "unknown"
-        if refresh_only:
+        if refresh_only or self.short is None or self.week is None:
             return "available"
-        if self.short is None or self.week is None:
-            return "unknown"
         if self.short.reset is not None and self.short.reset > now:
             return "running"
         return "ready"
@@ -114,6 +113,7 @@ def parse_snapshot(result: dict) -> Snapshot:
     if not isinstance(status, dict) or status.get("limitId") not in (None, "codex"):
         raise ProbeError("missing Codex rate-limit snapshot")
     windows = {}
+    unknown_windows = []
     incomplete = False
     for key in ("primary", "secondary"):
         window = status.get(key)
@@ -126,14 +126,17 @@ def parse_snapshot(result: dict) -> Snapshot:
             window.get(field) for field in ("windowDurationMins", "usedPercent", "resetsAt")
         )
         if (
-            type(minutes) is int
-            and minutes > 0
-            and minutes not in windows
-            and type(used) is int
-            and used >= 0
-            and (reset is None or (type(reset) is int and 0 < reset < 253402214400))
+            type(used) is not int or used < 0
+            or (reset is not None and (type(reset) is not int or not 0 < reset < 253402214400))
         ):
-            windows[minutes] = Window(used, reset)
+            incomplete = True
+            continue
+        if "windowDurationMins" in window and minutes is None:
+            unknown_windows.append(Window(used, reset))
+        elif type(minutes) is int and minutes > 0 and minutes not in windows:
+            windows[minutes] = Window(
+                used, reset, minutes if minutes not in (300, _WEEK_MINUTES) else None,
+            )
         else:
             incomplete = True
     credits = status.get("credits")
@@ -159,7 +162,8 @@ def parse_snapshot(result: dict) -> Snapshot:
         stop_reason is not None or result.get("ordinaryUsageAllowed") is False,
         result.get("ordinaryUsageAllowed") is True
         or (status.get("spendControlReached") is False and credits_available),
-        tuple(window for minutes, window in windows.items() if minutes not in (300, _WEEK_MINUTES)),
+        tuple(window for minutes, window in windows.items() if minutes not in (300, _WEEK_MINUTES))
+        + tuple(unknown_windows),
         incomplete,
         result.get("ordinaryUsageAllowed") is False,
         workspace_credits_depleted=stop_reason
@@ -473,6 +477,13 @@ def wake_skip_reason(entry: object) -> str:
         return "5h 额度已耗尽"
     if entry.get("outcome") == "blocked":
         return "其他额度限制或服务拒绝"
+    other = status.get("other", [])
+    if (
+        status.get("incomplete") is False and status.get("short") is None
+        and isinstance(other, (list, tuple)) and (week or other)
+        and all(isinstance(window, dict) and window.get("minutes") is not None for window in other)
+    ):
+        return "无 5h 额度窗口"
     if entry.get("outcome") != "running":
         return "额度窗口信息不足"
     reset, woken = short.get("reset"), entry.get("woken_window")

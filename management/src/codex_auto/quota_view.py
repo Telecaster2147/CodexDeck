@@ -24,6 +24,25 @@ class QuotaTotal:
     remaining: int | None
     confirmed: int
     total: int
+    not_applicable: int = 0
+
+
+@dataclass(frozen=True)
+class OtherQuotaWindow:
+    minutes: int | None
+    remaining: int | None
+    reset: int | None
+    previous_remaining: int | None
+
+    @property
+    def label(self) -> str:
+        if self.minutes is None:
+            return "?"
+        if self.minutes % 1440 == 0:
+            return f"{self.minutes // 1440}d"
+        if self.minutes % 60 == 0:
+            return f"{self.minutes // 60}h"
+        return f"{self.minutes}m"
 
 
 @dataclass(frozen=True)
@@ -45,6 +64,9 @@ class QuotaRow:
     blocked_until: int | None
     woken_at: int | None = None
     limit_reason: str | None = None
+    short_applicable: bool | None = None
+    week_applicable: bool | None = None
+    other_windows: tuple[OtherQuotaWindow, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -94,9 +116,30 @@ def quota_row(
     short = _current(previous_short, short_reset, now) if matching and exists else None
     week = _current(previous_week, week_reset, now) if matching and exists else None
     others = windows.get("other")
-    current_other_limits = (
-        _current(*_window(value), now) for value in others if isinstance(value, dict)
-    ) if isinstance(others, list) else ()
+    other_windows = []
+    if isinstance(others, (list, tuple)):
+        for value in others:
+            previous, reset = _window(value)
+            if previous is None:
+                continue
+            minutes = _integer(value.get("minutes")) or None
+            remaining = _current(previous, reset, now) if matching and exists else None
+            other_windows.append(OtherQuotaWindow(minutes, remaining, reset, previous))
+    current_other_limits = tuple(window.remaining for window in other_windows)
+    # A complete snapshot with at least one reported window confirms absence.
+    # Older sparse caches without an explicit completeness flag stay unknown.
+    complete = (
+        windows.get("incomplete") is False and matching and exists
+        and (previous_short is not None or previous_week is not None or other_windows)
+        and all(window.minutes is not None for window in other_windows)
+    )
+
+    def applicable(key: str, previous: int | None) -> bool | None:
+        if previous is not None and matching and exists:
+            return True
+        if complete and key in windows and windows[key] is None:
+            return False
+        return None
     workspace = matching and any(
         windows.get(key) is True for key in ("hard_stop", "workspace_credits_depleted")
     )
@@ -133,11 +176,15 @@ def quota_row(
         stale=bool(windows) and (
             not matching or (short is None and previous_short is not None)
             or (week is None and previous_week is not None)
+            or any(window.remaining is None for window in other_windows)
         ),
         exists=exists,
         blocked_until=state.blocked.get(name),
         woken_at=woken_at if exists and identity and woken_at and woken_at <= now else None,
         limit_reason=limit_reason,
+        short_applicable=applicable("short", previous_short),
+        week_applicable=applicable("week", previous_week),
+        other_windows=tuple(other_windows),
     )
 
 
@@ -245,12 +292,22 @@ def _summarize(group, issue, rows, scope, home_ids, blocked_ids, confirmed, batc
     available = set()
     short: dict[tuple[int, int], int] = {}
     week: dict[tuple[int, int], int] = {}
+    short_absent, week_absent = set(), set()
+    short_present, week_present = set(), set()
     for row in rows:
         identity = home_ids[row.name]
         if not row.in_scope or identity is None:
             continue
         if identity not in blocked_ids:
             available.add(identity)
+        if row.short_applicable is False:
+            short_absent.add(identity)
+        elif row.short_applicable is True:
+            short_present.add(identity)
+        if row.week_applicable is False:
+            week_absent.add(identity)
+        elif row.week_applicable is True:
+            week_present.add(identity)
         if confirmed is not None and row.name not in confirmed:
             continue
         # Weekly balance survives temporary blocks. Only usable Homes contribute 5h.
@@ -259,8 +316,10 @@ def _summarize(group, issue, rows, scope, home_ids, blocked_ids, confirmed, batc
         if row.week is not None:
             week.setdefault(identity, row.week)
 
-    def total(windows: dict[tuple[int, int], int]) -> QuotaTotal:
-        return QuotaTotal(sum(windows.values()) if windows else None, len(windows), len(scope_ids))
+    def total(windows: dict[tuple[int, int], int], absent: set[tuple[int, int]]) -> QuotaTotal:
+        return QuotaTotal(
+            sum(windows.values()) if windows else None, len(windows), len(scope_ids), len(absent),
+        )
 
     scope_label = batch.get("scope")
     checked_at = _integer(batch.get("finished_at"))
@@ -270,8 +329,8 @@ def _summarize(group, issue, rows, scope, home_ids, blocked_ids, confirmed, batc
         group=group,
         issue=issue,
         rows=tuple(rows),
-        short=total(short),
-        week=total(week),
+        short=total(short, short_absent - short_present),
+        week=total(week, week_absent - week_present),
         checked_at=checked_at,
         batch_scope=scope_label if isinstance(scope_label, str) else None,
         batch_confirmed=_integer(batch.get("confirmed")),
