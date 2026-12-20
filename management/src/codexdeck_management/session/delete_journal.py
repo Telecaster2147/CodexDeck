@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from uuid import UUID
 
+from . import delete_turn_metadata
 from .delete_evidence import compatible, snapshot
 from .guards import digest, identity
 
@@ -45,10 +46,15 @@ def prepare(home, homes, paths, affected):
 
     journal = home / JOURNAL
     require_no_pending(homes)
+    with_body = {tid for tid, path in paths.items() if path.is_file()}
     data = {
         "version": 2, "scope": _scope(homes),
         "paths": {tid: str(path) for tid, path in paths.items()},
         "metadata": {str(item): snapshot(item, ids) for item, ids in affected.items()},
+        "turn_metadata": {
+            str(item): delete_turn_metadata.snapshot(item, with_body.intersection(ids))
+            for item, ids in affected.items()
+        },
     }
     sessions.atomic_json(journal, data)
     sync_directory(home)
@@ -70,6 +76,9 @@ def plan(journal, homes, data):
     items = {str(home): home for home in homes}
     if data["metadata"].keys() - items.keys():
         raise ValueError(f"删除收尾记录包含范围外的 Home：{journal}")
+    caches = data.get("turn_metadata", {})
+    if not isinstance(caches, dict) or caches.keys() - data["metadata"].keys():
+        raise ValueError(f"删除收尾记录包含无效缓存范围：{journal}")
     known_roots = set().union(*(sessions.session_roots(home) for home in homes))
     for tid, raw in data["paths"].items():
         if str(UUID(tid)) != tid or not isinstance(raw, str) or not any(
@@ -91,6 +100,13 @@ def plan(journal, homes, data):
         for tid, observed in local.items():
             if not compatible(expected[tid], observed):
                 disposition[tid] = "索引、历史或数据库身份已变化，保留"
+        cache = caches.get(name, {})
+        if not isinstance(cache, dict) or not isinstance(cache.get("rows", {}), dict) or (
+            cache.get("rows", {}).keys() - expected.keys()
+        ):
+            raise ValueError(f"删除收尾记录包含无效缓存证据：{journal}")
+        for tid in delete_turn_metadata.changed(home, cache, local.keys() - disposition.keys()):
+            disposition[tid] = "回合元数据缓存已变化，保留"
         tasks[home] = set(local)
     return disposition, {home: sorted(ids - disposition.keys()) for home, ids in tasks.items()}
 
@@ -100,6 +116,7 @@ def finish(journal, data, skipped, tasks):
 
     for home, ids in tasks.items():
         if ids:
+            delete_turn_metadata.finish(home, data.get("turn_metadata", {}).get(str(home), {}), ids)
             sessions.cleanup_sqlite_fallback(home, sessions.local_state_db(home), ids)
     if skipped:
         kept = journal.with_name(f".codex-sessions-delete-retained-{digest(data)[:16]}.json")
