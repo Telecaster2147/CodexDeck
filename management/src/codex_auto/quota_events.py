@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from codexdeck_management.session.store import find_history_dbs
 
+from .execution_state import ExecutionState, selection
 from .goal_handoff import QuotaPause
 from .storage import latest_log_db, log_sequence
 
@@ -83,6 +84,8 @@ class QuotaFailure:
     effort: str | None = None
     pause: QuotaPause | None = None
     children: Review | None = None
+    sleeping: bool = False
+    root_turn_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -283,7 +286,7 @@ def _main_thread(thread: dict) -> bool:
     )
 
 
-class TurnEvents:
+class TurnEvents(ExecutionState):
     """Track only threads opened by this native TUI connection."""
 
     def __init__(
@@ -298,8 +301,7 @@ class TurnEvents:
         self.active: tuple[str, Path] | None = None
         self.open_threads: dict[str, Path] = {}
         self.goal_thread: str | None = None
-        self.model: str | None = None
-        self.effort: str | None = None
+        super().__init__()
         self.running_turn: str | None = None
         self.last_turn: str | None = None
         self.user_interrupt: str | None = None
@@ -310,12 +312,11 @@ class TurnEvents:
         self.rotating = False
         self.withhold = False
 
-    def _model_settings(self, settings: dict, effort_key: str) -> None:
-        if isinstance(settings.get("model"), str) and settings["model"]:
-            self.model = settings["model"]
-        if effort_key in settings:
-            effort = settings[effort_key]
-            self.effort = effort if isinstance(effort, str) and effort else None
+    def _failure(self, *args, **kwargs):
+        return QuotaFailure(
+            *args, **kwargs, model=self.model, effort=self.effort,
+            sleeping=self.sleeping, root_turn_id=self.root_turn_id,
+        )
 
     def client(self, message: dict) -> None:
         method, request_id = message.get("method"), message.get("id")
@@ -333,7 +334,7 @@ class TurnEvents:
                     self.running_turn = self.user_interrupt = None
                     self.last_turn = None
                     self.gateway_blocked = self.goal_limited = False
-                    self.model = self.effort = None
+                    super().__init__()
                 if method == "thread/goal/set":
                     self.goal_thread = thread_id
         if (
@@ -342,6 +343,7 @@ class TurnEvents:
             and isinstance(params, dict)
             and params.get("threadId") == self.active[0]
             and isinstance(params.get("turnId"), str)
+            and (self.last_turn is None or params["turnId"] == self.last_turn)
         ):
             self.user_interrupt = params["turnId"]
         active_turn_request = (
@@ -350,12 +352,18 @@ class TurnEvents:
             and isinstance(params, dict)
             and params.get("threadId") == self.active[0]
         )
-        if active_turn_request and method == "turn/start":
-            self._model_settings(params, "effort")
+        update = method == "thread/settings/update" and self.active and thread_id == self.active[0]
+        if request_id is not None and (update or (active_turn_request and method == "turn/start")):
+            self.pending[request_id] = selection(params)
+            if method == "turn/start" and params.get("turnTrigger") == "daemon_recovery":
+                self.pending[request_id]["daemon"] = True
+            override = params.get("effort") is not None or params.get("collaborationMode")
+            if method == "turn/start" and not override:
+                self.pending[request_id].pop("effort", None)
         if self.observe_only and active_turn_request and method == "turn/start" and self.rotating:
             self.rotating = self.workspace_blocked = False
         if request_id is not None and (
-            active_turn_request
+            active_turn_request or update
             or method in ("thread/start", "thread/resume", "thread/fork", "account/rateLimits/read")
         ):
             self.requests[request_id] = (method, thread_id, self.selection)
@@ -371,6 +379,24 @@ class TurnEvents:
             return None
         result = message.get("result")
         request, owner, sequence = self.requests.pop(message.get("id"), (None, None, 0))
+        selected = self.pending.get(message.get("id"))
+        reply_turn = result.get("turn") if isinstance(result, dict) else None
+        if (
+            selected is not None and self.active and owner == self.active[0]
+            and sequence == self.bound_at and isinstance(result, dict)
+            and (
+                request == "thread/settings/update"
+                or (
+                    isinstance(reply_turn, dict) and isinstance(reply_turn.get("id"), str)
+                    and self.running_turn in (None, reply_turn["id"])
+                )
+            )
+        ):
+            self.settings(selected, message["id"])
+            if selected.get("daemon") and self.running_turn:
+                self.daemon_turn = self.running_turn
+        else:
+            self.pending.pop(message.get("id"), None)
         if request in ("thread/start", "thread/resume", "thread/fork") and isinstance(result, dict):
             thread = result.get("thread")
             if (
@@ -387,16 +413,17 @@ class TurnEvents:
                         self.bound_at = sequence
                         if self.active is None or self.active[0] != tid:
                             self.goal_thread = None
-                            self.model = self.effort = None
+                            super().__init__()
                             self.running_turn = self.user_interrupt = None
                             self.last_turn = None
                             self.gateway_blocked = self.goal_limited = False
                         self.active = (tid, Path(cwd))
-                        self._model_settings(result, "reasoningEffort")
+                        self.settings(selection(result, "reasoningEffort"))
                         if self.running_turn is None:
                             for turn in reversed(thread.get("turns") or []):
                                 if isinstance(turn, dict) and turn.get("status") == "inProgress":
-                                    self.running_turn = turn.get("id")
+                                    self.running_turn = self.last_turn = turn.get("id")
+                                    self.turn_metadata(turn, new=True)
                                     break
 
         if (
@@ -406,7 +433,7 @@ class TurnEvents:
             and params.get("threadId") == self.active[0]
             and isinstance(params.get("threadSettings"), dict)
         ):
-            self._model_settings(params["threadSettings"], "effort")
+            self.settings(selection(params["threadSettings"]))
 
         if (
             request == "turn/start" and isinstance(result, dict)
@@ -415,6 +442,9 @@ class TurnEvents:
         ):
             turn = result.get("turn")
             if isinstance(turn, dict) and turn.get("status") == "inProgress" and isinstance(turn.get("id"), str):
+                self.turn_metadata(turn, new=True)
+                if selected and selected.get("daemon"):
+                    self.daemon_turn = turn["id"]
                 self.running_turn = turn["id"]
                 self.last_turn = turn["id"]
                 self.gateway_blocked = self.goal_limited = False
@@ -428,13 +458,12 @@ class TurnEvents:
             if sequence == self.bound_at and _gateway_error(rpc_error):
                 self._block_gateway()
                 return None
-            if _quota_error(rpc_error):
+            if sequence == self.bound_at and _quota_error(rpc_error):
                 self.rotating = self.withhold = True
-                return QuotaFailure(
+                return self._failure(
                     *self.active,
                     recovery_time(str(rpc_error.get("message") or ""), observed),
                     workspace=_workspace_error(rpc_error.get("message")),
-                    model=self.model, effort=self.effort,
                 )
 
         read_stop = (
@@ -448,7 +477,7 @@ class TurnEvents:
             self.withhold = self.active is not None and notification_stop
         if self.workspace_blocked and self.active is not None and self.running_turn is None:
             self.rotating = True
-            return QuotaFailure(*self.active, None, workspace=True, model=self.model, effort=self.effort)
+            return self._failure(*self.active, None, workspace=True)
         if notification_stop or read_stop:
             return None
 
@@ -471,7 +500,7 @@ class TurnEvents:
                         self.goal_limited = True
                     else:
                         self.rotating = True
-                        return QuotaFailure(*self.active, None, model=self.model, effort=self.effort)
+                        return self._failure(*self.active, None)
                 elif goal.get("status") in ("complete", "paused", "blocked"):
                     self.goal_thread = None
                     self.goal_limited = False
@@ -481,14 +510,17 @@ class TurnEvents:
         error = params.get("error")
         turn = params.get("turn")
         if method == "turn/started" and isinstance(turn, dict) and isinstance(turn.get("id"), str):
+            self.turn_metadata(turn, new=turn["id"] != self.last_turn)
             if turn["id"] != self.last_turn:
                 self.gateway_blocked = self.goal_limited = False
             self.running_turn = turn["id"]
             self.last_turn = turn["id"]
             return None
-        if method in ("error", "turn/completed") and self.running_turn is not None:
+        if self.running_turn and params.get("turnId") == self.running_turn:
+            self.sleep_event(method, params.get("item"))
+        if method in ("error", "turn/completed") and self.last_turn is not None:
             reported = turn.get("id") if isinstance(turn, dict) else params.get("turnId")
-            if reported and reported != self.running_turn:
+            if reported and reported != self.last_turn:
                 return None
         if (
             method == "error" and params.get("willRetry") is False
@@ -502,17 +534,17 @@ class TurnEvents:
             if isinstance(turn_id, str):
                 self.rotating = self.withhold = True
                 text = error.get("message")
-                return QuotaFailure(
+                return self._failure(
                     *self.active, recovery_time(str(text or ""), observed),
                     workspace=self.workspace_blocked or _workspace_error(text),
                     interrupted_turn=turn_id if self.user_interrupt != turn_id else None,
-                    model=self.model, effort=self.effort,
                 )
         if method != "turn/completed" or not isinstance(turn, dict):
             return None
         turn_id = turn.get("id")
         if not isinstance(turn_id, str):
             return None
+        self.turn_metadata(turn, new=False)
         was_running = turn_id == self.running_turn
         if was_running:
             self.running_turn = None
@@ -545,12 +577,11 @@ class TurnEvents:
             if parsed is not None:
                 until = parsed
             workspace = workspace or _workspace_error(error.get("message"))
-        return QuotaFailure(
+        return self._failure(
             *self.active,
             until,
             workspace=workspace,
             interrupted_turn=turn_id if quota_failed and self.user_interrupt != turn_id else None,
-            model=self.model, effort=self.effort,
         )
 
     def _block_gateway(self) -> None:
