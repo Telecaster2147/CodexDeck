@@ -245,6 +245,8 @@ class LocalServer:
         self.child_channel: ChildRPC | None = None
         self.activity = ChildActivity()
         self.goal = ResumeGoal(resume_goal, interrupted_turn)
+        self.terminal_receipt = threading.Event()
+        self.failed_turn = None
         self.rotate = rotate
         self.daemon_socket = (
             _local_daemon_socket(Path(env["CODEX_HOME"]))
@@ -534,22 +536,18 @@ class LocalServer:
                         if isinstance(request_id, (str, int)) and ("result" in message or "error" in message):
                             cleared = goal_clears.pop(request_id, None)
                             result = message.get("result")
-                            if request_id in thread_open_requests:
-                                thread_open_requests.discard(request_id)
-                                thread = result.get("thread") if isinstance(result, dict) else None
-                                if (
-                                    self.on_thread_opened is not None
-                                    and isinstance(thread, dict)
-                                    and thread.get("id")
-                                    and (not self.reconnecting or thread["id"] == self.resume_thread)
-                                ):
-                                    callback, self.on_thread_opened = self.on_thread_opened, None
-                                    callback()
                             if cleared and isinstance(result, dict) and result.get("cleared") is True:
                                 self.sync_cleared_goal(cleared)
                         previous_thread = events.active
                         gateway_blocked = events.gateway_blocked
                         failure = events.server(message, datetime.now())
+                        if failure and failure.effort == "persistent" and failure.interrupted_turn:
+                            self.failed_turn = (failure.thread_id, failure.interrupted_turn)
+                        if self.failed_turn and message.get("method") == "turn/completed":
+                            terminal = message.get("params")
+                            if isinstance(terminal, dict) and isinstance(terminal.get("turn"), dict):
+                                if (terminal.get("threadId"), terminal["turn"].get("id")) == self.failed_turn:
+                                    self.terminal_receipt.set()
                         if not gateway_blocked and events.gateway_blocked and self.env.get("CODEX_HOME"):
                             log_note(
                                 Path(self.env["CODEX_HOME"]),
@@ -567,8 +565,21 @@ class LocalServer:
                                 log_note(Path(self.env["CODEX_HOME"]), f"{action} · 会话={events.active[0]}")
                         was_resumed = self.goal.resumed
                         reply, request = self.goal.server(message)
+                        if not self.goal.rejected and isinstance(request_id, (str, int)) and "result" in message:
+                            result = message["result"]
+                            if request_id in thread_open_requests:
+                                thread_open_requests.discard(request_id)
+                                thread = result.get("thread") if isinstance(result, dict) else None
+                                if (
+                                    self.on_thread_opened is not None
+                                    and isinstance(thread, dict)
+                                    and thread.get("id")
+                                    and (not self.reconnecting or thread["id"] == self.resume_thread)
+                                ):
+                                    callback, self.on_thread_opened = self.on_thread_opened, None
+                                    callback()
                         release = None
-                        if self.reconnecting and self.goal.resumed and not was_resumed:
+                        if (self.reconnecting or self.goal.coordinator) and self.goal.resumed and not was_resumed:
                             if not (events.running_turn or events.rotating or events.gateway_blocked):
                                 active = events.active[0] if events.active else None
                                 request = replay.begin(message, active)
@@ -581,7 +592,7 @@ class LocalServer:
                             release = replay.observe(message, request)
                             if release and deadline:
                                 deadline.cancel()
-                        if self.reconnecting and self.goal.rejected:
+                        if (self.reconnecting or self.goal.coordinator) and self.goal.rejected:
                             continue
                         if self.resume_thread and self.env.get("CODEX_HOME"):
                             home = Path(self.env["CODEX_HOME"])
@@ -675,6 +686,8 @@ class LocalServer:
                         workspace=bool(observed and observed.workspace),
                         interrupted_turn=turn, pause=running_goal.proof(active[0], turn),
                         model=events.model, effort=events.effort,
+                        sleeping=events.sleeping, root_turn_id=events.root_turn_id,
+                        permissions=dict(events.permissions) if events.effort == "persistent" else None,
                     ))
                     source = "回合日志" if observed else "Goal 数据库"
                     log_note(home, f"{source}确认额度耗尽 · 会话={active[0]} 回合={turn}")
@@ -924,24 +937,25 @@ def can_resume(binary: str, env: dict[str, str], failure: QuotaFailure) -> bool:
 
 
 def supports_resume_model(binary: str, env: dict[str, str], model: str, effort: str | None) -> bool:
-    """Reject an unavailable selection only when the target catalog confirms it."""
+    """Persistent needs positive evidence. Other efforts retain native fallback."""
+    unknown = effort != "persistent"
     try:
         with probe_session(binary, env, 5, quiet=True) as request:
             if request is None:
-                return True
+                return unknown
             params: dict = {"limit": 100, "includeHidden": True}
             for number in range(2, 12):
                 result = request(number, "model/list", params)
                 catalog = result.get("data")
                 if not isinstance(catalog, list) or not catalog:
-                    return True
+                    return unknown
                 for item in catalog:
                     if not isinstance(item, dict) or item.get("model") != model:
                         continue
                     efforts = item.get("supportedReasoningEfforts")
-                    return effort is None or not isinstance(efforts, list) or any(
+                    return effort is None or (unknown and not isinstance(efforts, list)) or any(
                         isinstance(option, dict) and option.get("reasoningEffort") == effort
-                        for option in efforts
+                        for option in (efforts if isinstance(efforts, list) else [])
                     )
                 cursor = result.get("nextCursor")
                 if not cursor:
@@ -949,7 +963,7 @@ def supports_resume_model(binary: str, env: dict[str, str], model: str, effort: 
                 params["cursor"] = cursor
     except (OSError, WebSocketException):
         pass
-    return True
+    return unknown
 
 
 def read_status_reset(binary: str, env: dict[str, str], *, workspace: bool = True) -> int | None:

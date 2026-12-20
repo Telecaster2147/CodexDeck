@@ -53,6 +53,8 @@ from .project_trust import (
 from .quota import refresh_rotation_quota, run_quota
 from .quota_events import QuotaFailure, logged_account_quota, read_exit_quota
 from .quota_recheck import pending_rechecks, recheck_expired, schedule_expired_recheck
+from .recovery_policy import load_policy
+from .resume_coordinator import ResumeCoordinator
 from .rotation import ROTATION_OVERRIDES, RotationState, rotation_blocker
 from .rotation_window import RotationWindow
 from .show import home_indicator, run_list, run_show
@@ -129,6 +131,7 @@ def _run_session(
     resume_model: tuple[str, str | None] | None = None,
     child_report: Review | None = None,
     pause: QuotaPause | None = None,
+    coordinator: ResumeCoordinator | None = None,
     window: RotationWindow | None = None,
 ) -> tuple[int, QuotaFailure | None]:
     reconnect = window is not None and window.process is not None
@@ -223,10 +226,13 @@ def _run_session(
             socket,
             bridge,
         ):
+            if coordinator:
+                bridge.goal.coordinator = coordinator
             if (rotate and pause and resume_goal == pause.thread and interrupted_turn == pause.turn
                     and trust_source == pause.source):
                 bridge.goal.pause_check = partial(pause.matches, home)
-            if rotate and resume_goal and trust_source is not None and trust_source != home:
+            if (rotate and resume_goal and trust_source is not None and trust_source != home
+                    and load_policy().review_children):
                 bridge.goal.handoff_summary = child_report.text if child_report else ""
                 bridge.handoff = Handoff(
                     trust_source, home, resume_goal,
@@ -263,12 +269,15 @@ def _run_session(
                     log_note(home, f"{action} · 会话={resume_goal} PID={frontend.pid}")
                 handlers[signal.SIGINT] = signal.signal(signal.SIGINT, signal.SIG_IGN)
                 while rotate:
-                    if reconnect and bridge.goal.rejected and frontend.poll() is None:
-                        retaining = True
+                    if (reconnect or coordinator) and bridge.goal.rejected and frontend.poll() is None:
+                        retaining = reconnect
                         raise ResumeRejected(resume_goal)
                     try:
                         failure = bridge.failures.get(timeout=0.15)
-                        reviewed = bridge.collect_children(failure)
+                        # Final errors can precede durable turn completion on the source.
+                        if failure.effort == "persistent" and failure.interrupted_turn:
+                            bridge.terminal_receipt.wait(3)
+                        reviewed = bridge.collect_children(failure) if load_policy().review_children else failure
                         if window is not None and bridge.recoverable and frontend.poll() is None:
                             window.retain(frontend, guard, terminal, handlers[signal.SIGINT])
                             retaining = True
@@ -308,6 +317,9 @@ def _run_session(
                     failure = QuotaFailure(
                         *events.active, observed.until, workspace=observed.workspace,
                         interrupted_turn=events.last_turn, model=events.model, effort=events.effort,
+                        sleeping=getattr(events, "sleeping", False),
+                        root_turn_id=getattr(events, "root_turn_id", None),
+                        permissions=getattr(events, "permissions", None),
                     )
                     bridge.failures.put(failure)
         if not rotate:
@@ -596,6 +608,8 @@ def _rotate(real_codex, args, current, group, window):
     interrupted_turn = None
     resume_model = None
     child_report = None
+    coordinator = None
+    permissions = {}
     while True:
         home = home_path(current)
         tried.add(current)
@@ -614,6 +628,7 @@ def _rotate(real_codex, args, current, group, window):
                     partial(_save_rotated_home, current, home) if trust_source is not None else None
                 ),
                 resume_model=resume_model,
+                **({"coordinator": coordinator} if coordinator else {}),
                 **({"window": window} if window is not None else {}),
                 **({"child_report": child_report} if child_report and child_report.text else {}),
                 **({"pause": failure.pause} if failure and failure.pause else {}),
@@ -629,9 +644,9 @@ def _rotate(real_codex, args, current, group, window):
             if quota_failure is None:
                 _record_exit_quota(real_codex, state, current, home, started_ns)
                 return code
-            if quota_failure.interrupted_turn or resume_goal != quota_failure.thread_id:
-                interrupted_turn = quota_failure.interrupted_turn
+            interrupted_turn = quota_failure.interrupted_turn
             failure, source = quota_failure, home
+            permissions = getattr(failure, "permissions", None)
             child_report = failure.children
             _mark_exhausted(
                 state, current, home, failure.until, workspace=failure.workspace,
@@ -639,6 +654,17 @@ def _rotate(real_codex, args, current, group, window):
             )
 
         assert failure is not None
+        policy = load_policy(state.path.parent)
+        persistent = failure.effort == "persistent"
+        if persistent and (not policy.resume_persistent or failure.sleeping or not interrupted_turn):
+            from .recovery_receipts import record
+
+            record(failure.thread_id, "manual")
+            if window:
+                window.close()
+            print(f"[codex-auto] Persistent 已停止自动续接，请核对任务后手动恢复 {failure.thread_id}。",
+                  file=sys.stderr)
+            return RESUME_FAILED
         sync_preferences(state.path.parent)
         members = state.groups.get(group, [])
         if current not in members:
@@ -667,9 +693,25 @@ def _rotate(real_codex, args, current, group, window):
             tried.add(target)
             destination = home_path(target)
             resume = None
+            coordinator = None
+            chosen = None
+            if persistent:
+                if failure.model and supports_resume_model(
+                    real_codex, _child_env(destination), failure.model, "persistent"
+                ):
+                    chosen = (failure.model, "persistent")
+                elif not policy.allow_downgrade:
+                    log_note(destination, "无法确认目标支持原模型的 Persistent，跳过")
+                    resume_failures.add(target)
+                    continue
+                coordinator = ResumeCoordinator(
+                    failure.thread_id, interrupted_turn, failure.model, policy,
+                    sleeping=failure.sleeping, root=failure.root_turn_id,
+                    cwd=failure.cwd, permissions=permissions,
+                )
             try:
                 resume = _resume_args(failure, source, destination)
-                if resume and source != destination and child_report is None:
+                if resume and source != destination and child_report is None and policy.review_children:
                     # The TUI may have already exited. Never infer liveness from disk.
                     child_report = review_now(source, failure.thread_id, None, None)
                 ready = resume is not None and _prepare_resume(
@@ -693,9 +735,12 @@ def _rotate(real_codex, args, current, group, window):
                 resume_failures.add(target)
                 continue
             live = window is not None and window.process is not None
-            resume_model = _compatible_model(
-                real_codex, destination, failure.model, failure.effort, **({"quiet": True} if live else {}),
-            )
+            resume_model = chosen
+            if not persistent and policy.preserve_model:
+                resume_model = _compatible_model(
+                    real_codex, destination, failure.model, failure.effort,
+                    **({"quiet": True} if live else {}),
+                )
             trust_source = source
             if live:
                 log_note(destination, f"保留原窗口，切换后端 · 会话={failure.thread_id}")
