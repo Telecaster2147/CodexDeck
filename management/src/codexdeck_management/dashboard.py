@@ -74,11 +74,17 @@ def _managed(process) -> str:
 
 
 def _extract_quota_badge(summary: str, lang: str) -> str:
-    match = re.search(r"5h\s+(\S+)", summary)
-    if match:
-        group = summary.partition(" · ")[0]
-        prefix = f"{group[:12]} · " if " · " in summary else ""
-        return f"{prefix}5h {match.group(1)}"
+    group, *fields = summary.split(" · ")
+    short = next((field for field in fields if field.startswith("5h ")), "")
+    week_label = "Week" if lang == "en" else "周"
+    week = next((field for field in fields if field.startswith(f"{week_label} ")), "")
+    quota = short or week
+    if week and (short.endswith((" N/A", " 不适用")) or (
+        week.endswith("%") and not short.endswith("%")
+    )):
+        quota = week
+    if quota:
+        return f"{group[:12]} · {quota}"
     return SHELL[lang]["quota_na"]
 
 
@@ -86,10 +92,19 @@ def _should_show_quota_badge() -> bool:
     view = panel_data.read_quota(directory=panel_data.AUTO_DIR)
     if view.issue:
         return True
-    return not (len(view.rows) <= 1 and view.group is None and view.short.remaining is None)
+    return (
+        len(view.rows) > 1 or view.group is not None
+        or view.short.remaining is not None or view.week.remaining is not None
+    )
 
 
 class Dashboard(CodexDeckApp):
+    @staticmethod
+    def recovery_label(thread_id, language):
+        from codex_auto.recovery_receipts import recovery_label
+
+        return recovery_label(thread_id, language)
+
     CSS_PATH = [
         Path(textual_app.__file__).with_name("codexdeck.tcss"),
         *sorted(HERE.glob("*.tcss")),
@@ -290,14 +305,10 @@ class Dashboard(CodexDeckApp):
                 )
                 capsule = f"{metrics} · {quota_badge}" if quota_badge else metrics
             elif width >= 74:
+                prefix = strings["metrics_quota"].format(sessions=session_count, pending=pending)
                 if quota_badge:
-                    capsule = strings["metrics_quota"].format(
-                        sessions=session_count, pending=pending, short=quota_badge.split("5h ")[-1]
-                    )
+                    capsule = f"{quota_badge.rsplit(' · ', 1)[-1]} · {prefix}"
                 else:
-                    prefix = strings["metrics_quota"].partition(" · 5h")[0].format(
-                        sessions=session_count, pending=pending
-                    )
                     err_label = "异常" if lang == "zh" else "Err"
                     capsule = f"{prefix} · {err_label} {issues}"
             else:

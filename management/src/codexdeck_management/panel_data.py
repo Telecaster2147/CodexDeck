@@ -56,6 +56,7 @@ _STATUS_EN = {
     "工作区额度受限": "Workspace quota restricted",
     "本轮已确认唤醒": "Wake already confirmed for this window",
     "本轮 5h 已有用量": "Current 5h window already in use",
+    "无 5h 额度窗口": "No 5h quota window",
     "额度窗口信息不足": "Incomplete quota window data",
     "其他额度限制或服务拒绝": "Other quota limit or access denied",
     "未确认新的满额 5h 窗口": "No new full 5h window confirmed",
@@ -278,14 +279,20 @@ def percent(value: int | None, *, stale: bool = False) -> str:
 
 
 def _window_total(label: str, total: QuotaTotal, counts: bool, lang: str = "zh") -> str:
-    unknown = "unknown" if norm_lang(lang) == "en" else "未知"
+    en = norm_lang(lang) == "en"
+    unknown = "unknown" if en else "未知"
+    applicable = total.total - total.not_applicable
+    if total.not_applicable and not applicable:
+        return f"{label} N/A" if en else f"{label} 不适用"
     amount = f"{total.remaining}%" if total.remaining is not None else unknown
     if not counts:
         return f"{label} {amount}"
+    excluded = ""
+    if total.not_applicable:
+        excluded = f" · {total.not_applicable} N/A" if en else f" · {total.not_applicable} 不适用"
     return (
-        f"{label} {amount} ({total.confirmed}/{total.total})"
-        if norm_lang(lang) == "en"
-        else f"{label} {amount}（{total.confirmed}/{total.total}）"
+        f"{label} {amount} ({total.confirmed}/{applicable}{excluded})"
+        if en else f"{label} {amount}（{total.confirmed}/{applicable}{excluded}）"
     )
 
 

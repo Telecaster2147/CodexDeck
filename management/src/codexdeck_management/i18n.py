@@ -25,7 +25,7 @@ SHELL = {
     "zh": {
         "brand": "CODEXDECK",
         "metrics_wide": "会话 {sessions}  待处理 {pending}  异常 {issues}",
-        "metrics_quota": "会话 {sessions} · 待 {pending} · 5h {short}",
+        "metrics_quota": "会话 {sessions} · 待 {pending}",
         "metrics_narrow": "会{sessions} 待{pending} 异{issues}",
         "quota_na": "5h —",
         "summary_fallback": "本地额度状态不可用 · F2 检查",
@@ -57,7 +57,7 @@ SHELL = {
     "en": {
         "brand": "CODEXDECK",
         "metrics_wide": "Sessions {sessions}  Pending {pending}  Issues {issues}",
-        "metrics_quota": "Sess {sessions} · Pend {pending} · 5h {short}",
+        "metrics_quota": "Sess {sessions} · Pend {pending}",
         "metrics_narrow": "S{sessions} P{pending} !{issues}",
         "quota_na": "5h —",
         "summary_fallback": "Local quota unavailable · check F2",

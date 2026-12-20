@@ -111,6 +111,11 @@ class QuotaDetailMixin:
             if self._show_bars
             else Text(percent(week, stale=week_stale), style=week_style, justify="right")
         )
+        absent = "N/A" if lang == "en" else "无"
+        if row.short_applicable is False:
+            short_cell = Text(absent, style="dim", justify="right")
+        if row.week_applicable is False:
+            week_cell = Text(absent, style="dim", justify="right")
         return (
             name_cell,
             Text(translate_status(raw_status, lang), style=s_style, overflow="ellipsis", no_wrap=True),
@@ -154,8 +159,24 @@ class QuotaDetailMixin:
         week_style = self._semantic_style(quota_style(
             week, stale=week_stale, in_scope=not outside,
         ))
+        absent = "N/A" if en else "不适用"
         short_reset = timestamp_label(row.short_reset, lang)
         week_reset = timestamp_label(row.week_reset, lang)
+        if row.short_applicable is False:
+            short_reset = absent
+        if row.week_applicable is False:
+            week_reset = absent
+        other_details = []
+        for window in row.other_windows:
+            value = window.remaining
+            if stale and value is None:
+                value = window.previous_remaining
+            label = window.label if window.minutes is not None else ("Window ?" if en else "未知时长")
+            reset = timestamp_label(window.reset, lang)
+            other_details.append(
+                f"{label} {percent(value, stale=failed or window.remaining is None)} · "
+                f"{'reset' if en else '重置'} {reset}"
+            )
 
         def safe(value: str) -> str:
             return operator_text(redact_sensitive(value), max_cells=240)
@@ -177,16 +198,24 @@ class QuotaDetailMixin:
             track_style = self._track_style()
             out.append("\n")
             out.append("5h    " if en else "5h  ", style="dim")
-            out.append_text(subcell_bar(
-                short, track_width=8, style=short_style, track_style=track_style, stale=short_stale,
-            ))
-            out.append(safe(f"  ·  reset {short_reset}" if en else f"  ·  5h 重置 {short_reset}"), style="dim")
+            if row.short_applicable is False:
+                out.append(absent, style="dim")
+            else:
+                out.append_text(subcell_bar(
+                    short, track_width=8, style=short_style, track_style=track_style, stale=short_stale,
+                ))
+                out.append(safe(f"  ·  reset {short_reset}" if en else f"  ·  5h 重置 {short_reset}"), style="dim")
             out.append("\n")
             out.append("Week  " if en else "周  ", style="dim")
-            out.append_text(subcell_bar(
-                week, track_width=8, style=week_style, track_style=track_style, stale=week_stale,
-            ))
-            out.append(safe(f"  ·  reset {week_reset}" if en else f"  ·  周 重置 {week_reset}"), style="dim")
+            if row.week_applicable is False:
+                out.append(absent, style="dim")
+            else:
+                out.append_text(subcell_bar(
+                    week, track_width=8, style=week_style, track_style=track_style, stale=week_stale,
+                ))
+                out.append(safe(f"  ·  reset {week_reset}" if en else f"  ·  周 重置 {week_reset}"), style="dim")
+            for detail in other_details:
+                out.append("\n" + safe(detail), style="dim")
             meta: list[str] = []
             if row.checked_at is not None:
                 lbl = ("Stale" if stale else "Checked") if en else ("旧值" if stale else "读取")
@@ -208,6 +237,8 @@ class QuotaDetailMixin:
             if en
             else f"5h 重置 {short_reset} · 周 重置 {week_reset}"
         )
+        if other_details:
+            windows += " · " + " · ".join(other_details)
         if row.checked_at is not None:
             lbl = ("Stale" if stale else "Checked") if en else ("旧值" if stale else "读取")
             windows += f" · {lbl} {timestamp_label(row.checked_at, lang)}"

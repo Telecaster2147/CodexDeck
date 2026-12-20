@@ -139,7 +139,7 @@ for line in sys.stdin:
     assert runner.main(["quota"]) == 1
     assert scheduled == [".codex", "green"]
     panel = capsys.readouterr().out
-    expected_total = "剩余额度合计 · 5h 100%（1/2） · 周 80%（1/2）"
+    expected_total = "剩余额度合计 · 5h 100%（1/2） · 周 80%（1/1 · 1 不适用）"
     assert panel.count(expected_total) == 1
     assert "上次合计" in panel and panel.count("上次额度查询") == 1
     assert "全部 Home · 已确认 8/9" in panel
@@ -156,7 +156,7 @@ for line in sys.stdin:
     assert "周刷新 " in rows["green"]
     assert "5h 剩 100% · 周 剩 80%" in rows["green"]
     assert "5h 剩 0%" in rows["fresh"] and "周 剩" not in rows["fresh"]
-    assert "周 剩 80%" in rows["clear"] and "5h 剩" not in rows["clear"]
+    assert "周 剩 80%" in rows["clear"] and "5h 不适用" in rows["clear"]
     assert "剩" not in rows["broken"]
     assert "标记变更 6 · 未确认 1" in panel
     state = RotationState(tmp_path)

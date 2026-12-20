@@ -68,8 +68,13 @@ def quota_query_status(directory: Path) -> str:
 def render_quota_totals(view: QuotaView, *, label: str = "剩余额度合计") -> str:
     parts = [label]
     for period, total in (("5h", view.short), ("周", view.week)):
+        applicable = total.total - total.not_applicable
         remaining = "未知" if total.remaining is None else f"{total.remaining}%"
-        parts.append(f"{period} {remaining}（{total.confirmed}/{total.total}）")
+        if total.not_applicable and not applicable:
+            parts.append(f"{period} 不适用")
+        else:
+            excluded = f" · {total.not_applicable} 不适用" if total.not_applicable else ""
+            parts.append(f"{period} {remaining}（{total.confirmed}/{applicable}{excluded}）")
     if view.group:
         parts.append(f"组 {view.group}")
     if not view.rotation_enabled:
@@ -98,6 +103,18 @@ def format_quota_row(
     for label, remaining in zip(("5h", "周"), windows, strict=True):
         if remaining is not None:
             parts.append(f"{label} 剩 {remaining}%")
+    for period, applicable in (("5h", row.short_applicable), ("周", row.week_applicable)):
+        if applicable is False:
+            parts.append(f"{period} 不适用")
+    for window in row.other_windows:
+        remaining = window.remaining if confirmed else window.previous_remaining
+        if remaining is not None:
+            if window.reset is not None and window.reset > now and confirmed:
+                stamp = datetime.fromtimestamp(window.reset).astimezone().strftime("%m-%d %H:%M %Z")
+                parts.append(f"{window.label} 刷新 {stamp}")
+            parts.append(f"{window.label} 剩 {remaining}%")
+        else:
+            parts.append(f"{window.label} 未知")
     if not confirmed and row.checked_at is not None:
         stamp = datetime.fromtimestamp(row.checked_at).astimezone().strftime("%m-%d %H:%M %Z")
         parts.append(f"旧值 · {stamp}")
@@ -139,6 +156,7 @@ def show_config(
     home: Path, state: RotationState | None = None, *, versions: bool = False,
 ) -> None:
     from .config_sync import preferences
+    from .recovery_policy import rows as recovery_rows
 
     cfg, _, _ = parse_wrapper_args([])
     state = state or RotationState()
@@ -172,6 +190,7 @@ def show_config(
         ("自动会话同步", status_label(state.path.parent)),
         ("自动配置同步", "开启" if sync_enabled else "关闭"),
         ("同步配置组", ", ".join(sync_groups)),
+        *((label, value) for _, label, value in recovery_rows(state.path.parent)),
         ("自动切号开关", "开启" if cfg["account_switch"] else "关闭"),
         ("轮换状态", f"未启用（{blocker}）" if blocker else "就绪（本地交互会话）"),
         ("轮换组", view.issue or group or "未选择"),

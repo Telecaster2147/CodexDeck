@@ -645,6 +645,21 @@ def test_single_home_top_bar_declutter_and_multi_home_restore(tmp_path, monkeypa
             await pilot.pause()
             assert "5h 75%" in str(app_known.query_one("#deck-count", Static).content)
 
+        (tmp_path / "state" / "home-wake.json").write_text(json.dumps({
+            ".codex": {"status": {"short": None, "week": {"reset": reset, "used": 10},
+                                  "incomplete": False}},
+        }))
+        app_week = dashboard.Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app_week.run_test(size=(120, 30)) as pilot:
+            for width in (120, 84):
+                await pilot.resize_terminal(width, 30)
+                await pilot.pause()
+                app_week._summary_at = 0
+                app_week._show_progress()
+                await pilot.pause()
+                capsule = str(app_week.query_one("#deck-count", Static).content)
+                assert "周 90%" in capsule and "5h" not in capsule
+
         # Multi-Home shows quota badge even without a group or when quota is unknown.
         (tmp_path / "state" / "home-wake.json").unlink()
         create_home("work")
