@@ -152,7 +152,7 @@ class DoctorTests(unittest.TestCase):
         self.assertNotIn("threads: yes", text)
         self.assertNotIn("turn_timing: direct", text)
         self.assertIn("future_event: 2", text)
-        self.assertIn("observed=0.145.0; validated=0.144,0.145", text)
+        self.assertIn("observed=0.145.0; validated=0.177,0.179", text)
         report = doctor_dict(snapshot)
         self.assertEqual(report["observer_status"], "healthy")
         self.assertEqual(report["compatibility_signals"][0]["code"], "PROTOCOL_UNKNOWN")
@@ -210,7 +210,7 @@ class DoctorTests(unittest.TestCase):
             "unobserved",
         )
         compatibility = report["instances"][0]["protocol_compatibility"]
-        self.assertEqual(compatibility["supported_codex_releases"], ["0.144", "0.145"])
+        self.assertEqual(compatibility["supported_codex_releases"], ["0.177", "0.179"])
         self.assertEqual(compatibility["observed_codex_versions"], {})
         self.assertEqual(compatibility["unknown_family_summary"]["total"], 0)
         self.assertEqual(

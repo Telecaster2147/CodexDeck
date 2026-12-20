@@ -8,51 +8,53 @@
   },
   "supported_releases": [
     {
-      "minor": "0.144",
+      "minor": "0.177",
       "observed_versions": [
-        "0.144.3",
-        "0.144.5",
-        "0.144.6"
+        "0.177.4"
       ],
-      "rollout": "compatibility/0.144/rollout.jsonl",
-      "sqlite": "compatibility/0.144/sqlite_schema.json",
-      "logs": "compatibility/0.144/structured_logs.jsonl",
+      "rollout": "compatibility/0.177/rollout.jsonl",
+      "sqlite": "compatibility/0.177/sqlite_schema.json",
+      "logs": "compatibility/0.177/structured_logs.jsonl",
       "channel": "previous",
-      "last_observed_on": "2026-07-26",
+      "last_observed_on": "2026-12-20",
       "semantic_scope": [
         "rollout",
         "sqlite",
         "structured_logs",
         "terminal"
       ],
-      "deletion_condition": "Remove when a newer validated current/previous pair replaces 0.144 fixtures."
+      "deletion_condition": "Keep fixtures for historical replay when they leave the rolling window.",
+      "expected_lifecycle": "COMPLETED",
+      "expected_log_event": "RESPONSE_STARTED"
     },
     {
-      "minor": "0.145",
+      "minor": "0.179",
       "observed_versions": [
-        "0.145.0"
+        "0.179.0"
       ],
-      "rollout": "compatibility/0.145/rollout.jsonl",
-      "sqlite": "compatibility/0.145/sqlite_schema.json",
-      "logs": "compatibility/0.145/structured_logs.jsonl",
+      "rollout": "compatibility/0.179/rollout.jsonl",
+      "sqlite": "compatibility/0.179/sqlite_schema.json",
+      "logs": "compatibility/0.179/structured_logs.jsonl",
       "channel": "current",
-      "last_observed_on": "2026-07-26",
+      "last_observed_on": "2026-12-20",
       "semantic_scope": [
         "rollout",
         "sqlite",
         "structured_logs",
         "terminal"
       ],
-      "deletion_condition": "Move to previous when the next minor has equivalent anonymous fixture coverage."
+      "deletion_condition": "Keep fixtures for historical replay when they leave the rolling window.",
+      "expected_lifecycle": "FAILED",
+      "expected_log_event": "RESPONSE_STARTED"
     }
   ],
   "handlers": [
     {
       "handler_id": "event_msg.lifecycle",
       "source": "rollout:event_msg",
-      "fixture": "replay_lifecycle_terminal.jsonl",
-      "last_observed_version": "0.145.0",
-      "last_observed_on": "2026-07-26",
+      "fixture": "compatibility/0.179/rollout.jsonl",
+      "last_observed_version": "0.179.0",
+      "last_observed_on": "2026-12-20",
       "semantics": "lifecycle",
       "diagnostic_only": false
     },
@@ -109,6 +111,48 @@
       "last_observed_on": "2026-07-26",
       "semantics": "diagnostic and confidence degradation",
       "diagnostic_only": true
+    }
+  ],
+  "historical_releases": [
+    {
+      "minor": "0.144",
+      "observed_versions": [
+        "0.144.3",
+        "0.144.5",
+        "0.144.6"
+      ],
+      "rollout": "compatibility/0.144/rollout.jsonl",
+      "sqlite": "compatibility/0.144/sqlite_schema.json",
+      "logs": "compatibility/0.144/structured_logs.jsonl",
+      "channel": "historical",
+      "last_observed_on": "2026-07-26",
+      "semantic_scope": [
+        "rollout",
+        "sqlite",
+        "structured_logs",
+        "terminal"
+      ],
+      "expected_lifecycle": "COMPLETED",
+      "expected_log_event": "RECONNECTING"
+    },
+    {
+      "minor": "0.145",
+      "observed_versions": [
+        "0.145.0"
+      ],
+      "rollout": "compatibility/0.145/rollout.jsonl",
+      "sqlite": "compatibility/0.145/sqlite_schema.json",
+      "logs": "compatibility/0.145/structured_logs.jsonl",
+      "channel": "historical",
+      "last_observed_on": "2026-07-26",
+      "semantic_scope": [
+        "rollout",
+        "sqlite",
+        "structured_logs",
+        "terminal"
+      ],
+      "expected_lifecycle": "COMPLETED",
+      "expected_log_event": "RECONNECTING"
     }
   ]
 }

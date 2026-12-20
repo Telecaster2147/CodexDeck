@@ -20,20 +20,20 @@ class CompatibilityRelease:
 
 VALIDATED_CODEX_RELEASES = (
     CompatibilityRelease(
-        "0.144",
+        "0.177",
         "previous",
-        ("0.144.3", "0.144.5", "0.144.6"),
-        "2026-07-26",
+        ("0.177.4",),
+        "2026-12-20",
         ("rollout", "sqlite", "structured_logs", "terminal"),
-        "Remove when a newer validated current/previous pair replaces 0.144 fixtures.",
+        "Keep fixtures for historical replay when they leave the rolling window.",
     ),
     CompatibilityRelease(
-        "0.145",
+        "0.179",
         "current",
-        ("0.145.0",),
-        "2026-07-26",
+        ("0.179.0",),
+        "2026-12-20",
         ("rollout", "sqlite", "structured_logs", "terminal"),
-        "Move to previous when the next minor has equivalent anonymous fixture coverage.",
+        "Keep fixtures for historical replay when they leave the rolling window.",
     ),
 )
 SUPPORTED_CODEX_RELEASES = tuple(release.minor for release in VALIDATED_CODEX_RELEASES)
@@ -55,9 +55,9 @@ COMPATIBILITY_HANDLERS = (
     CompatibilityHandler(
         "event_msg.lifecycle",
         "rollout:event_msg",
-        "replay_lifecycle_terminal.jsonl",
-        "0.145.0",
-        "2026-07-26",
+        "compatibility/0.179/rollout.jsonl",
+        "0.179.0",
+        "2026-12-20",
         "lifecycle",
         False,
         "Remove after two supported Codex minor lines emit no covered event_msg lifecycle shape.",
