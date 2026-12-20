@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from uuid import uuid4
 
-from .recovery_receipts import record
+from .recovery_receipts import claim, record
 from .resume_coordinator import ResumeCoordinator
 
 
@@ -13,6 +13,7 @@ class ResumeGoal:
     """Resume a quota-limited Goal or continue a confirmed interrupted turn."""
 
     def __init__(self, thread_id: str | None, interrupted_turn: str | None = None):
+        self.automatic = False
         self.coordinator: ResumeCoordinator | None = None
         self.thread_id = thread_id
         self.interrupted_turn = interrupted_turn
@@ -176,6 +177,9 @@ class ResumeGoal:
                         return paused, None
                 if gate and not gate.authorize(latest):
                     return paused, None
+                if self.automatic and not gate and not claim(thread_id, self.interrupted_turn):
+                    record(thread_id, "manual")
+                    return paused, None
                 if paused is not None:
                     return self._activate(thread_id, paused)
                 self.reminder_thread = thread_id
@@ -237,11 +241,11 @@ class ResumeGoal:
         if isinstance(goal, dict) and goal.get("threadId") == thread_id:
             if gate:
                 gate.goal_seen = True
-            if gate and goal.get("status") == "complete":
+            if (gate or self.automatic) and goal.get("status") == "complete":
                 self.thread_id = None
                 return message, None
             if goal.get("status") == "usageLimited":
-                if not gate:
+                if not gate and not self.automatic:
                     return self._activate(thread_id, message)
                 if self.idle and self.interrupted_turn:
                     self.pending_pause = message

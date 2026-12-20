@@ -9,8 +9,9 @@ import time
 from contextlib import closing
 from hashlib import sha256
 
-from codexdeck.xdg import private_directory, state_home
+from codexdeck.xdg import private_directory
 
+from .constants import auto_directory
 from .storage import write_auto_config
 
 
@@ -19,7 +20,7 @@ def _key(*parts):
 
 
 def _directory():
-    return state_home() / "codex-auto" / "recovery"
+    return auto_directory() / "recovery"
 
 
 def claim(thread: str, turn: str) -> bool:

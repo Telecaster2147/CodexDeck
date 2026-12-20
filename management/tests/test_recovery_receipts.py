@@ -14,3 +14,9 @@ def test_separate_windows_cannot_claim_an_interruption_twice(tmp_path, monkeypat
     assert recovery_label("thread", "en") == "Continuation confirmed"
     assert not recovery_label("other", "zh")
     assert all("thread" not in str(p) for p in tmp_path.rglob("*"))
+
+
+def test_explicit_auto_state_directory_overrides_xdg(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_AUTO_DIR", str(tmp_path))
+    assert claim("thread", "turn")
+    assert (tmp_path / "recovery" / "claims.sqlite").is_file()

@@ -226,6 +226,8 @@ def _run_session(
             socket,
             bridge,
         ):
+            if rotate and resume_goal:
+                bridge.goal.automatic = True
             if coordinator:
                 bridge.goal.coordinator = coordinator
             if (rotate and pause and resume_goal == pause.thread and interrupted_turn == pause.turn
@@ -489,7 +491,11 @@ def _prepare_manual_resume(
             if warnings is not None:
                 warnings.append(f"会话 {thread_id} 的恢复前对齐未完成，请查看 codex-auto.log。")
         if not explicit_model:
-            return _compatible_model(binary, home, *_saved_resume_model(home, thread_id), quiet=True)
+            model, effort = _saved_resume_model(home, thread_id)
+            chosen = _compatible_model(binary, home, model, effort, quiet=True)
+            if effort == "persistent" and not chosen and warnings is not None:
+                warnings.append("无法确认目标模型支持 Persistent，请在继续前核对模型和推理强度。")
+            return chosen
     except (OSError, ValueError) as error:
         log_note(home, f"恢复前未能完成会话对齐 会话={raw_thread} · {type(error).__name__}")
         if warnings is not None:

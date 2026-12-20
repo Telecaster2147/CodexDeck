@@ -121,3 +121,19 @@ def test_initial_clear_without_a_goal_does_not_cancel_recovery():
     gate = resume()
     gate.goal.server({"method": "thread/goal/cleared", "params": {"threadId": "main"}})
     assert prepare(gate)["method"] == "turn/start"
+
+
+@pytest.mark.parametrize("status", [None, "usageLimited"])
+def test_ordinary_automatic_recovery_shares_claim_with_persistent(status):
+    def ordinary():
+        replay = resume()
+        replay.goal.coordinator = None
+        replay.goal.automatic = True
+        return replay
+
+    assert not prepare(ordinary(), "complete")
+    assert not prepare(ordinary(), status, id="other")
+    request = prepare(ordinary(), status)
+    assert request["method"] == ("turn/start" if status is None else "thread/goal/set")
+    assert not prepare(ordinary(), status)
+    assert not prepare(resume(), status)

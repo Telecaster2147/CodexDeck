@@ -56,6 +56,8 @@ class ResumeCoordinator:
         return self.verified
 
     def observe(self, message):
+        if self.refused:
+            return
         params = message.get("params")
         if not isinstance(params, dict) or params.get("threadId") != self.thread:
             return
