@@ -1,4 +1,4 @@
-"""Correlate a Goal pause with one observed quota-failed turn."""
+"""Check Goal state across Homes during recovery of one quota-failed turn."""
 
 import sqlite3
 import time
@@ -19,6 +19,17 @@ def _read(home: Path, thread: str):
             ).fetchone()
     except (OSError, sqlite3.Error):
         return None
+
+
+def same_completion(source: Path, target: Path, thread: str, stamp: tuple[int, int]) -> bool:
+    """Recheck both Homes after history lookup. Native snapshots omit the Goal ID."""
+    row = _read(source, thread)
+    return bool(
+        row and row[0] and row[2] == "complete"
+        and type(row[1]) is int and type(row[3]) is int
+        and (row[1] // 1000, row[3] // 1000) == stamp
+        and _read(target, thread) == row
+    )
 
 
 @dataclass(frozen=True)

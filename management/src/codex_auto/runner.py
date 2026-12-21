@@ -33,7 +33,7 @@ from .cli import (
 from .config_sync import automatic as sync_preferences
 from .config_ui import run_config, run_home_picker, save_settings
 from .constants import SESSIONS_MODULE
-from .goal_handoff import QuotaPause
+from .goal_handoff import QuotaPause, same_completion
 from .handoff import Handoff
 from .homes import DEFAULT_HOME, HOME_SETTING, active_home, home_label, home_path, list_homes
 from .local_server import (
@@ -228,6 +228,8 @@ def _run_session(
         ):
             if rotate and resume_goal:
                 bridge.goal.automatic = True
+                if trust_source is not None:
+                    bridge.goal.completion_check = partial(same_completion, trust_source, home, resume_goal)
             if coordinator:
                 bridge.goal.coordinator = coordinator
             if (rotate and pause and resume_goal == pause.thread and interrupted_turn == pause.turn

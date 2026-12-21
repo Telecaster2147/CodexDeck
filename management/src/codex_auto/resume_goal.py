@@ -41,6 +41,7 @@ class ResumeGoal:
         self.pending_pause: dict | None = None
         self.checking_history = False
         self.completion: tuple[int, int] | None = None
+        self.completion_check: Callable[[tuple[int, int]], bool] | None = None
         self.resume_id: int | str | None = None
         self.lookup_id: int | str | None = None
         self.resumed = False
@@ -214,7 +215,10 @@ class ResumeGoal:
                 and latest.get("id") == self.interrupted_turn
                 and latest.get("status") in {"failed", "interrupted", "completed"}
             ):
-                if self.completion and not _later_user_turn(latest, self.completion[1]):
+                if self.completion and (
+                    not _later_user_turn(latest, self.completion[1])
+                    or (self.completion_check and not self.completion_check(self.completion))
+                ):
                     return None, None
                 if paused is not None and paused["result"]["goal"]["status"] != "usageLimited":
                     if not (self.pause_check and self.pause_check()):
