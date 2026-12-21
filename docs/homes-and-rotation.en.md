@@ -176,7 +176,9 @@ Persistent selects a reasoning mode. A Goal stores the objective. You can use bo
 
 Auto checks the main thread for a quota interruption. Persistent recovery also checks the returned model, effort, workspace and known permissions. By default Auto skips incompatible Homes. If none qualify, check the session before continuing manually.
 
-Windows sharing an Auto state directory claim each interrupted thread and turn once. The destination must be idle with the same latest turn. Auto reactivates an eligible Goal first and sends a continuation request only when no Goal exists. Native recovery, user interruption and completed Goals prevent another start. Check the thread before retrying if a receipt is missing.
+Windows sharing an Auto state directory claim each interrupted thread and turn once. The destination must be idle with the same latest turn. Native recovery and user interruption prevent another start. Check the thread before retrying if a receipt is missing.
+
+Auto resumes an eligible Goal first. Completed Goals stay complete. If you start a new task in the same conversation, both ordinary and Persistent modes can continue that later task after a quota interruption. Auto checks the Goal records in both Homes, user input in the latest turn and when that turn started. Timestamps have one-second resolution. If completion and the next turn fall in the same second, or evidence is missing, check the thread and continue manually.
 
 ### Tab queue during automatic reconnection
 

@@ -6,7 +6,7 @@
 
 [简体中文](README.md) · **English**
 
-![Version](https://img.shields.io/badge/prerelease-1.3.0rc1-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/prerelease-1.3.0rc2-2563eb?style=flat-square)
 ![Platform](https://img.shields.io/badge/-Linux-334155?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
 
@@ -14,7 +14,7 @@
 
 </div>
 
-> This branch is a local preview with [Persistent recovery](docs/homes-and-rotation.en.md). Online installation still fetches the latest stable release. [1.3.0rc1](CHANGELOG.md#130rc1) · `codexdeck-1.3.0rc1-py3-none-any.whl.sha256`
+> This branch is a local preview with [Persistent recovery](docs/homes-and-rotation.en.md). Online installation still fetches the latest stable release. [1.3.0rc2](CHANGELOG.md#130rc2) · `codexdeck-1.3.0rc2-py3-none-any.whl.sha256`
 
 CodexDeck is built for developers running multiple Codex CLI terminals at once. Keep your existing shell, tmux, or SSH workflow while seeing in one dashboard which workspace is running tests, waiting for approval, or stalled on the network—plus optional multi-account directory (**Home**) management, automatic quota rotation, and preview-first maintenance.
 

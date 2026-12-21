@@ -2,6 +2,15 @@
 
 See the [documentation index](docs/README.md#版本说明--releases) for release notes.
 
+## 1.3.0rc2
+
+**本地预发布 · Unreleased preview**
+
+- 已完成的 Goal 不再阻止后续用户任务在额度中断后续跑。普通和 Persistent 模式均检查回合、时间、用户输入和两端 Goal 状态。
+- F2 支持直接指定组内 Home 的轮换顺位，保存前可以撤销。
+- Completed Goals no longer block recovery of later user turns after a quota interruption. Ordinary and Persistent recovery verify the turn, timing, user input and Goal state in both Homes.
+- F2 lets you move a Home directly to a numbered position and undo before saving.
+
 ## 1.3.0rc1
 
 **本地预发布 · Unreleased preview**
