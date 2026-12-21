@@ -546,7 +546,8 @@ def test_modals_pin_actions_sync_monochrome_and_group_editor_ux(auto_state, monk
             assert "[x]" in joined.render_line(0).text
             joined.deselect_all()
             joined.highlighted = 2
-            await pilot.click("#quota-up")
+            await pilot.click("#quota-set-position")
+            await pilot.press("2", "enter")
             await pilot.pause()
             assert app.screen.members[1] in {".codex", "other"}
             await pilot.press("escape")

@@ -387,6 +387,49 @@ class MarkedSelectionList(SelectionList[str]):
         ])
 
 
+class PositionDialog(QuotaDialog):
+    def __init__(self, member: str, position: int, count: int) -> None:
+        super().__init__(autofocus="#quota-position")
+        self.member = member
+        self.position = position
+        self.count = count
+
+    def compose(self) -> ComposeResult:
+        en = self._lang() == "en"
+        with Vertical(classes="quota-dialog-card"):
+            yield Static("Move to position" if en else "指定顺位", classes="quota-dialog-title")
+            current = "Current position" if en else "当前顺位"
+            yield Static(Text(f"{self.member} · {current} {self.position}/{self.count}"),
+                         classes="quota-dialog-detail")
+            label = "New position" if en else "目标顺位"
+            yield Input(placeholder=f"{label} (1–{self.count})", compact=True, id="quota-position")
+            yield Static("", id="quota-edit-status")
+            with Horizontal(classes="quota-dialog-actions"):
+                yield Button("Move" if en else "移动", id="quota-move", variant="primary")
+                yield Button("Back Esc" if en else "返回 Esc", id="quota-cancel")
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self._move()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "quota-move":
+            self._move()
+        else:
+            self.dismiss(None)
+
+    def _move(self) -> None:
+        field = self.query_one("#quota-position", Input)
+        value = field.value.strip().lstrip("0")
+        if value.isdecimal() and len(value) <= len(str(self.count)) and 1 <= int(value) <= self.count:
+            self.dismiss(int(value) - 1)
+            return
+        message = (f"Enter a position from 1 to {self.count}" if self._lang() == "en"
+                   else f"请输入 1 到 {self.count} 之间的整数")
+        self.query_one("#quota-edit-status", Static).update(message)
+        field.focus()
+
+
 class GroupEditor(QuotaDialog):
     def __init__(self, name: str | None, state: RotationState) -> None:
         super().__init__(autofocus="#quota-group-members" if name else "#quota-group-name")
@@ -430,8 +473,7 @@ class GroupEditor(QuotaDialog):
                 with Horizontal(classes="quota-dialog-actions"):
                     yield Button("Add" if en else "加入", id="quota-add")
                     yield Button("Remove" if en else "移除", id="quota-remove")
-                    yield Button("Up" if en else "上移", id="quota-up")
-                    yield Button("Down" if en else "下移", id="quota-down")
+                    yield Button("Move to" if en else "指定顺位", id="quota-set-position")
                     yield Button("Undo" if en else "撤销", id="quota-undo", disabled=True)
                 sort_options = [(english if en else zh, mode) for mode, zh, english in _SORT_LABELS]
                 with Horizontal(id="quota-sort", classes="quota-dialog-actions"):
@@ -488,16 +530,21 @@ class GroupEditor(QuotaDialog):
         self._sync_undo()
         self.query_one("#quota-edit-status", Static).update("")
 
-    def _reorder(self, index: int | None, action: str) -> None:
-        en = self._lang() == "en"
-        if index is None:
-            raise ValueError("Select a group member to move" if en else "选择要移动的组内成员")
-        target = index - 1 if action == "quota-up" else index + 1
-        if not 0 <= target < len(self.members):
-            return
-        result = self.members.copy()
-        result.insert(target, result.pop(index))
-        self._update(result, target)
+    def _choose_position(self, joined: SelectionList) -> None:
+        index = self.members.index(joined.selected[0]) if joined.selected else joined.highlighted
+        if index is None or len(joined.selected) > 1:
+            raise ValueError("Select one group member" if self._lang() == "en" else "请选择一个组内成员")
+
+        def move(target: int | None) -> None:
+            if target is None:
+                return
+            result = self.members.copy()
+            result.insert(target, result.pop(index))
+            self._update(result, target)
+            joined.highlighted = target
+            joined.focus()
+
+        self.app.push_screen(PositionDialog(self.members[index], index + 1, len(self.members)), move)
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
         if event.value != self.automatic:
@@ -543,9 +590,8 @@ class GroupEditor(QuotaDialog):
                     [name for name in self.members if name not in selected],
                     joined.highlighted,
                 )
-            elif action in {"quota-up", "quota-down"}:
-                index = self.members.index(joined.selected[0]) if joined.selected else joined.highlighted
-                self._reorder(index, action)
+            elif action == "quota-set-position":
+                self._choose_position(joined)
             elif action == "quota-undo" and self.history:
                 self.members, self.automatic = self.history.pop()
                 checkbox = self.query_one(Checkbox)

@@ -111,7 +111,7 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 | Default d / Clear c | Choose the next launch Home or clear a local flag. Clearing a flag does not refill quota. ● marks running Homes. |
 | Create n / Remove x | Sign in separately. Archiving retains the sub-Home. Permanent deletion removes its local data. Check backups and shared files first. |
 | Rotation t / Groups g | Enable rotation and select, create or edit a group. Launch via Auto with the current Home in that group. |
-| Add / Remove / Up / Down / Move / Swap | Edit membership or order. Move changes position. Swap exchanges two positions. Remove leaves Home data intact. |
+| Add / Remove / Move to | Check one group member or highlight a row with no members checked. Choose **Move to**, enter a position starting at 1 and press Enter. Other members retain their relative order. Save to apply. Remove only takes the Home out of the group. |
 | 5h / Weekly / Weekly reset | Sort cached percentages either way or order reset times nearest or farthest first. Missing data comes last. Undo reverts edits, Save applies, Back discards. Delete group retains Homes. |
 | History h / Auto settings i | Review switches or change launch settings. Alignment on creation applies to future Homes only. |
 

@@ -385,7 +385,8 @@ def test_group_edit_order_and_concurrent_change(auto_state):
             assert isinstance(app.screen, GroupEditor)
             joined = app.screen.query_one("#quota-group-members", SelectionList)
             joined.highlighted = 1
-            assert await pilot.click("#quota-up")
+            assert await pilot.click("#quota-set-position")
+            await pilot.press("1", "enter")
             assert app.screen.members == ["north", "west"]
             assert await pilot.click("#quota-undo")
             assert app.screen.members == ["west", "north"]
@@ -705,5 +706,75 @@ def test_recovery_policy_settings_modal(auto_state, monkeypatch, size):
             assert await pilot.click("#recovery-allow_downgrade")
             await wait_for(pilot, lambda: load_policy(auto_state).allow_downgrade)
             assert load_policy(auto_state).resume_persistent
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("language,size", [("zh", (50, 20)), ("en", (100, 30))])
+def test_position_draft_and_save(auto_state, language, size):
+    initial = ["west", "north", "other", ".codex"]
+    RotationState(auto_state).set_group("work", initial, auto_join=True)
+
+    async def run():
+        app = Harness(auto_state)
+        app.language = language
+        async with app.run_test(size=size) as pilot:
+            await pilot.pause()
+            assert await pilot.click("#quota-groups")
+            assert await pilot.click("#quota-group-edit")
+            editor = app.screen
+            joined = editor.query_one("#quota-group-members", SelectionList)
+            joined.select("north")
+            joined.highlighted = 3
+            assert await pilot.click("#quota-set-position")
+            field = app.screen.query_one("#quota-position", Input)
+            assert field.has_focus
+            assert "north" in rendered(app.screen, ".quota-dialog-detail")
+            assert "2/4" in rendered(app.screen, ".quota-dialog-detail")
+            for bad in ("", "0", "-1", "2.5", "5", "abc"):
+                field.value = bad
+                await pilot.press("enter")
+                assert rendered(app.screen, "#quota-edit-status")
+                assert not editor.history
+            field.value = "4"
+            assert await pilot.click("#quota-move")
+            await pilot.pause()
+            assert editor.members == ["west", "other", ".codex", "north"]
+            assert joined.highlighted == 3
+            assert RotationState(auto_state).groups["work"] == initial
+            assert await pilot.click("#quota-set-position")
+            await pilot.press("1", "escape")
+            assert editor.members[-1] == "north"
+            assert await pilot.click("#quota-undo")
+            assert editor.members == initial
+            joined.highlighted = 3
+            assert await pilot.click("#quota-set-position")
+            await pilot.press("1", "enter")
+            assert joined.highlighted == 0
+            assert await pilot.click("#quota-group-save")
+            await wait_for(pilot, lambda: app.deck_task is None)
+            assert RotationState(auto_state).groups["work"] == [".codex", "west", "north", "other"]
+
+    asyncio.run(run())
+
+
+def test_position_requires_one_member(auto_state):
+    async def run():
+        app = Harness(auto_state)
+        async with app.run_test(size=(80, 28)) as pilot:
+            await pilot.pause()
+            assert await pilot.click("#quota-groups")
+            assert await pilot.click("#quota-group-edit")
+            joined = app.screen.query_one("#quota-group-members", SelectionList)
+            joined.select_all()
+            assert await pilot.click("#quota-set-position")
+            assert "一个" in rendered(app.screen, "#quota-edit-status")
+            assert not app.screen.history
+            joined.deselect_all()
+            joined.highlighted = 0
+            await pilot.pause(.35)
+            assert await pilot.click("#quota-set-position")
+            await pilot.press("1", "enter")
+            assert not app.screen.history
 
     asyncio.run(run())
