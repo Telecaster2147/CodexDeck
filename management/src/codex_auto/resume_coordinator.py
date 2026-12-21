@@ -78,7 +78,7 @@ class ResumeCoordinator:
         if not self.claimed and method == "thread/goal/updated":
             goal = params.get("goal")
             self.goal_seen = self.goal_seen or isinstance(goal, dict)
-            if isinstance(goal, dict) and goal.get("status") in {"active", "complete", "blocked"}:
+            if isinstance(goal, dict) and goal.get("status") in {"active", "blocked"}:
                 self.refused = True
         # A resume with no Goal sends an initial cleared notification. Explicit
         # user clears are intercepted in ResumeGoal.client before forwarding.

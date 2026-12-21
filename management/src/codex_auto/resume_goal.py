@@ -9,6 +9,26 @@ from .recovery_receipts import claim, record
 from .resume_coordinator import ResumeCoordinator
 
 
+def _completion(goal: object) -> tuple[int, int] | None:
+    """App-server Goal and turn timestamps are Unix seconds, not SQLite milliseconds."""
+    if not isinstance(goal, dict) or goal.get("status") != "complete":
+        return None
+    created, updated = goal.get("createdAt"), goal.get("updatedAt")
+    if type(created) is int and type(updated) is int and 0 < created <= updated:
+        return created, updated
+    return None
+
+
+def _later_user_turn(turn: dict, completed_at: int) -> bool:
+    started, items = turn.get("startedAt"), turn.get("items")
+    return (
+        type(started) is int and started > completed_at
+        and turn.get("turnTrigger") in (None, "user")
+        and isinstance(items, list)
+        and any(isinstance(item, dict) and item.get("type") == "userMessage" for item in items)
+    )
+
+
 class ResumeGoal:
     """Resume a quota-limited Goal or continue a confirmed interrupted turn."""
 
@@ -20,6 +40,7 @@ class ResumeGoal:
         self.pause_check: Callable[[], bool] | None = None
         self.pending_pause: dict | None = None
         self.checking_history = False
+        self.completion: tuple[int, int] | None = None
         self.resume_id: int | str | None = None
         self.lookup_id: int | str | None = None
         self.resumed = False
@@ -86,7 +107,8 @@ class ResumeGoal:
         if method == "thread/resume" and not self.resumed:
             self.resume_id = message.get("id")
             self.rejected = False
-        elif method == "thread/goal/get" and self.resumed and self.lookup_id is None:
+        elif (method == "thread/goal/get" and self.resumed and self.lookup_id is None
+              and not self.checking_history):
             self.lookup_id = message.get("id")
         elif method in {
             "thread/settings/update",
@@ -101,7 +123,7 @@ class ResumeGoal:
     def reconnect_lookup(self, active: str | None) -> dict | None:
         """A transport reconnect may omit the usual startup Goal read."""
         if (not self.thread_id or active != self.thread_id or not self.resumed
-                or not self.idle or self.lookup_id is not None or self.pending_pause):
+                or not self.idle or self.lookup_id is not None or self.checking_history):
             return None
         self.lookup_id = self.reconnect_id
         return {"id": self.reconnect_id, "method": "thread/goal/get",
@@ -120,6 +142,22 @@ class ResumeGoal:
             elif message.get("id") in (self.request_id, self.continue_id) and not self.continuation_accepted:
                 record(gate.thread, "uncertain")
         return result
+
+    def _goal_changed(self, method: str, params: dict) -> bool:
+        # Native resume can announce the previous Goal before or after goal/get.
+        # Only a matching snapshot without a live turn ID can be historical.
+        goal = params.get("goal") if method == "thread/goal/updated" else None
+        if isinstance(goal, dict) and goal.get("status") == "complete":
+            stamp = _completion(goal)
+            if not stamp or goal.get("threadId") != self.thread_id or params.get("turnId") is not None:
+                return True
+            if self.checking_history or self.completion:
+                return stamp != self.completion
+            self.completion = stamp
+            return False
+        if self.checking_history:
+            return not self.pending_pause or goal != self.pending_pause["result"]["goal"]
+        return self.completion is not None
 
     def _receive(self, message):
         response_id = message.get("id")
@@ -161,6 +199,8 @@ class ResumeGoal:
             self.reminder_thread = None
             return original, None
         if response_id == self.history_id:
+            if not self.checking_history:
+                return None, None
             self.checking_history = False
             paused, self.pending_pause = self.pending_pause, None
             thread_id, self.thread_id = self.thread_id, None
@@ -174,6 +214,8 @@ class ResumeGoal:
                 and latest.get("id") == self.interrupted_turn
                 and latest.get("status") in {"failed", "interrupted", "completed"}
             ):
+                if self.completion and not _later_user_turn(latest, self.completion[1]):
+                    return None, None
                 if paused is not None and paused["result"]["goal"]["status"] != "usageLimited":
                     if not (self.pause_check and self.pause_check()):
                         return paused, None
@@ -212,26 +254,23 @@ class ResumeGoal:
                 if message.get("method") == "turn/completed" and self.reminder_turn == turn_id:
                     self.reminder_thread = None
         if (
-            self.resumed
-            and self.thread_id is not None
+            self.thread_id is not None
             and isinstance(params, dict)
             and params.get("threadId") == self.thread_id
         ):
             status = params.get("status")
-            if self.checking_history and message.get("method") in {
-                "thread/goal/updated", "thread/goal/cleared",
-            }:
-                # A different window can supersede the Goal lookup before the
-                # last-turn reply. Only an identical snapshot is still safe.
-                original = self.pending_pause and self.pending_pause["result"]["goal"]
-                if not original or params.get("goal") != original or message["method"] == "thread/goal/cleared":
+            method = message.get("method")
+            changed = method in {"thread/goal/updated", "thread/goal/cleared"} and self._goal_changed(method, params)
+            active = method == "turn/started" or (
+                method == "thread/status/changed" and isinstance(status, dict) and status.get("type") == "active"
+            )
+            if changed or active:
+                # A notification can precede the resume response. Still let
+                # the bridge recognize that it opened the requested thread.
+                if self.resumed:
                     self.thread_id = None
-            if message.get("method") == "turn/started" or (
-                message.get("method") == "thread/status/changed"
-                and isinstance(status, dict)
-                and status.get("type") == "active"
-            ):
-                self.thread_id = None
+                else:
+                    self.interrupted_turn = None
         if self.thread_id is None or response_id is None:
             return message, None
         result = message.get("result")
@@ -248,13 +287,18 @@ class ResumeGoal:
             return message, None
         goal = result.get("goal")
         thread_id = self.thread_id
-        if isinstance(goal, dict) and goal.get("threadId") == thread_id:
-            if gate:
-                gate.goal_seen = True
-            if (gate or self.automatic) and goal.get("status") == "complete":
+        if self.completion and self.completion != _completion(goal):
+            self.thread_id = None
+            return message, None
+        if isinstance(goal, dict):
+            if goal.get("threadId") != thread_id:
                 self.thread_id = None
                 return message, None
-            if goal.get("status") == "usageLimited":
+            if gate:
+                gate.goal_seen = True
+            if goal.get("status") == "complete":
+                self.completion = _completion(goal)
+            elif goal.get("status") == "usageLimited":
                 if not gate and not self.automatic:
                     return self._activate(thread_id, message)
                 if self.idle and self.interrupted_turn:
@@ -267,11 +311,7 @@ class ResumeGoal:
             and (
                 self.pending_pause is not None
                 or ("goal" in result and goal is None)
-                or (
-                    isinstance(goal, dict)
-                    and goal.get("threadId") == thread_id
-                    and goal.get("status") == "complete"
-                )
+                or self.completion is not None
             )
         ):
             self.lookup_id = None
