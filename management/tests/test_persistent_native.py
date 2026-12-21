@@ -20,7 +20,8 @@ from persistent_driver import DRIVER
 NATIVE = os.environ.get("CODEXDECK_TEST_TUI")
 
 @pytest.mark.skipif(not NATIVE, reason="set CODEXDECK_TEST_TUI to a native Codex binary")
-def test_native_persistent_handoff(tmp_path):
+@pytest.mark.parametrize("previous_goal", [False, True])
+def test_native_persistent_handoff(tmp_path, previous_goal):
     first, release, resumed, finish = (threading.Event() for _ in range(4))
     requests = []
     screen = bytearray()
@@ -107,7 +108,7 @@ env_key="FIXTURE_KEY"
                HTTP_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1,localhost")
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 140, 0, 0))
-    proc = subprocess.Popen([sys.executable, "-c", DRIVER, NATIVE], cwd=tmp_path, env=env,
+    proc = subprocess.Popen([sys.executable, "-c", DRIVER, NATIVE, str(int(previous_goal))], cwd=tmp_path, env=env,
                             stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
     os.close(slave)
 
@@ -160,7 +161,11 @@ env_key="FIXTURE_KEY"
         os.killpg(proc.pid, signal.SIGWINCH)
         pump(.7)
         assert b"DRAFT" in screen, bytes(screen[-2500:])
-        assert b"Persistent" in screen
+        # The Goal badge takes precedence over the Persistent timer.
+        if previous_goal:
+            assert b"Goal achieved" in screen and b"persistent" in screen
+        else:
+            assert b"Persistent" in screen
         assert ' "DRAFT"' not in events()
         finish.set()
         wait_for(lambda: " completed" in events())
@@ -172,6 +177,8 @@ env_key="FIXTURE_KEY"
         failed = [line for line in lines if line.startswith("failed ")]
         assert len(failed) == 1 and failed[0].endswith("gpt-5.4 persistent"), lines
         thread = failed[0].split()[1]
+        if previous_goal:
+            assert f"goal {thread} complete" in lines, lines
         messages = [line.split(" ", 5) for line in lines if line.startswith((".codex ", "b "))]
         assert all(row[2] == thread for row in messages)
         assert [(name, method, json.loads(text)) for name, method, _, _, _, text in messages] == [

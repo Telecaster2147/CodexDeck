@@ -43,6 +43,14 @@ old_client, old_server = turns.client, turns.server
 remaining = int(sys.argv[2])
 
 def client(self, msg):
+    if (sys.argv[3] == "finished" and remaining == 2 and msg.get("method") == "turn/start"
+            and self.active and msg["params"]["threadId"] == self.active[0]):
+        stamp = int(time.time()*1000) - 60000
+        with sqlite3.connect(Path(".codex/goals_1.sqlite")) as db:
+            db.execute("INSERT OR IGNORE INTO thread_goals "
+                       "(thread_id,goal_id,objective,status,created_at_ms,updated_at_ms) "
+                       "VALUES (?, ?, ?, 'complete', ?, ?)",
+                       (self.active[0], self.active[0], "Earlier work", stamp, stamp))
     if msg.get("method") == "thread/goal/set":
         trace("activate", msg["params"]["threadId"], msg["params"]["status"])
     if msg.get("method") in {"turn/start", "turn/steer"}:
@@ -103,7 +111,7 @@ sys.exit(runner.run_rotation(sys.argv[1], ["FIRST"], ".codex", "test"))
 
 @pytest.mark.skipif(not NATIVE, reason="set CODEXDECK_TEST_TUI to a native Codex binary")
 @pytest.mark.parametrize("count,mode", [
-    (0, "ordinary"), (1, "edit"), (3, "ordinary"), (3, "goal"), (1, "reject"),
+    (0, "ordinary"), (1, "edit"), (3, "ordinary"), (3, "finished"), (3, "goal"), (1, "reject"),
 ])
 def test_real_tab_handoff(tmp_path, count, mode):
     goal = mode == "goal"
@@ -289,6 +297,11 @@ env_key="FIXTURE_KEY"
             titles = [json.loads(line)["thread_name"] for line in index.read_text().splitlines()
                       if json.loads(line)["id"] == thread]
             assert titles == ["FIRST"]
+            if mode == "finished":
+                goals = index.with_name("goals_1.sqlite")
+                with sqlite3.connect(goals.as_uri() + "?mode=ro", uri=True) as c:
+                    assert c.execute("SELECT status FROM thread_goals WHERE thread_id=?",
+                                     (thread,)).fetchone() == ("complete",)
         actual = [line.split(" ", 2)[2] for line in lines if line.startswith(f"input {thread} ")]
         expected = [] if goal else ["continue"] * failures
         if queue:
