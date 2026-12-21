@@ -163,7 +163,7 @@ env_key="FIXTURE_KEY"
         assert b"DRAFT" in screen, bytes(screen[-2500:])
         # The Goal badge takes precedence over the Persistent timer.
         if previous_goal:
-            assert b"Goal achieved" in screen and b"persistent" in screen
+            assert b"Goal achieved" in screen and b"Fixture persistent" in screen
         else:
             assert b"Persistent" in screen
         assert ' "DRAFT"' not in events()
