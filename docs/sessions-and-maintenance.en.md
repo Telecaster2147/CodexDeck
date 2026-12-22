@@ -34,6 +34,8 @@ The native turn metadata cache stays local. Shared deletion records evidence for
 
 With automatic session sync enabled, changing the default Home prepares its local index. Auto checks again at interactive startup and before the first page of each resume picker. New conversations, forks, renames, completions, archives and restores trigger background updates. A plain native client bypasses these hooks. Reopen the managed picker to catch changes made elsewhere.
 
+With session sync on, `codex-auto resume` and the managed `codex resume` can list conversations created by other accounts in the same shared library. Auto checks the file path and thread ID and preserves creator metadata, search filters and pagination cursors. Independent Homes and clients with sync off keep the native account filter. Codex still checks the provider and access when opening a conversation.
+
 Only managed Homes sharing both physical directories participate. The indexer verifies file headers and local database pointers. Independent copies, conflicting names and busy writers are protected. A native deletion can hide a stale picker entry only after confirmation and checks for both a missing source row and missing file. No files or index rows are automatically deleted. Use F4 to review residual records.
 
 Manual and automatic resume prepare the selected thread, subagent history, names and Goal on demand. Manual resume can warn and fall back to Codex. Quota rotation checks the source and target file and can try another Home. Only verified interruptions qualify for automatic continuation. Turning off automatic index sync leaves existing resume safeguards in place.

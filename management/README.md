@@ -9,7 +9,7 @@
 ### 运行要求
 
 - Linux 环境与 Python 3.11+
-- 同版本的 `codexdeck` 基础包（`1.3.0rc2`）
+- 同版本的 `codexdeck` 基础包（`1.3.0rc3`）
 - 官方 Codex CLI（用于登录、额度查询与会话启动）
 
 在 F4 按 `c` 进入「共享配置」，对照各 Home 的设置、编辑支持的字段或复制预设。配置同步使用管理包依赖 `tomlkit` 保留目标文件的注释。默认仅预览，自动同步需手动开启。
@@ -43,7 +43,7 @@
 ### Requirements
 
 - Linux with Python 3.11+
-- The matching version of `codexdeck` (`1.3.0rc2`)
+- The matching version of `codexdeck` (`1.3.0rc3`)
 - The official Codex CLI (for login, quota checks, and launching sessions)
 
 Open **F4 → Shared Config** with `c` to compare settings, edit supported fields or copy presets. Automatic sync is off by default. Full installs use `tomlkit` to preserve TOML comments.

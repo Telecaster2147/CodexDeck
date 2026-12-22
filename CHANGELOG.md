@@ -2,6 +2,13 @@
 
 See the [documentation index](docs/README.md#版本说明--releases) for release notes.
 
+## 1.3.0rc3
+
+**本地预发布 · Unreleased preview**
+
+- 修复手动切换 Home 后，已同步的会话仍被原生恢复列表的账号筛选隐藏的问题。保留原始账号标识、搜索条件和分页游标。
+- The managed resume picker now shows verified shared conversations across accounts. It preserves creator metadata, search filters and pagination cursors.
+
 ## 1.3.0rc2
 
 **本地预发布 · Unreleased preview**
