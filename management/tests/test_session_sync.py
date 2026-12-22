@@ -148,3 +148,73 @@ def test_background_retry_survives_a_quiet_target_checkpoint(pair):
     assert session_sync.refresh(target)
     assert record(target)[2] == 23
     assert session_sync.status()["pending"] == 0
+
+
+def test_picker_scopes_each_page_to_the_verified_library(pair, tmp_path):
+    from codex_auto.lifecycle import SessionLifecycle
+
+    source, target = pair
+    bridge = SessionLifecycle(target)
+    params = {"currentAccountOnly": True, "cursor": "opaque", "sourceKinds": ["cli", "vscode"],
+              "cwd": "/work", "searchTerm": "demo", "limit": 7, "sortKey": "updated_at"}
+    message = {"id": 1, "method": "thread/list", "params": dict(params)}
+    assert bridge.prepare_list(message)
+    assert message["params"] == {**params, "currentAccountOnly": False}
+    other = {"id": 2, "method": "thread/list", "params": {**params, "archived": True}}
+    assert bridge.prepare_list(other)
+    active = source / "sessions" / f"rollout-{MAIN}.jsonl"
+    archived = source / "archived_sessions" / f"rollout-{MAIN}.jsonl"
+    archived.write_bytes(active.read_bytes())
+    outside = tmp_path / active.name
+    outside.write_bytes(active.read_bytes())
+    link = active.with_name("rollout-link.jsonl")
+    link.symlink_to(outside)
+    rows = [{"id": MAIN, "path": str(p)} for p in (active, archived, outside, link)]
+    rows.extend([{"id": "wrong", "path": str(active)}, {"id": MAIN}])
+    for key, expected in ((2, rows[1]), (1, rows[0])):
+        reply = {"id": key, "result": {"data": rows, "nextCursor": "next"}}
+        assert bridge.filter_list(reply)
+        assert reply["result"] == {"data": [expected], "nextCursor": "next"}
+    assert not bridge.filter_list({"id": 1, "result": {"data": rows}})
+
+
+def test_picker_preserves_native_scope_outside_shared_lists(pair, tmp_path):
+    from codex_auto.lifecycle import SessionLifecycle
+
+    source, target = pair
+    bridge = SessionLifecycle(target)
+    params = {"currentAccountOnly": True, "sourceKinds": ["cli", "vscode"]}
+
+    def unchanged(method="thread/list", **changes):
+        request = {"id": 9, "method": method, "params": {**params, **changes}}
+        assert not bridge.prepare_list(request)
+        assert request["params"] == {**params, **changes}
+
+    unchanged("thread/resume")
+    unchanged("thread/read")
+    unchanged(sourceKinds=["subAgent"])
+    unchanged(sourceKinds=[])
+    unchanged(currentAccountOnly=False)
+    unchanged(archived="false")
+    sync_settings.set_enabled(tmp_path / "auto", False)
+    unchanged()
+    sync_settings.set_enabled(tmp_path / "auto", True)
+    (target / "archived_sessions").unlink()
+    (target / "archived_sessions").mkdir()
+    unchanged()
+    bridge = SessionLifecycle(source)
+    unchanged()
+
+
+def test_picker_rechecks_sharing_before_returning_results(pair):
+    from codex_auto.lifecycle import SessionLifecycle
+
+    source, target = pair
+    bridge = SessionLifecycle(target)
+    params = {"currentAccountOnly": True, "sourceKinds": ["cli"]}
+    assert bridge.prepare_list({"id": 4, "method": "thread/list", "params": params})
+    (target / "sessions").unlink()
+    row = {"id": MAIN, "path": str(source / "sessions" / f"rollout-{MAIN}.jsonl")}
+    reply = {"id": 4, "result": {"data": [row]}}
+    assert bridge.filter_list(reply)
+    assert not reply["result"]["data"]

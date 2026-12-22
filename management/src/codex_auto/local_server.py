@@ -729,6 +729,8 @@ class LocalServer:
                 decoded = _decode(message)
                 if lifecycle is not None:
                     lifecycle.before_request(decoded)
+                    if lifecycle.prepare_list(decoded):
+                        data = json.dumps(decoded).encode()
                 if decoded.get("method") == "initialize":
                     self.recoverable = supports_input_recovery(decoded.get("params"))
                 if (

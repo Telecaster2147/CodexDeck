@@ -16,7 +16,7 @@ THREAD_ID = "00000000-0000-7000-8000-000000000001"
 
 
 @pytest.mark.skipif(not NATIVE, reason="set CODEXDECK_TEST_TUI to a native Codex binary")
-@pytest.mark.parametrize("mode", ["picker", "state-db", "bridge"])
+@pytest.mark.parametrize("mode", ["picker", "state-db", "bridge", "account"])
 def test_running_native_lists_shared_session_changes(tmp_path, mode):
     # A fresh interpreter also isolates module-level path constants from other tests.
     runtime = tmp_path / "run"
@@ -60,6 +60,11 @@ def _write_session(home, workspace):
             local_images=[], text_elements=[],
         )),
     ]
+    if sys.argv[1] == "account":
+        records[0]["payload"].update(
+            account_scoped=True, creator_account_id="fixture-account", creator_user_id="fixture-user",
+            source="vscode", originator="codex-tui",
+        )
     path.write_text("".join(json.dumps(record) + "\n" for record in records))
     return path
 
@@ -95,7 +100,7 @@ def _client(binary, home):
     from codex_auto.local_server import native_server
     from codexdeck_management.session.rpc import AppServerClient
 
-    if sys.argv[1] != "bridge":
+    if sys.argv[1] not in ("bridge", "account"):
         with AppServerClient(binary, home, timeout=10) as client:
             yield client
         return
@@ -125,14 +130,15 @@ def _run_native():
     from codex_auto.session_sync import refresh
 
     def prepare(home):
-        if sys.argv[1] != "bridge":
+        if sys.argv[1] not in ("bridge", "account"):
             assert refresh(home)
 
     workspace = Path.home()
     source = workspace / ".codex"
     target = workspace / ".multicodex/target"
     binary = Path(os.environ["CODEX_APP_SERVER_EXECUTABLE"])
-    for home, provider in ((source, "fixture_source"), (target, "fixture_target")):
+    target_provider = "fixture_source" if sys.argv[1] == "account" else "fixture_target"
+    for home, provider in ((source, "fixture_source"), (target, target_provider)):
         home.mkdir(parents=True)
         (home / "config.toml").write_text(f'''model="gpt-5.4"
 model_provider="{provider}"
@@ -153,6 +159,25 @@ wire_api="responses"
         rollout = _write_session(source, workspace)
         with _client(binary, source) as writer:
             _wait_for_backfill(source)
+            if sys.argv[1] == "account":
+                from codex_auto import sync_settings
+                from codex_auto.constants import auto_directory
+
+                original = rollout.read_bytes()
+                sync_settings.set_enabled(auto_directory(), False)
+                assert THREAD_ID not in _threads(reader)
+                sync_settings.set_enabled(auto_directory(), True)
+                row = _threads(reader)[THREAD_ID]
+                assert row["preview"] == "Fixture prompt"
+                assert Path(row["path"]).resolve() == rollout
+                assert rollout.read_bytes() == original
+                sync_settings.set_enabled(auto_directory(), False)
+                assert THREAD_ID not in _threads(reader)
+                sync_settings.set_enabled(auto_directory(), True)
+                resumed = reader._rpc("thread/resume", {"threadId": THREAD_ID})
+                assert resumed["thread"]["id"] == THREAD_ID
+                assert rollout.read_bytes().startswith(original)
+                return
             assert _threads(writer)[THREAD_ID]["preview"] == "Fixture prompt"
             # Inspect the target DB before the first native lookup, since the
             # picker can also discover new rollouts from the shared directory.

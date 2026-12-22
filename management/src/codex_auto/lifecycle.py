@@ -1,13 +1,15 @@
-"""Observe durable native session changes without altering the wire protocol."""
+"""Observe native session changes and scope the managed resume picker."""
 
 from __future__ import annotations
 
 import sqlite3
+import stat
 from contextlib import suppress
 from pathlib import Path
 from threading import Condition
 
-from . import session_sync
+from . import session_sync, sync_settings
+from .constants import auto_directory
 
 _CREATIONS = {"thread/start", "thread/fork"}
 _MUTATIONS = {"thread/name/set", "thread/archive", "thread/unarchive", "thread/delete"}
@@ -26,13 +28,67 @@ def _thread_id(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _shared_root(home: Path, params: dict) -> Path | None:
+    kinds = params.get("sourceKinds")
+    if (params.get("currentAccountOnly") is not True or not isinstance(kinds, list)
+            or not kinds or any(kind not in ("cli", "vscode") for kind in kinds)
+            or (params.get("archived") is not None and type(params["archived"]) is not bool)):
+        return None
+    return _library_root(home, bool(params.get("archived")))
+
+
+def _library_root(home: Path, archived: bool) -> Path | None:
+    from codexdeck_management.session.catalog import library_key
+    from codexdeck_management.session.live_catalog import shared_homes
+
+    if not sync_settings.enabled(auto_directory()) or not shared_homes(home):
+        return None
+    return library_key(home)[int(archived)]
+
+
+def _shared_row(row: dict, root: Path) -> bool:
+    from codexdeck_management.session.rollouts import read_rollout_header
+
+    raw = row.get("path")
+    if not isinstance(raw, str) or not Path(raw).is_absolute():
+        return False
+    with suppress(*_SYNC_ERRORS):
+        path = Path(raw)
+        if path.is_symlink():
+            return False
+        path = path.resolve(strict=True)
+        if not path.is_relative_to(root) or not path.name.startswith("rollout-") or path.suffix != ".jsonl":
+            return False
+        info = path.stat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return False
+        header = read_rollout_header(path)
+        return bool(header.session_meta and header.thread_id and header.thread_id == row.get("id"))
+    return False
+
+
 class SessionLifecycle:
     def __init__(self, home: Path):
         self.home = home
         self._ready = Condition()
         self._lists: dict[int | str, set[str]] = {}
+        self._roots: dict[int | str, tuple[Path, bool]] = {}
         self._hidden: set[str] = set()
         self._pending: dict[int | str, tuple[str, str | None]] = {}
+
+    def prepare_list(self, message: dict) -> bool:
+        """Keep cursors and every native filter except the account restriction."""
+        if message.get("method") != "thread/list" or type(message.get("id")) not in (int, str):
+            return False
+        params = _object(message.get("params"))
+        with suppress(*_SYNC_ERRORS):
+            root = _shared_root(self.home, params)
+            if root is not None:
+                with self._ready:
+                    self._roots[message["id"]] = root, bool(params.get("archived"))
+                params["currentAccountOnly"] = False
+                return True
+        return False
 
     def before_request(self, message: dict) -> None:
         if message.get("method") != "thread/list":
@@ -63,12 +119,22 @@ class SessionLifecycle:
         if type(message.get("id")) not in (int, str) or "method" in message:
             return False
         with self._ready:
-            hidden = self._lists.pop(message["id"], None)
+            hidden = self._lists.pop(message["id"], set())
+            scope = self._roots.pop(message["id"], None)
         result = _object(message.get("result"))
         rows = result.get("data")
-        if not hidden or not isinstance(rows, list):
+        if not isinstance(rows, list) or (not hidden and scope is None):
             return False
-        kept = [row for row in rows if _thread_id(_object(row).get("id")) not in hidden]
+        root = None
+        if scope:
+            expected, archived = scope
+            with suppress(*_SYNC_ERRORS):
+                root = _library_root(self.home, archived)
+            if root != expected:
+                result["data"] = []
+                return True
+        kept = [row for row in rows if _thread_id(_object(row).get("id")) not in hidden
+                and (root is None or _shared_row(_object(row), root))]
         if len(kept) == len(rows):
             return False
         result["data"] = kept
