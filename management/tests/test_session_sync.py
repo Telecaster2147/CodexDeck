@@ -218,3 +218,80 @@ def test_picker_rechecks_sharing_before_returning_results(pair):
     reply = {"id": 4, "result": {"data": [row]}}
     assert bridge.filter_list(reply)
     assert not reply["result"]["data"]
+
+
+def test_full_refresh_reaps_only_unreferenced_retries_across_peers(pair, tmp_path):
+    from codexdeck_management.session.live_pending import Receipts
+
+    source, target = pair
+    stale, busy, conflict = (f"00000000-0000-7000-8000-{i:012d}" for i in range(3))
+    directory = tmp_path / "auto"
+    assert session_sync.refresh(source)
+    assert session_sync.refresh(source)
+    jobs = Receipts(directory, [source, target])
+    jobs.result(target, None, {stale, busy}, {conflict})
+    jobs.save()
+    with lock_thread_writer(source, busy):
+        assert session_sync.refresh(source)
+        assert Receipts(directory, [source, target]).pending(target) == {busy, conflict}
+    assert session_sync.refresh(source)
+    assert Receipts(directory, [source, target]).pending(target) == {conflict}
+    assert session_sync.status()["conflicts"] == 1
+    assert record(source) and not record(target)
+
+
+def test_delayed_rollout_keeps_index_and_retries_without_counting_transient_ids(pair):
+    source, target = pair
+    transient = "00000000-0000-7000-8000-000000000005"
+    assert not session_sync._sync(source, {transient}, broadcast=True)
+    assert session_sync.status()["pending"] == 0
+    path = next((source / "sessions").iterdir())
+    data = path.read_bytes()
+    path.unlink()
+    assert not session_sync._sync(source, {MAIN}, broadcast=True)
+    assert session_sync.status()["pending"] == 1
+    assert not session_sync.refresh(target)
+    assert session_sync.status()["pending"] == 1
+    assert record(source) and not record(target)
+    path.write_bytes(data)
+    assert session_sync.refresh(target)
+    assert session_sync.status()["pending"] == 0 and record(target)
+
+
+def test_preserve_named_threads_and_other_libraries(pair, tmp_path):
+    from codexdeck_management.session.live_pending import Receipts
+
+    source, target = pair
+    other = tmp_path / "separate"
+    other.mkdir()
+    named = "00000000-0000-7000-8000-000000000006"
+    orphan = "00000000-0000-7000-8000-000000000007"
+    with (source / "session_index.jsonl").open("a") as stream:
+        stream.write(json.dumps(dict(id=named, thread_name="demo", updated_at="2026-02-01T00:00:00Z")) + "\n")
+    directory = tmp_path / "auto"
+    jobs = Receipts(directory, [source, target, other])
+    jobs.result(target, None, {orphan, named}, set())
+    jobs.result(other, None, {orphan}, set())
+    jobs.save()
+    assert not session_sync.refresh(target)
+    saved = Receipts(directory, [source, target, other])
+    assert saved.pending(target) == {named}
+    assert saved.pending(other) == {orphan}
+
+
+def test_peer_retry_for_known_file_keeps_local_fast_path(pair, tmp_path, monkeypatch):
+    from codexdeck_management.session.live_pending import Receipts
+
+    source, target = pair
+    assert session_sync.refresh(source)
+    assert session_sync.refresh(source)
+    jobs = Receipts(tmp_path / "auto", pair)
+    jobs.result(target, None, {MAIN}, set())
+    jobs.save()
+    scan = Mock(wraps=live_refresh.inventory)
+    monkeypatch.setattr(live_refresh, "inventory", scan)
+    assert session_sync.refresh(source)
+    scan.assert_not_called()
+    assert session_sync.status()["pending"] == 1
+    assert session_sync.refresh(target)
+    assert session_sync.status()["pending"] == 0

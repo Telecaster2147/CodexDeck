@@ -23,7 +23,7 @@ from .live_catalog import (
 )
 from .live_evidence import _snapshot
 from .live_index import reconcile
-from .live_pending import Receipts
+from .live_pending import Receipts, unreferenced
 from .rollouts import read_rollout_header
 from .scope import check_local_databases, lock_thread_writer
 from .store import local_state_db, open_sqlite_ro
@@ -98,7 +98,9 @@ def synchronize(home: Path, ids=None, *, broadcast=False, force=False):
             previous = {}
             folders = list(library_key(home))
         before = revision(peers, folders) if ids is None else None
-        if before and not outstanding and previous.get("revision") == before:
+        retries = receipts.retries() if ids is None else set()
+        if (before and not outstanding and previous.get("revision") == before
+                and not retries.difference(previous.get("records", {}))):
             return 0, 0
 
         files, stamps, directories = inventory(home, ids)
@@ -113,6 +115,11 @@ def synchronize(home: Path, ids=None, *, broadcast=False, force=False):
             eligible = {tid for tid in eligible if tid in outstanding or records[tid] != old.get(tid)}
         targets = [p for p in peers if p != home] if broadcast else [home]
         missing = set() if ids is None else ids - files.keys()
+        # Still return missing IDs to the short retry loop: a native notification
+        # may precede its first commit. Only persist evidence-backed retries.
+        absent = (retries | missing) - files.keys()
+        unused = unreferenced(peers, absent, histories) if absent else set()
+        receipts.discard_retries(unused)
         pending = set(missing)
         ambiguous = set(conflicts)
         work = eligible - conflicts
@@ -126,10 +133,12 @@ def synchronize(home: Path, ids=None, *, broadcast=False, force=False):
                 _, retry = reconcile(target, peers, files, work, snapshots=snapshots)
                 delayed, disputed = _names(target, files, work - retry, histories, winners)
                 retry |= delayed
-            receipts.result(target, ids, retry | missing, ambiguous | disputed)
+            receipts.result(target, files.keys(), retry | (missing - unused), ambiguous | disputed)
             pending.update(retry)
             conflicts.update(disputed)
         if ids is None:
+            # Keep unresolved conflicts and delayed files visible to explicit checks.
+            pending.update(receipts.pending(home) - files.keys())
             # Never acknowledge concurrent changes, even if caused by our own writes.
             for tid in pending | conflicts:
                 records.pop(tid, None)
