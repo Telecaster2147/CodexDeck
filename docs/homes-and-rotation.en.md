@@ -182,7 +182,7 @@ Auto resumes an eligible Goal first. Completed Goals stay complete. If you start
 
 ### Tab queue during automatic reconnection
 
-When the same native TUI reconnects during rotation (tested with Codex CLI 0.177.3), Auto first resumes an eligible Goal or sends `continue` for a confirmed interrupted task. Tab messages remain in the native queue until the resumed turn ends. The TUI then processes them in order. A draft stays in the composer. If recovery fails or times out, check the conversation before retrying. Keep the window open to retain its local inputs.
+When the same native TUI reconnects during rotation (tested with Codex CLI 0.177.4, 0.179.0 and 0.180.0), Auto first resumes an eligible Goal or sends `continue` for a confirmed interrupted task. Tab messages remain in the native queue until the resumed turn ends. The TUI then processes them in order. A draft stays in the composer. If recovery fails or times out, check the conversation before retrying. Keep the window open to retain its local inputs.
 
 Closing the CLI and launching `codex resume` starts a new client. Auto does not save or replay keyboard input across processes.
 

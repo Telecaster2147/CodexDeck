@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        release: [latest, rust-v0.177.4, rust-v0.179.0]
+        release: [latest, rust-v0.177.4, rust-v0.179.0, rust-v0.180.0]
     steps:
       - uses: actions/checkout@v4
         with:
