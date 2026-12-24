@@ -2,30 +2,25 @@
 
 See the [documentation index](docs/README.md#版本说明--releases) for release notes.
 
-## 1.3.0rc3
+## 1.3.0
 
-**本地预发布 · Unreleased preview**
+[GitHub Release](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.3.0)
 
-- 修复手动切换 Home 后，已同步的会话仍被原生恢复列表的账号筛选隐藏的问题。保留原始账号标识、搜索条件和分页游标。
-- The managed resume picker now shows verified shared conversations across accounts. It preserves creator metadata, search filters and pagination cursors.
+### 中文
 
-## 1.3.0rc2
+- **自动续跑**　额度中断后，Auto 核对 Persistent 模式、模型、工作目录与权限，按中断回合防止重复启动。默认禁止降级，手动恢复等待输入。原生 Tab 队列和草稿保留在原窗口。
+- **Goal**　已完成的目标保持完成。普通和 Persistent 模式都可以续跑之后提交的新任务。同秒或缺少证据时等待用户确认。
+- **共享会话**　切换 Home 后，开启同步的受管恢复列表可显示同一共享库中其他账号创建的会话。自动同步默认开启，可用 `codex-a session-sync off` 恢复原生账号筛选。关闭同步不会分离已共享的文件。
+- **同步状态**　短暂出现、未生成会话的通知不再长期累积为待同步项。仍有索引、名称、子线程关系或写锁的记录会保留。
+- **看板和设置**　F1 显示休眠预计结束时间和模型初始预算。F2 支持指定轮换顺位、配置恢复策略，按实际时长显示额度窗口。F4 在写入 Persistent 设置前核验目标模型能力。
 
-**本地预发布 · Unreleased preview**
+### English
 
-- 已完成的 Goal 不再阻止后续用户任务在额度中断后续跑。普通和 Persistent 模式均检查回合、时间、用户输入和两端 Goal 状态。
-- F2 支持直接指定组内 Home 的轮换顺位，保存前可以撤销。
-- Completed Goals no longer block recovery of later user turns after a quota interruption. Ordinary and Persistent recovery verify the turn, timing, user input and Goal state in both Homes.
-- F2 lets you move a Home directly to a numbered position and undo before saving.
-
-## 1.3.0rc1
-
-**本地预发布 · Unreleased preview**
-
-- 自动轮换核验 Persistent 模式、工作目录及权限，按中断回合防止重复续跑。手动恢复等待用户输入。
-- F1 显示休眠与模型预算，F2 提供恢复策略和实际额度窗口，F4 核对目标模型能力。
-- Auto verifies Persistent mode, workspace and permissions before continuing once per interrupted turn. Manual resume waits for input.
-- F1 shows sleep and catalog budgets. F2 adds recovery controls and quota windows. F4 checks destination model support.
+- **Automatic recovery.** After a quota interruption, Auto checks Persistent mode, model, workspace and permissions. Windows coordinate to avoid continuing the same turn twice. Fallback is off by default. Manual resume waits for input. Tab messages and drafts stay in the original client.
+- **Goals.** A completed Goal stays complete. Both ordinary and Persistent sessions can resume a later user task. If the timestamps fall in the same second or evidence is missing, Auto waits for input.
+- **Shared sessions.** With sync enabled, the managed resume picker can list other accounts’ conversations in the same shared library after a Home switch. Sync is on by default. Run `codex-a session-sync off` to restore the native account filter. Files remain shared.
+- **Sync status.** Transient notifications no longer leave permanent retries. Entries with index rows, names, child links or active writer locks are retained.
+- **Dashboard and controls.** F1 shows estimated wake times and initial model budgets. F2 adds numbered rotation positions, recovery settings and quota windows by duration. F4 checks destination model support before writing Persistent settings.
 
 ## 1.2.1
 

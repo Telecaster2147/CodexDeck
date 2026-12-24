@@ -139,6 +139,8 @@ Normal monitoring, launch rechecks, and exhausted-group rechecks never send `hi`
 
 Press `g` on F2 and click **Edit**, or enter item `3` in `codex-a` (`-ac`), to edit members and sort the current draft by cached local quota:
 
+To move one Home in F2, select it, choose **Move to**, and enter the desired position. Enter `1` for the first slot. With no selection, F2 uses the highlighted row. Selecting multiple Homes disables this action. You can undo the move before saving.
+
 | Sort action | Metric | Order |
 | --- | --- | --- |
 | `w+` / `w-` | Weekly remaining % | Ascending / Descending |

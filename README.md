@@ -6,7 +6,7 @@
 
 **简体中文** · [English](README.en.md)
 
-![Version](https://img.shields.io/badge/prerelease-1.3.0rc3-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.3.0-2563eb?style=flat-square)
 ![Platform](https://img.shields.io/badge/-Linux-334155?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
 
@@ -14,7 +14,7 @@
 
 </div>
 
-> 当前分支为本地预发布版，包含 [Persistent 与长期任务恢复](docs/homes-and-rotation.md)。在线安装仍获取最新正式版。 [1.3.0rc3](CHANGELOG.md#130rc3) · `codexdeck-1.3.0rc3-py3-none-any.whl.sha256`
+> [1.3.0 更新日志](CHANGELOG.md#130) · [Persistent 续跑](docs/homes-and-rotation.md) · [共享会话可见范围](docs/sessions-and-maintenance.md)
 
 CodexDeck 面向同时运行多个 Codex CLI 终端的开发者：无需改变原有的终端与启动习惯，在一个看板里就能看清各工作区会话是在跑测试、等待审批还是遇到网络阻塞；安装可选管理组件后，还可以管理多个独立账号目录（Home）、在额度用尽时自动切换账号续接对话，并安全预览维护操作。
 
@@ -56,6 +56,8 @@ sh install.sh
 
 完整版在同一入口提供 `codexdeck auto`（启动与续接）、`codexdeck sessions`（会话库）和 `codexdeck clean`（空闲服务维护）。原有命令行入口仍可使用。[CLI 参考](docs/cli-reference.md)
 
+离线安装时，请将校验文件（如 `codexdeck-1.3.0-py3-none-any.whl.sha256`）与对应的 wheel 放在同一目录。
+
 ## 安全边界
 
 - **监控保持只读**：F1 看板、`monitor`、`doctor` 与 `export` 不向会话写入输入、不发送进程信号、不改写 Codex 文件，且在 JSON 与导出报告中省略终端输出正文。
@@ -83,7 +85,7 @@ sh install.sh
 | Home 管理与账号轮换       | [Home 与轮换](docs/homes-and-rotation.md)                                         | [Homes &amp; Rotation](docs/homes-and-rotation.en.md)                                  |
 | 会话库、空会话与维护      | [会话与维护](docs/sessions-and-maintenance.md)                                    | [Sessions &amp; Maintenance](docs/sessions-and-maintenance.en.md)                      |
 | 命令行、退出码与 XDG 路径 | [CLI 参考](docs/cli-reference.md)                                                 | [CLI Reference](docs/cli-reference.en.md)                                              |
-| 版本发布说明              | [1.2.1 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.2.1) | [1.2.1 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.2.1) |
+| 版本发布说明              | [1.3.0 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.3.0) | [1.3.0 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.3.0) |
 
 遇到问题可先运行 `codexdeck doctor` 检查环境，或在 [GitHub Issues](https://github.com/Telecaster2147/CodexDeck/issues) 反馈。
 
