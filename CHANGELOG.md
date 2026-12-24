@@ -6,21 +6,45 @@ See the [documentation index](docs/README.md#版本说明--releases) for release
 
 [GitHub Release](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.3.0)
 
-### 中文
+### 新增
 
-- **自动续跑**　额度中断后，Auto 核对 Persistent 模式、模型、工作目录与权限，按中断回合防止重复启动。默认禁止降级，手动恢复等待输入。原生 Tab 队列和草稿保留在原窗口。
-- **Goal**　已完成的目标保持完成。普通和 Persistent 模式都可以续跑之后提交的新任务。同秒或缺少证据时等待用户确认。
-- **共享会话**　切换 Home 后，开启同步的受管恢复列表可显示同一共享库中其他账号创建的会话。自动同步默认开启，可用 `codex-a session-sync off` 恢复原生账号筛选。关闭同步不会分离已共享的文件。
-- **同步状态**　短暂出现、未生成会话的通知不再长期累积为待同步项。仍有索引、名称、子线程关系或写锁的记录会保留。
-- **看板和设置**　F1 显示休眠预计结束时间和模型初始预算。F2 支持指定轮换顺位、配置恢复策略，按实际时长显示额度窗口。F4 在写入 Persistent 设置前核验目标模型能力。
+- Auto 支持在额度耗尽、自动切换 Home 后续跑 Persistent 任务。
+- F1 显示当前推理模式、预计唤醒时间和模型初始预算。完整版可查看最近五分钟的恢复结果。
+- F2 新增恢复策略设置，可控制自动续跑、模型保留、降级和子代理交接。
+- F2 轮换组支持直接指定单个 Home 的顺位，保存前可撤销。
 
-### English
+### 改进
 
-- **Automatic recovery.** After a quota interruption, Auto checks Persistent mode, model, workspace and permissions. Windows coordinate to avoid continuing the same turn twice. Fallback is off by default. Manual resume waits for input. Tab messages and drafts stay in the original client.
-- **Goals.** A completed Goal stays complete. Both ordinary and Persistent sessions can resume a later user task. If the timestamps fall in the same second or evidence is missing, Auto waits for input.
-- **Shared sessions.** With sync enabled, the managed resume picker can list other accounts’ conversations in the same shared library after a Home switch. Sync is on by default. Run `codex-a session-sync off` to restore the native account filter. Files remain shared.
-- **Sync status.** Transient notifications no longer leave permanent retries. Entries with index rows, names, child links or active writer locks are retained.
-- **Dashboard and controls.** F1 shows estimated wake times and initial model budgets. F2 adds numbered rotation positions, recovery settings and quota windows by duration. F4 checks destination model support before writing Persistent settings.
+- 自动续跑前核对最新回合、模型、工作目录和权限。多个窗口按中断回合去重。
+- F4 在写入或同步 Persistent 设置前，分别检查主模型和默认子代理模型是否支持。
+- 完整版安装向导、F2 和命令行增加共享会话跨账号可见范围提示。
+
+### 修复
+
+- 修复手动切换 Home 后，受管恢复列表仍隐藏上一个账号新建的共享会话的问题。
+- 修复已完成的 Goal 阻止同一会话后续新任务在额度中断后续跑的问题。
+- 修复短暂通知导致待同步数量长期不归零的问题。保留仍有索引、名称、父子关系或写锁的重试记录。
+- 修复只有周额度的账号被误判为 5 小时额度已满，进而被错误列为可唤醒的问题。
+
+### Added
+
+- Auto can resume Persistent tasks after a quota limit triggers a Home switch.
+- F1 shows the reasoning mode, estimated wake time and initial model budget. Full also shows recovery results from the last five minutes.
+- F2 adds controls for automatic recovery, model retention, fallback and subagent handoff.
+- F2 lets you move a Home directly to a numbered position in its rotation group and undo the move before saving.
+
+### Changed
+
+- Auto checks the latest turn, model, workspace and permissions before continuing. Windows coordinate to prevent duplicate recovery of the same turn.
+- F4 checks Persistent support for both the main and default subagent models before applying or syncing settings.
+- The Full installer, F2 and CLI explain when sessions are visible across accounts.
+
+### Fixed
+
+- After a manual Home switch, the managed resume picker could hide shared conversations just created under another account.
+- A completed Goal could block recovery of a later task in the same conversation after a quota interruption.
+- Transient notifications could leave permanent sync retries. Entries with index rows, names, parent or child links, or active writer locks are retained.
+- Weekly-only accounts could appear to have a full five-hour window and incorrectly qualify for a wake request.
 
 ## 1.2.1
 
