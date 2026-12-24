@@ -6,14 +6,16 @@ import fcntl
 import json
 import os
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from uuid import UUID
 
 from codex_auto.storage import write_auto_config
 
 from .catalog import library_key
 from .guards import digest
-from .live_evidence import _snapshot
+from .scope import check_local_databases
+from .spawn import _scoped_rows
+from .store import local_state_db, open_sqlite_ro
 
 
 def _key(target):
@@ -53,6 +55,22 @@ def _writer_busy(home, tid):
     return False
 
 
+def _references(home, candidates):
+    """A link is evidence for either endpoint, even in a schema without status."""
+    check_local_databases(home)
+    db = local_state_db(home)
+    if not db:
+        return set()
+    with closing(open_sqlite_ro(db)) as conn:
+        conn.execute("BEGIN")
+        seen = {row[0] for row in _scoped_rows(conn, "SELECT id FROM threads", "id", candidates)}
+        if seen != candidates and conn.execute("PRAGMA table_info(thread_spawn_edges)").fetchone():
+            for column in ("parent_thread_id", "child_thread_id"):
+                query = f"SELECT DISTINCT {column} FROM thread_spawn_edges"
+                seen.update(row[0] for row in _scoped_rows(conn, query, column, candidates - seen))
+        return seen
+
+
 def unreferenced(peers, missing, histories):
     """Identify absent notification IDs. This never authorizes a session deletion."""
     unused = set(missing)
@@ -60,8 +78,7 @@ def unreferenced(peers, missing, histories):
         unused.difference_update(histories[home])
         if not unused:
             return set()
-        rows, edges = _snapshot(home, unused)
-        unused.difference_update(rows, edges)
+        unused.difference_update(_references(home, unused))
     return {tid for tid in unused if not any(_writer_busy(h, tid) for h in peers)}
 
 

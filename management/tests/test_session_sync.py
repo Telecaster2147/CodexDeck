@@ -295,3 +295,24 @@ def test_peer_retry_for_known_file_keeps_local_fast_path(pair, tmp_path, monkeyp
     assert session_sync.status()["pending"] == 1
     assert session_sync.refresh(target)
     assert session_sync.status()["pending"] == 0
+
+
+@pytest.mark.parametrize("with_status", [True, False])
+def test_missing_rollouts_keep_both_ends_of_spawn_link(pair, tmp_path, with_status):
+    from codexdeck_management.session.live_pending import Receipts
+
+    source, target = pair
+    parent, child = (f"00000000-0000-7000-8000-{n:012d}" for n in (8, 9))
+    with closing(sqlite3.connect(source / "state_5.sqlite")) as db, db:
+        if with_status:
+            db.execute("ALTER TABLE thread_spawn_edges ADD COLUMN status TEXT DEFAULT 'pending'")
+        db.execute("INSERT INTO thread_spawn_edges(parent_thread_id,child_thread_id) VALUES (?,?)",
+                   (parent, child))
+    assert not session_sync._sync(source, {parent, child}, broadcast=True)
+    assert Receipts(tmp_path / "auto", pair).pending(target) == {parent, child}
+    assert not session_sync.refresh(target)
+    assert session_sync.status()["pending"] == 2
+    with closing(sqlite3.connect(source / "state_5.sqlite")) as db, db:
+        db.execute("DELETE FROM thread_spawn_edges WHERE parent_thread_id=?", (parent,))
+    assert session_sync.refresh(target)
+    assert session_sync.status()["pending"] == 0
