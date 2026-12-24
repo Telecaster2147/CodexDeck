@@ -30,6 +30,12 @@ def toggle(directory: Path) -> bool:
     return value
 
 
+def visibility_notice(*, en: bool = False) -> str:
+    if en:
+        return "When enabled, the managed resume list can show other accounts’ sessions in the same shared library."
+    return "开启后，受管恢复列表可显示同一共享库内其他账号的会话。"
+
+
 def status_label(directory: Path | None = None, *, en: bool = False) -> str:
     from .session_sync import status
 
@@ -60,6 +66,8 @@ def cli(args: list[str]) -> int:
         elif action == "check" and not refresh(active_home(load_settings(AUTO_DIR)), force=True):
             raise RuntimeError("session refresh failed")
         print(f"自动会话同步 · {status_label(AUTO_DIR)}")
+        if action in {"on", "status"}:
+            print(visibility_notice())
     except (OSError, RuntimeError, ValueError):
         print("[codex-auto] 会话同步操作失败，请检查 Auto 设置和当前 Home。", file=sys.stderr)
         return 2

@@ -74,6 +74,8 @@ Auto distinguishes a Gateway spend limit from account quota exhaustion. When Cod
 
 Managed interactive clients sync by default when their Homes share both the active and archived session directories. F2 Auto settings and option 8 in `codex-a` control this independently of new-Home alignment and configuration sync.
 
+The managed resume picker can list sessions from other accounts in the same library. Turning sync off restores the native account filter. The underlying files remain shared.
+
 ```bash
 codex-a session-sync status
 codex-a session-sync off

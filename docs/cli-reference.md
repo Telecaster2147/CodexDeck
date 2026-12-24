@@ -74,6 +74,8 @@ Auto 会区分网关支出上限和账号额度耗尽。出现 `gatewaySpendLimi
 
 受管交互客户端默认对同时共享会话和归档目录的 Home 开启。F2 的 Auto 设置或 `codex-a` 菜单第 8 项可切换，与新建 Home 时的对齐和共享配置同步相互独立。
 
+恢复列表按共享库判断范围，可能列出其他账号创建的会话。关闭同步会恢复原生账号筛选，已经共享的正文文件仍然共享。
+
 ```bash
 codex-a session-sync status
 codex-a session-sync off

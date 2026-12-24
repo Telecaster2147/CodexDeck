@@ -39,7 +39,9 @@ def test_status_is_read_only_and_check_forces_refresh(workspace, monkeypatch, ca
     calls = []
     monkeypatch.setattr(session_sync, "refresh", lambda home, *, force: calls.append((home, force)) or True)
     assert sync_settings.cli(["status"]) == 0
-    assert "待同步 0" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "待同步 0" in output
+    assert "其他账号的会话" in output
     assert not workspace.exists()
     assert sync_settings.cli(["off"]) == 0
     assert not sync_settings.enabled(workspace)
@@ -55,7 +57,12 @@ def test_menu_toggles_the_same_setting(workspace, monkeypatch, capsys):
     choices = iter(("8", "q"))
     monkeypatch.setattr("builtins.input", lambda *_: next(choices))
     assert config_ui.run_config(workspace.parent / ".codex") == 0
-    assert "已关闭自动会话同步" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "已关闭自动会话同步" in output
+    assert "其他账号的会话" in output
+    assert sync_settings.cli(["on"]) == 0
+    assert "其他账号的会话" in capsys.readouterr().out
+    assert sync_settings.cli(["off"]) == 0
     assert not sync_settings.enabled(workspace)
 
 

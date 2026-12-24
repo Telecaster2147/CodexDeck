@@ -535,6 +535,7 @@ def test_settings_toggle_alignment_across_home_creation(auto_state, monkeypatch,
             await pilot.press("i")
             assert isinstance(app.screen, ChoiceDialog)
             assert "新建 Home 自动补索引 · 关" in app.screen.explanation
+            assert "其他账号的会话" in app.screen.explanation
             assert str(app.screen.query_one("#quota-toggle-align", Button).label) == "新建 Home 自动补索引：关"
             assert await pilot.click("#quota-toggle-align")
             await wait_for(pilot, lambda: app.deck_task is None)

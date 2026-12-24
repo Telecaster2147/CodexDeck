@@ -473,7 +473,7 @@ class HomeActionsMixin:
         sync_toggle = "Toggle session sync" if en else "切换会话同步"
         self.app.push_screen(ChoiceDialog(
             title,
-            f"{sync_label} · {sync_line}\n{line}\n{body}",
+            f"{sync_label} · {sync_line}\n{sync_settings.visibility_notice(en=en)}\n{line}\n{body}",
             (
                 Choice("quota-toggle-align", label, "primary"),
                 Choice("quota-toggle-session-sync", sync_toggle),

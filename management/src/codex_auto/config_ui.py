@@ -431,6 +431,7 @@ def run_config(home: Path, *, initial_notice: str | None = None) -> int:
                 align = align_new_home(AUTO_DIR)
                 panel.row("7", "新建 Home 自动对齐", "开启" if align else "关闭（手动对齐）")
                 panel.row("8", "自动会话同步", sync_settings.status_label(AUTO_DIR))
+                panel.line(sync_settings.visibility_notice(), "2")
                 panel.row("9", "恢复策略", "Persistent / 子代理")
                 if notice.startswith("已切换 Home"):
                     panel.home(notice, state, current_name, time.time())

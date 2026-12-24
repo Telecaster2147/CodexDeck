@@ -987,6 +987,15 @@ def install_plan(root, args, previous, default_bin, profile_name, wrap, wizard):
         wizard.field("Update shell file", "修改启动文件", shell_changes[0][0])
     print(wizard.label("  Codex homes, sessions and rotation data are retained",
                        "  保留 Codex Home、会话和轮换数据"), flush=True)
+    if profile_name == "full":
+        print(wizard.label(
+            "  Session sync is on by default. Managed resume lists can show sessions from other accounts in a shared library.",
+            "  会话同步默认开启。受管恢复列表可显示同一共享库内其他账号的会话。",
+        ))
+        print(wizard.label(
+            "  To turn off sync, run codex-a session-sync off. Shared files remain shared.",
+            "  运行 codex-a session-sync off 可关闭同步。已共享的文件仍然共享。",
+        ), flush=True)
     return profile, links, shell_changes, wheels, python
 
 
