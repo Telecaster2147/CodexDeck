@@ -570,13 +570,19 @@ def _verify_route(
 
 
 def _recheck_rotation_members(
-    binary: str, state: RotationState, members: list[str], order: list[str],
+    binary: str, state: RotationState, group: str, order: list[str],
 ) -> set[str]:
-    state.load()
-    pending = pending_rechecks(state, order)
+    def in_scope() -> list[str]:
+        state.load()
+        members = set(state.groups.get(group, [])) & set(list_homes())
+        return [name for name in order if name in members]
+
+    pending = pending_rechecks(state, in_scope())
     recovered = recheck_expired(binary, state, pending, first_available=True)
-    available = {name for name in members if state.available(name, time.time())}
-    if not available:
+    # A probe can outlive the membership that authorized it. Recheck scope
+    # before a second batch, and never use an already rejected peer as proof.
+    members = in_scope()
+    if members and not any(state.available(name, time.time()) for name in members):
         recovered |= refresh_rotation_quota(
             binary, state, [name for name in members if name not in pending],
         )
@@ -625,7 +631,7 @@ def _rotate(real_codex, args, current, group, window):
             except OSError:
                 log_note(home_path(current), "无法启动到期额度复查")
     else:
-        _recheck_rotation_members(real_codex, state, members, members)
+        _recheck_rotation_members(real_codex, state, group, members)
         members = state.groups.get(group, [])
         if current not in members:
             return _report_exhausted(state, members)
@@ -753,9 +759,9 @@ def _rotate(real_codex, args, current, group, window):
             if target is None and not refreshed:
                 refreshed = True
                 order = rotation_order(members, origin, default.name)
-                tried.difference_update(
-                    _recheck_rotation_members(real_codex, state, members, order) - resume_failures
-                )
+                retryable = [name for name in order if name not in resume_failures]
+                recovered = _recheck_rotation_members(real_codex, state, group, retryable)
+                tried.difference_update(recovered - resume_failures)
                 continue
             if target is None:
                 if window is not None:

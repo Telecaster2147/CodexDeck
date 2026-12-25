@@ -104,7 +104,7 @@ def test_only_real_work_rearms_rotation_and_the_single_recheck(window, monkeypat
     state.set_group("work", [".codex", "b"])
     calls, checks = [], []
 
-    def recheck(binary, state, members, order):
+    def recheck(binary, state, group, order):
         checks.append(tuple(order))
         state.clear_block(order[0])
         return {order[0]}
@@ -320,3 +320,74 @@ def test_opened_target_removed_during_handoff_does_not_become_default(window, mo
     assert run(monkeypatch, session) == 0
     assert cli.load_settings(window)[HOME_SETTING] == ".codex"
     assert sync == [home_path("b")]
+
+
+def test_recheck_respects_updated_membership_during_quota_probe(window, monkeypatch):
+    state = RotationState(window)
+    state.mark_blocked(".codex", None)
+    state.mark_blocked("c", 1)
+    state.mark_blocked("d", None)
+    # b is unblocked but already rejected the original thread.
+    probes = []
+
+    def expired(binary, live, pending, *, first_available):
+        assert list(pending) == ["c"]
+        assert first_available
+        state.set_group("work", [".codex", "b", "c"])
+        return set()
+
+    def refresh(binary, live, members):
+        probes.extend(members)
+        return set()
+
+    monkeypatch.setattr(runner, "recheck_expired", expired)
+    monkeypatch.setattr(runner, "refresh_rotation_quota", refresh)
+    runner._recheck_rotation_members("fixture", state, "work", ["c", "d", ".codex"])
+    assert probes == [".codex"]
+
+
+def test_new_member_and_new_preference_during_exhaustion_probe(window, monkeypatch):
+    state = RotationState(window)
+    calls = []
+
+    def refresh(binary, live, members):
+        assert set(members) == {".codex", "b", "c", "d"}
+        state.clear_block("b")
+        state.set_group("work", [".codex", "b", "outside"])
+        save_default(window, "outside")
+        return {"b"}
+
+    def session(binary, args, home, **options):
+        calls.append(home.name)
+        if len(calls) == 1:
+            for name in ("b", "c", "d"):
+                state.mark_blocked(name, None)
+            return exhausted()
+        return 0, None
+
+    monkeypatch.setattr(runner, "refresh_rotation_quota", refresh)
+    assert run(monkeypatch, session) == 0
+    assert calls == [".codex", "outside"]
+
+
+def test_rejected_target_does_not_mask_exhausted_but_recoverable_peer(window, monkeypatch):
+    calls = []
+
+    def refresh(binary, live, members):
+        assert "b" not in members
+        live.clear_block("c")
+        return {"c"}
+
+    def session(binary, args, home, **options):
+        calls.append(home.name)
+        if len(calls) == 1:
+            for name in ("c", "d"):
+                RotationState(window).mark_blocked(name, None)
+            return exhausted()
+        if home.name == "b":
+            raise runner.ResumeRejected(THREAD)
+        return 0, None
+
+    monkeypatch.setattr(runner, "refresh_rotation_quota", refresh)
+    assert run(monkeypatch, session) == 0
+    assert calls == [".codex", "b", "c"]
