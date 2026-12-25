@@ -69,6 +69,10 @@ EXHAUSTED = 3
 RESUME_FAILED = 4
 
 
+class _RouteChanged(Exception):
+    """The prepared target is no longer first, but can be reconsidered later."""
+
+
 class ResumeRejected(Exception):
     """A rotated frontend exited after the native server rejected its resume."""
 
@@ -129,6 +133,7 @@ def _run_session(
     resume_goal: str | None = None,
     interrupted_turn: str | None = None,
     rotate: bool = True,
+    before_handoff: Callable[[], None] | None = None,
     trust_source: Path | None = None,
     on_thread_opened: Callable[[], None] | None = None,
     resume_model: tuple[str, str | None] | None = None,
@@ -249,6 +254,10 @@ def _run_session(
                     reported=child_report.reported if child_report else frozenset(),
                     since=child_report.since if child_report else None,
                 )
+            # Trust and daemon checks may have taken time. The retained TUI has
+            # not seen this bridge yet, so a changed route is safe to abandon.
+            if before_handoff is not None:
+                before_handoff()
             try:
                 if window is not None:
                     window.publish(bridge)
@@ -542,6 +551,24 @@ def _save_rotated_home(
     session_sync.request(home)
 
 
+def _verify_route(
+    state: RotationState, group: str, origin: str, excluded: set[str],
+    target: str, identity: os.stat_result,
+) -> None:
+    try:
+        same = os.path.samestat(home_path(target).stat(), identity)
+    except (OSError, ValueError):
+        same = False
+    if not same:
+        # A replacement with the same name has never been prepared.
+        raise ResumeRejected("Home 目录已变化")
+    state.load()
+    preferred = load_default_home(state.path.parent).name
+    latest = state.next_home(state.groups.get(group, []), origin, excluded, preferred=preferred)
+    if target != latest:
+        raise _RouteChanged
+
+
 def _recheck_rotation_members(
     binary: str, state: RotationState, members: list[str], order: list[str],
 ) -> set[str]:
@@ -626,13 +653,26 @@ def _rotate(real_codex, args, current, group, window):
     child_report = None
     coordinator = None
     permissions = {}
+    verify = None
+    replans = 0
+    home = source
     while True:
-        home = home_path(current)
         tried.add(current)
         if window is not None and window.process is not None and window.process.poll() is not None:
             return _native_status(window.process.returncode)
         started_ns = time.time_ns()
         try:
+            if verify is not None:
+                verify()
+                if window is not None and window.process is not None:
+                    log_note(home, f"保留原窗口，准备切换后端 · 会话={resume_goal}")
+                else:
+                    command = shlex.join(["codex-auto", "--auto-home", current, *args])
+                    indicator = home_indicator(state, current, time.time(), stream=sys.stderr)
+                    print(
+                        f"[codex-auto] 准备切换到 {current} {indicator}。手动续接可用 {command}",
+                        file=sys.stderr,
+                    )
             code, quota_failure = _run_session(
                 real_codex,
                 args,
@@ -645,11 +685,20 @@ def _rotate(real_codex, args, current, group, window):
                     if trust_source is not None else None
                 ),
                 resume_model=resume_model,
+                before_handoff=verify,
                 **({"coordinator": coordinator} if coordinator else {}),
                 **({"window": window} if window is not None else {}),
                 **({"child_report": child_report} if child_report and child_report.text else {}),
                 **({"pause": failure.pause} if failure and failure.pause else {}),
             )
+        except _RouteChanged:
+            tried.discard(current)
+            replans += 1
+            if replans > 3:
+                if window is not None:
+                    window.close()
+                print("[codex-auto] 轮换目标频繁变化，已暂停自动续接，请手动恢复。", file=sys.stderr)
+                return RESUME_FAILED
         except ResumeRejected as error:
             _record_exit_quota(real_codex, state, current, home, started_ns)
             if window is not None and window.process is not None:
@@ -667,6 +716,7 @@ def _rotate(real_codex, args, current, group, window):
                 tried = {current}
                 resume_failures.clear()
                 refreshed = False
+            replans = 0
             interrupted_turn = quota_failure.interrupted_turn
             failure, source, origin = quota_failure, home, current
             permissions = getattr(failure, "permissions", None)
@@ -715,7 +765,13 @@ def _rotate(real_codex, args, current, group, window):
                     return RESUME_FAILED
                 return _report_exhausted(state, members)
             tried.add(target)
-            destination = home_path(target)
+            try:
+                destination = home_path(target)
+                identity = destination.stat()
+            except (OSError, ValueError):
+                resume_failures.add(target)
+                continue
+            verify = partial(_verify_route, state, group, origin, tried - {target}, target, identity)
             resume = None
             coordinator = None
             chosen = None
@@ -766,17 +822,8 @@ def _rotate(real_codex, args, current, group, window):
                     **({"quiet": True} if live else {}),
                 )
             trust_source = source
-            if live:
-                log_note(destination, f"保留原窗口，切换后端 · 会话={failure.thread_id}")
-            else:
-                command = shlex.join(["codex-auto", "--auto-home", target, *resume])
-                indicator = home_indicator(state, target, time.time(), stream=sys.stderr)
-                print(
-                    f"[codex-auto] 切换到 {target} {indicator}。手动续接可用 {command}",
-                    file=sys.stderr,
-                )
             resume_goal = failure.thread_id
-            current, args = target, resume
+            current, home, args = target, destination, resume
             break
 
 

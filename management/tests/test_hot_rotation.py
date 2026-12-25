@@ -166,3 +166,116 @@ def test_recovered_source_uses_new_position_after_earlier_interruptions(window, 
 
     assert run(monkeypatch, session) == 0
     assert calls == [".codex", "b", ".codex"]
+
+
+@pytest.mark.parametrize(("change", "expected"), [
+    ("default", "d"), ("order", "c"), ("blocked", "c"), ("removed", "c"),
+    ("replace", "c"), ("deleted", None), ("unrelated", "b"),
+])
+def test_revalidate_after_slow_target_preparation(window, monkeypatch, change, expected):
+    prepared, opened = [], []
+
+    def prepare(binary, target, failure, **kwargs):
+        prepared.append(target.name)
+        if target.name != "b":
+            return True
+        state = RotationState(window)
+        if change == "default":
+            save_default(window, "d")
+        elif change == "order":
+            state.set_group("work", ["b", ".codex", "c", "d"])
+        elif change == "blocked":
+            state.mark_blocked("b", None)
+        elif change == "removed":
+            state.set_group("work", [".codex", "c", "d"])
+        elif change == "replace":
+            target.rename(target.with_name("retired"))
+            target.mkdir()
+        elif change == "deleted":
+            state.delete_group("work")
+        else:
+            state.set_group("other", ["d", "outside"])
+        return True
+
+    def session(binary, args, home, **kwargs):
+        opened.append(home.name)
+        if len(opened) == 1:
+            return exhausted()
+        kwargs["on_thread_opened"]()
+        return 0, None
+
+    monkeypatch.setattr(runner, "_prepare_resume", prepare)
+    assert run(monkeypatch, session) == (0 if expected else runner.EXHAUSTED)
+    assert prepared == (["b", expected] if expected not in ("b", None) else ["b"])
+    assert opened == ([".codex", expected] if expected else [".codex"])
+
+
+def test_unstable_preferences_stop_before_any_handoff(window, monkeypatch, capsys):
+    prepared = []
+
+    def prepare(binary, target, failure, **kwargs):
+        prepared.append(target.name)
+        assert len(prepared) <= 8
+        save_default(window, "c" if target.name == "b" else "b")
+        return True
+
+    def session(binary, args, home, **kwargs):
+        assert home.name == ".codex"
+        return exhausted()
+
+    monkeypatch.setattr(runner, "_prepare_resume", prepare)
+    assert run(monkeypatch, session) == runner.RESUME_FAILED
+    assert prepared[:2] == ["b", "c"]
+    assert "频繁" in capsys.readouterr().err
+
+
+def test_late_change_before_publication_keeps_original_source(window, monkeypatch):
+    prepared = []
+    callbacks = []
+
+    def session(binary, args, home, **options):
+        if home.name == ".codex":
+            return exhausted()
+        prepared.append(home.name)
+        if home.name == "b":
+            save_default(window, "c")
+        options["before_handoff"]()
+        assert options["trust_source"] == home_path(".codex")
+        callbacks.append(home.name)
+        options["on_thread_opened"]()
+        return 0, None
+
+    assert run(monkeypatch, session) == 0
+    assert prepared == ["b", "c"]
+    assert callbacks == ["c"]
+
+
+def test_bridge_not_published_and_frontend_retained_on_late_change(window, monkeypatch):
+    from contextlib import contextmanager
+    from unittest.mock import Mock
+
+    from codex_auto.rotation_window import RotationWindow
+
+    @contextmanager
+    def server(*args, **kwargs):
+        save_default(window, "c")
+        yield "fixture", Mock()
+
+    win = RotationWindow()
+    win.process = Mock()
+    win.publish = Mock()
+    win.release = Mock()
+    monkeypatch.setattr(runner, "native_server", server)
+    monkeypatch.setattr(runner, "deduplicate_installs", Mock())
+    monkeypatch.setattr(runner, "ensure_local_daemon", Mock())
+    monkeypatch.setattr(runner, "trust_cwd_enabled", lambda: False)
+    home = home_path("b")
+    with pytest.raises(runner._RouteChanged):
+        runner._run_session(
+            "/fixture", ["resume", THREAD], home, window=win, resume_goal=THREAD,
+            before_handoff=lambda: runner._verify_route(
+                RotationState(window), "work", ".codex", {".codex"}, "b", home.stat(),
+            ),
+        )
+    win.publish.assert_not_called()
+    win.release.assert_not_called()

@@ -242,7 +242,7 @@ def test_round_robin_stops_when_every_home_fails(rotation, monkeypatch, capsys):
 
     def exhausted(
         binary, args, home, *, resume_goal=None, interrupted_turn=None, trust_source=None,
-        on_thread_opened=None, resume_model=None,
+        on_thread_opened=None, resume_model=None, before_handoff=None,
     ):
         assert resume_goal == (None if not calls else THREAD)
         assert interrupted_turn == (None if not calls else "t1")
