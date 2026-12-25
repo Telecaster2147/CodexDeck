@@ -22,20 +22,23 @@ from threading import Thread
 from . import session_sync, terminal_guard
 from .child_review import Review, review_now
 from .cli import (
+    DefaultHomeSnapshot,
+    load_default_home,
     load_settings,
     normalize_resume_args,
     parse_wrapper_args,
     print_help,
     resolve_real_codex,
+    save_rotated_default,
     should_wrap,
     split_codex_args,
 )
 from .config_sync import automatic as sync_preferences
-from .config_ui import run_config, run_home_picker, save_settings
+from .config_ui import run_config, run_home_picker
 from .constants import SESSIONS_MODULE
 from .goal_handoff import QuotaPause, same_completion
 from .handoff import Handoff
-from .homes import DEFAULT_HOME, HOME_SETTING, active_home, home_label, home_path, list_homes
+from .homes import DEFAULT_HOME, active_home, home_label, home_path, list_homes
 from .local_server import (
     can_resume,
     ensure_local_daemon,
@@ -55,7 +58,7 @@ from .quota_events import QuotaFailure, logged_account_quota, read_exit_quota
 from .quota_recheck import pending_rechecks, recheck_expired, schedule_expired_recheck
 from .recovery_policy import load_policy
 from .resume_coordinator import ResumeCoordinator
-from .rotation import ROTATION_OVERRIDES, RotationState, rotation_blocker
+from .rotation import ROTATION_OVERRIDES, RotationState, rotation_blocker, rotation_order
 from .rotation_window import RotationWindow
 from .show import home_indicator, run_list, run_show
 from .space import deduplicate_installs, run_dedup
@@ -528,12 +531,14 @@ def _report_exhausted(state: RotationState, members: list[str]) -> int:
     return EXHAUSTED
 
 
-def _save_rotated_home(name: str, home: Path) -> None:
+def _save_rotated_home(
+    directory: Path, snapshot: DefaultHomeSnapshot, source: str, name: str, home: Path,
+) -> None:
     try:
-        save_settings({HOME_SETTING: name})
-        session_sync.request(home)
+        save_rotated_default(directory, snapshot, source=source, target=name)
     except (OSError, ValueError) as error:
-        log_note(home, f"无法保存自动切换后的默认 Home：{error}")
+        log_note(home, f"无法保存自动切换后的默认 Home：{type(error).__name__}")
+    session_sync.request(home)
 
 
 def _recheck_rotation_members(
@@ -578,6 +583,8 @@ def run_rotation(real_codex: str, args: list[str], current: str, group: str) -> 
 def _rotate(real_codex, args, current, group, window):
     state = RotationState()
     members = state.members(group)
+    origin = current
+    default = load_default_home(state.path.parent)
     tried: set[str] = set()
     resume_failures: set[str] = set()
     trust_source = None
@@ -633,7 +640,8 @@ def _rotate(real_codex, args, current, group, window):
                 interrupted_turn=interrupted_turn,
                 trust_source=trust_source,
                 on_thread_opened=(
-                    partial(_save_rotated_home, current, home) if trust_source is not None else None
+                    partial(_save_rotated_home, state.path.parent, default, origin, current, home)
+                    if trust_source is not None else None
                 ),
                 resume_model=resume_model,
                 **({"coordinator": coordinator} if coordinator else {}),
@@ -653,7 +661,7 @@ def _rotate(real_codex, args, current, group, window):
                 _record_exit_quota(real_codex, state, current, home, started_ns)
                 return code
             interrupted_turn = quota_failure.interrupted_turn
-            failure, source = quota_failure, home
+            failure, source, origin = quota_failure, home, current
             permissions = getattr(failure, "permissions", None)
             child_report = failure.children
             _mark_exhausted(
@@ -674,23 +682,24 @@ def _rotate(real_codex, args, current, group, window):
                   file=sys.stderr)
             return RESUME_FAILED
         sync_preferences(state.path.parent)
-        members = state.groups.get(group, [])
-        if current not in members:
-            if window is not None:
-                window.close()
-            return _report_exhausted(state, members)
         while True:
-            target = state.next_home(members, current, tried)
+            # A rejected resume never becomes the origin of this interruption.
+            state.load()
+            members = state.groups.get(group, [])
+            if not members:
+                if window is not None:
+                    window.close()
+                print("[codex-auto] 原轮换组已不存在，已停止自动轮换。", file=sys.stderr)
+                return EXHAUSTED
+            default = load_default_home(state.path.parent)
+            target = state.next_home(members, origin, tried, preferred=default.name)
             if target is None and not refreshed:
                 refreshed = True
-                start = members.index(current) + 1
-                order = members[start:] + members[:start]
+                order = rotation_order(members, origin, default.name)
                 tried.difference_update(
                     _recheck_rotation_members(real_codex, state, members, order) - resume_failures
                 )
-                members = state.groups.get(group, [])
-                if current in members:
-                    target = state.next_home(members, current, tried)
+                continue
             if target is None:
                 if window is not None:
                     window.close()
