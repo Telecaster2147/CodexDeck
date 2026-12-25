@@ -73,7 +73,8 @@ class DefaultPlan:
 
 
 def set_default(directory: Path, plan: DefaultPlan, *, en: bool = False) -> str | DefaultConflict:
-    with edit_settings(directory) as settings:
+    reselected = plan.home.name if plan.expected == plan.home.name else None
+    with edit_settings(directory, reselect_default=reselected) as settings:
         if (current := saved_default(settings)) != plan.expected:
             return DefaultConflict(current)
         state = RotationState(directory)

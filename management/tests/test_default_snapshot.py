@@ -1,3 +1,5 @@
+import fcntl
+
 import pytest
 
 from codex_auto import cli
@@ -80,3 +82,37 @@ def test_unset_default_snapshot_cannot_update_another_directory(tmp_path):
     snapshot = cli.load_default_home(directory)
     assert not cli.save_rotated_default(other, snapshot, source="source", target="next")
     assert not directory.exists() and not other.exists()
+
+
+def test_group_membership_is_locked_until_default_write_finishes(tmp_path, monkeypatch):
+    from codex_auto.rotation import RotationState
+
+    state = RotationState(tmp_path)
+    with state.edit():
+        state.groups["work"] = ["source", "next"]
+    lock = state.path.with_suffix(".lock")
+
+    def try_change_group():
+        with lock.open("a") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def save(path, settings):
+        with pytest.raises(BlockingIOError):
+            try_change_group()
+        write_auto_config(path, settings)
+
+    monkeypatch.setattr(cli, "write_auto_config", save)
+    snapshot = cli.load_default_home(tmp_path)
+    assert cli.save_rotated_default(tmp_path, snapshot, source="source", target="next", group="work")
+    try_change_group()
+
+
+def test_cli_reselecting_current_default_overrides_in_flight_writeback(tmp_path, monkeypatch):
+    from codex_auto import config_ui
+
+    monkeypatch.setattr(config_ui, "AUTO_DIR", tmp_path)
+    config_ui.save_settings({HOME_SETTING: "source"})
+    snapshot = cli.load_default_home(tmp_path)
+    config_ui.save_settings({HOME_SETTING: "source"})
+    assert not cli.save_rotated_default(tmp_path, snapshot, source="source", target="next")
+    assert cli.load_settings(tmp_path)[HOME_SETTING] == "source"

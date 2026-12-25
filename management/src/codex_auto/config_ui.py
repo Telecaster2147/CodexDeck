@@ -38,7 +38,7 @@ BACK = {"", "q", "b", "\x1b"}
 
 
 def save_settings(changes: dict[str, str]) -> None:
-    with edit_settings(AUTO_DIR) as values:
+    with edit_settings(AUTO_DIR, reselect_default=changes.get(HOME_SETTING)) as values:
         values.update(changes)
 
 

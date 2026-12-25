@@ -54,6 +54,14 @@ def rotation_order(members: list[str], source: str, preferred: str | None) -> li
     return order
 
 
+@contextmanager
+def rotation_lock(directory: Path, *, shared: bool = False) -> Generator[None]:
+    private_directory(directory)
+    with (directory / "home-rotation.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        yield
+
+
 class RotationState:
     def __init__(self, directory: Path = AUTO_DIR):
         self.path = directory / "home-rotation.json"
@@ -133,9 +141,7 @@ class RotationState:
 
     @contextmanager
     def edit(self) -> Generator[None]:
-        private_directory(self.path.parent)
-        with self.path.with_suffix(".lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with rotation_lock(self.path.parent):
             self.load()
             before = self._group_data()
             yield

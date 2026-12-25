@@ -127,7 +127,10 @@ def test_windows_independently_follow_default_after_their_own_quota_failure(
 
 @pytest.mark.parametrize(
     ("initial_default", "destination", "changes"),
-    [(".codex", "b", ("d",)), (".codex", "b", ("d", ".codex")), ("c", "c", ("d",))],
+    [
+        (".codex", "b", ("d",)), (".codex", "b", ("d", ".codex")),
+        (".codex", "b", (".codex",)), ("c", "c", ("d",)),
+    ],
 )
 def test_open_callback_preserves_newer_default(
     hot_rotation, tmp_path, monkeypatch, initial_default, destination, changes,

@@ -8,7 +8,7 @@ import os
 import re
 import sys
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -117,23 +117,35 @@ def load_default_home(directory: Path) -> DefaultHomeSnapshot:
 
 @contextmanager
 def _edit_settings(
-    directory: Path,
+    directory: Path, *, guard_group: bool = False, reselect_default: str | None = None,
 ) -> Generator[tuple[dict[str, str], _SettingsVersion | None], None, None]:
+    from .homes import HOME_SETTING
+
     private_directory(directory)
-    with (directory / "settings.lock").open("a") as lock:
+    with (directory / "settings.lock").open("a") as lock, ExitStack() as guards:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if guard_group:
+            from .rotation import rotation_lock
+
+            # Same lock order as F2. Keep the group stable through the atomic replace.
+            guards.enter_context(rotation_lock(directory, shared=True))
         settings, version = _read_settings(directory)
         original = settings.copy()
         yield settings, version
-        if settings != original:
+        # Explicitly choosing the same Home also supersedes an in-flight handoff.
+        if settings != original or (
+            reselect_default is not None and settings.get(HOME_SETTING) == reselect_default
+        ):
             write_auto_config(config_directory(directory) / "settings.json", settings)
             if load_settings(directory) != settings:
                 raise OSError("Auto 设置保存后校验失败")
 
 
 @contextmanager
-def edit_settings(directory: Path) -> Generator[dict[str, str], None, None]:
-    with _edit_settings(directory) as (settings, _):
+def edit_settings(
+    directory: Path, *, reselect_default: str | None = None,
+) -> Generator[dict[str, str], None, None]:
+    with _edit_settings(directory, reselect_default=reselect_default) as (settings, _):
         yield settings
 
 
@@ -150,7 +162,7 @@ def save_rotated_default(
         or snapshot.name == target
     ):
         return False
-    with _edit_settings(directory) as (settings, version):
+    with _edit_settings(directory, guard_group=group is not None) as (settings, version):
         if version != snapshot._version or settings.get(HOME_SETTING) != snapshot.name:
             return False
         if group is not None:
