@@ -350,12 +350,14 @@ def test_create_home_independent_of_default_and_confirm_delete(auto_state, monke
 
     asyncio.run(run())
 
-def test_default_conflict_can_reconfirm_and_join_group(auto_state):
+@pytest.mark.parametrize("language,size", [("zh", (80, 24)), ("en", (50, 20))])
+def test_default_conflict_can_reconfirm_and_join_group(auto_state, language, size):
     write_auto_config(auto_state / "settings.json", {HOME_SETTING: "north"})
 
     async def run():
         app = Harness(auto_state)
-        async with app.run_test(size=(80, 24)) as pilot:
+        app.language = language
+        async with app.run_test(size=size) as pilot:
             await pilot.pause()
             page = app.quota_page
             page.query_one(DataTable).move_cursor(row=3)
@@ -365,11 +367,18 @@ def test_default_conflict_can_reconfirm_and_join_group(auto_state):
             write_auto_config(auto_state / "settings.json", {HOME_SETTING: "west"})
             assert await pilot.click("#quota-join-default")
             await wait_for(pilot, lambda: isinstance(app.screen, ChoiceDialog))
-            assert "当前默认已变为 west" in app.screen.explanation
+            conflict = "Current default is now west" if language == "en" else "当前默认已变为 west"
+            assert conflict in app.screen.explanation
             assert await pilot.click("#quota-confirm-default")
             await wait_for(pilot, lambda: app.deck_task is None)
             assert cli.load_settings(auto_state)[HOME_SETTING] == "other"
             assert RotationState(auto_state).groups["work"] == ["west", "north", "other"]
+            receipt = page.query_one("#quota-receipt", Static)
+            expected = (
+                "Open windows keep their Home · Default set" if language == "en"
+                else "运行窗口保留当前 Home · 已设为默认"
+            )
+            assert expected in receipt.render_line(0).text
 
     asyncio.run(run())
 
@@ -755,6 +764,12 @@ def test_position_draft_and_save(auto_state, language, size):
             assert await pilot.click("#quota-group-save")
             await wait_for(pilot, lambda: app.deck_task is None)
             assert RotationState(auto_state).groups["work"] == [".codex", "west", "north", "other"]
+            receipt = app.quota_page.query_one("#quota-receipt", Static)
+            expected = (
+                "Open windows keep their Home · Saved group" if language == "en"
+                else "运行窗口保留当前 Home · 已保存组"
+            )
+            assert expected in receipt.render_line(0).text
 
     asyncio.run(run())
 

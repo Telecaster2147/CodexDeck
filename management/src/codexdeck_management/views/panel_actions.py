@@ -47,6 +47,10 @@ from ..tasks import Task
 class HomeActionsMixin:
     """Managed Home configuration, membership and rotation actions."""
 
+    def _notice_rotation_save(self, result: str, *, en: bool) -> None:
+        running = "Open windows keep their Home" if en else "运行窗口保留当前 Home"
+        self._notice(f"{running} · {result}", severity="ok")
+
     def _set_default(self) -> None:
         if self._config is None or not (name := self._selected_name()):
             return
@@ -86,7 +90,7 @@ class HomeActionsMixin:
                     lambda: self._apply_default(replace(plan, expected=result.name)),
                 )
             else:
-                self._notice(result, severity="ok")
+                self._notice_rotation_save(result, en=en)
 
         en = self._en()
         self._run(
@@ -302,24 +306,26 @@ class HomeActionsMixin:
         def done(result: str | GroupConflict) -> None:
             if isinstance(result, GroupConflict):
                 lang = self._lang()
-                en = lang == "en"
-                cur_label = "Current" if en else "当前"
-                sub_label = "Submitted" if en else "此次提交"
+                current_en = lang == "en"
+                cur_label = "Current" if current_en else "当前"
+                sub_label = "Submitted" if current_en else "此次提交"
                 self.app.push_screen(
                     ChoiceDialog(
-                        f"Group changed · {edit.name}" if en else f"轮换组已变更 · {edit.name}",
+                        f"Group changed · {edit.name}" if current_en else f"轮换组已变更 · {edit.name}",
                         f"{cur_label} · {describe_group(result.current, lang=lang)}\n"
                         f"{sub_label} · {describe_group(edit.value, lang=lang)}",
-                        (Choice("quota-group-overwrite", "Overwrite" if en else "确认覆盖", "warning"),),
+                        (Choice("quota-group-overwrite", "Overwrite" if current_en else "确认覆盖", "warning"),),
                         tone="warning",
                     ),
                     lambda choice: self._apply_group(replace(edit, expected=result.current))
                     if choice else None,
                 )
-            else:
-                if edit.value and not edit.expected:
-                    self.browse_group(edit.name)
+            elif edit.value is None:
                 self._notice(result, severity="ok")
+            else:
+                if edit.expected is None:
+                    self.browse_group(edit.name)
+                self._notice_rotation_save(result, en=en)
 
         en = self._en()
         self._run(

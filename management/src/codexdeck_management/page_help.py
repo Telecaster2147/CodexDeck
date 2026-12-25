@@ -6,6 +6,13 @@ from textual.containers import VerticalScroll
 from .i18n import normalize_lang, op_description, op_label
 from .panel_common import ChoiceDialog
 
+ROTATION_ON_LIMIT = (
+    "修改设置不会切换运行中的窗口。主会话额度耗尽时，若默认 Home 与当前不同且在启动组内可用，Auto 会优先尝试它，"
+    "否则按该组最新保存的顺序从当前 Home 的下一位开始。",
+    "Open windows keep their Home. On a quota limit, Auto first tries a different saved default "
+    "if eligible in the launch group. Otherwise it follows the latest saved order from the next Home.",
+)
+
 PAGE_GUIDES = {
     1: {
         "zh": (
@@ -30,7 +37,11 @@ PAGE_GUIDES = {
             "F2 · Home 与轮换快速上手（3 步）",
             (
                 ("1. 新建并登录", "按 n 在 ~/.multicodex 下新建 Home，再到终端执行 CODEX_HOME=~/.multicodex/<name> codex login。"),
-                ("2. 建组与轮换", "按 g 创建或编辑轮换组（★ 标出当前生效轮换组，● 标出有会话运行中的 Home），按 t 开关自动轮换。"),
+                (
+                    "2. 建组与轮换",
+                    "按 g 创建或编辑轮换组（★ 标出当前生效轮换组，● 标出有会话运行中的 Home），"
+                    "按 t 开关自动轮换。" + ROTATION_ON_LIMIT[0],
+                ),
                 ("3. 查额与唤醒", "r 查本页额度（只探测）；W 唤醒 5h 窗口（先确认再发一条 hi 提前开启 5h 倒计时）；R/w 针对当前行。"),
             ),
         ),
@@ -38,7 +49,11 @@ PAGE_GUIDES = {
             "F2 · Homes & Rotation Quick Guide (3 Steps)",
             (
                 ("1. Create Home", "Press n to create an isolated Home under ~/.multicodex, then run CODEX_HOME=~/.multicodex/<name> codex login."),
-                ("2. Group & ★", "Press g to create/edit groups (★ marks active rotation group, ● marks running Home); t toggles auto-rotation."),
+                (
+                    "2. Group & ★",
+                    "Press g to create/edit groups (★ marks active rotation group, ● marks running "
+                    "Home). Press t to toggle auto-rotation. " + ROTATION_ON_LIMIT[1],
+                ),
                 ("3. Probe / Wake", "r probes quota read-only; W wakes the 5h window (confirms before sending hi to start 5h timer); R/w target current Home."),
             ),
         ),
@@ -145,7 +160,8 @@ def show_quota_help(page):
             "3-step onboarding",
             "1. Create & log in a Home · Press n to create an isolated Home under ~/.multicodex, then run `CODEX_HOME=~/.multicodex/<name> codex login` in a terminal.",
             "2. Create & select a rotation group · Press g to create, edit, or select a group (★ marks active group, ● marks running Home). Press t to toggle auto-rotation.",
-            "3. Launch via `codex-auto` · Start Codex with `codex-auto` in your working terminal so exhausted 5h/week sessions automatically switch and resume.",
+            "3. Launch via `codex-auto` · Start Codex with `codex-auto` in your working terminal.",
+            ROTATION_ON_LIMIT[1],
             "",
             "Probe Quota (r) vs. Wake 5h Window (W)",
             "· Browse with comma and period. ★ marks the active group; ● marks running Homes. Choose Activate to switch the saved group.",
@@ -164,7 +180,8 @@ def show_quota_help(page):
             "三步上手",
             "1. 新建并登录 Home · 按 n 在 ~/.multicodex 下新建独立 Home，再到终端执行 `CODEX_HOME=~/.multicodex/<name> codex login` 完成登录。",
             "2. 创建并选择轮换组 · 按 g 创建、排序或选择轮换组（★ 标出当前生效轮换组，● 标出运行中的 Home），按 t 开关自动轮换。",
-            "3. 用 `codex-auto` 启动 · 在工作终端用 `codex-auto` 启动会话，5h 或周额度耗尽时会自动切换到组内下一个可用 Home 并续接原对话。",
+            "3. 用 `codex-auto` 启动 · 在工作终端用 `codex-auto` 启动会话。",
+            ROTATION_ON_LIMIT[0],
             "",
             "查额度 (r) 与唤醒 5h 窗口 (W)",
             "· 点标签或按逗号和句号键浏览。★ 标出当前生效组，● 标出运行中的 Home；点击「启用本组」才切换。",
