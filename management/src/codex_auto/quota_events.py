@@ -543,7 +543,10 @@ class TurnEvents(ExecutionState):
             self.turn_metadata(turn, new=turn["id"] != self.last_turn)
             if turn["id"] != self.last_turn:
                 self.gateway_blocked = self.goal_limited = False
-            self.running_turn = self.live_turn = turn["id"]
+                # A replayed start for the in-progress turn in a resume snapshot
+                # cannot establish that its old items came from this connection.
+                self.live_turn = turn["id"]
+            self.running_turn = turn["id"]
             self.last_turn = turn["id"]
             return None
         if self.running_turn and params.get("turnId") == self.running_turn:

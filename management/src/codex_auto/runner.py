@@ -759,9 +759,11 @@ def _rotate(real_codex, args, current, group, window):
             if target is None and not refreshed:
                 refreshed = True
                 order = rotation_order(members, origin, default.name)
-                retryable = [name for name in order if name not in resume_failures]
-                recovered = _recheck_rotation_members(real_codex, state, group, retryable)
-                tried.difference_update(recovered - resume_failures)
+                # A quota refresh alone cannot prove the resumed turn made progress.
+                # Only untried peers may participate in this interruption's recheck.
+                retryable = [name for name in order if name not in tried]
+                if retryable:
+                    _recheck_rotation_members(real_codex, state, group, retryable)
                 continue
             if target is None:
                 if window is not None:

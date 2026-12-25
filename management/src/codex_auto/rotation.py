@@ -46,9 +46,12 @@ def _valid_name(name: str) -> bool:
 
 def rotation_order(members: list[str], source: str, preferred: str | None) -> list[str]:
     """Keep the launch group. A removed source has no successor, so start at the head."""
-    start = members.index(source) + 1 if source in members else 0
-    order = members[start:] + members[:start]
-    if preferred is not None and preferred != source and preferred in order:
+    if source in members:
+        index = members.index(source)
+        order = members[index + 1:] + members[:index]
+    else:
+        order = members.copy()
+    if preferred is not None and preferred in order:
         order.remove(preferred)
         order.insert(0, preferred)
     return order

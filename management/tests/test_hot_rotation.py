@@ -121,8 +121,45 @@ def test_only_real_work_rearms_rotation_and_the_single_recheck(window, monkeypat
 
     monkeypatch.setattr(runner, "_recheck_rotation_members", recheck)
     assert run(monkeypatch, session) == (0 if work else runner.EXHAUSTED)
-    assert calls == ([".codex", "b"] * 3 if work else [".codex", "b", ".codex"])
-    assert len(checks) == (4 if work else 1)
+    assert calls == ([".codex", "b"] * 3 if work else [".codex", "b"])
+    assert checks == ([(".codex",), ("b",)] * 2 if work else [])
+
+
+def test_manual_clear_on_already_tried_home_does_not_mask_recoverable_peer(window, monkeypatch):
+    state = RotationState(window)
+    state.set_group("work", [".codex", "b", "c"])
+    state.mark_blocked("c", None)
+    calls = []
+
+    def session(binary, args, home, **options):
+        calls.append(home.name)
+        if home.name == "b":
+            state.clear_block(".codex")
+        if len(calls) < 3:
+            return exhausted()
+        return 0, None
+
+    def refresh(binary, live, names):
+        assert names == ["c"]
+        live.clear_block("c")
+        return {"c"}
+
+    monkeypatch.setattr(runner, "refresh_rotation_quota", refresh)
+    assert run(monkeypatch, session) == 0
+    assert calls == [".codex", "b", "c"]
+
+
+def test_single_home_does_not_probe_or_restart_its_own_quota_failure(window, monkeypatch):
+    RotationState(window).set_group("work", [".codex"])
+    calls = []
+
+    def session(binary, args, home, **options):
+        calls.append(home.name)
+        return exhausted()
+
+    monkeypatch.setattr(runner, "_recheck_rotation_members", lambda *_: pytest.fail("no peers"))
+    assert run(monkeypatch, session) == runner.EXHAUSTED
+    assert calls == [".codex"]
 
 
 def test_recovered_previously_failed_candidate_can_return_after_progress(window, monkeypatch):
@@ -351,7 +388,7 @@ def test_new_member_and_new_preference_during_exhaustion_probe(window, monkeypat
     calls = []
 
     def refresh(binary, live, members):
-        assert set(members) == {".codex", "b", "c", "d"}
+        assert set(members) == {"b", "c", "d"}
         state.clear_block("b")
         state.set_group("work", [".codex", "b", "outside"])
         save_default(window, "outside")

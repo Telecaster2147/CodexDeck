@@ -276,7 +276,7 @@ def test_exhaustion_rechecks_quota_and_uses_recovered_home(rotation, monkeypatch
 
     def refresh(binary, directory, name, stop):
         queries.append(name)
-        if name == ".codex":
+        if name == (".codex" if already_blocked else "b"):
             RotationState(directory).clear_block(name)
             return "不可用", "可用", None, True
         return "不可用", "不可用", None, False
@@ -285,9 +285,9 @@ def test_exhaustion_rechecks_quota_and_uses_recovered_home(rotation, monkeypatch
     monkeypatch.setattr(runner, "_ensure_resume", lambda *args: True)
     monkeypatch.setattr("codex_auto.quota._refresh_home", refresh)
     assert runner.run_rotation("/codex", ["hello"], ".codex", "work") == 0
-    assert sorted(queries) == [".codex", "b", "c"]
+    assert sorted(queries) == ([".codex", "b", "c"] if already_blocked else ["b", "c"])
     assert [name for name, _, _ in calls] == (
-        [".codex"] if already_blocked else [".codex", ".codex"]
+        [".codex"] if already_blocked else [".codex", "b"]
     )
     if not already_blocked:
         assert calls[-1][1][-2:] == ["resume", THREAD]

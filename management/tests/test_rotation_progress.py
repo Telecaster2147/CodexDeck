@@ -49,10 +49,13 @@ def test_live_model_output_counts_after_start(method, fields, acknowledgement):
     assert quota(events).progressed
 
 
-def test_historical_turns_and_unrelated_items_do_not_advance_an_immediate_failure():
+@pytest.mark.parametrize("replayed_start", [False, True])
+def test_historical_turns_and_unrelated_items_do_not_advance_an_immediate_failure(replayed_start):
     events = TurnEvents()
     answer = {"id": "answer", "type": "agentMessage", "text": "Earlier work"}
     open_thread(events, turns=[{"id": "old", "status": "inProgress", "items": [answer]}])
+    if replayed_start:
+        notify(events, "turn/started", turn={"id": "old"})
     notify(events, "item/completed", turnId="old", item=answer)
     notify(events, "turn/completed", turn={"id": "old", "status": "completed", "items": [answer]})
     notify(events, "turn/started", turn={"id": "live"})
