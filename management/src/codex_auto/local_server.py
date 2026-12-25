@@ -574,7 +574,9 @@ class LocalServer:
                                     self.on_thread_opened is not None
                                     and isinstance(thread, dict)
                                     and thread.get("id")
-                                    and (not self.reconnecting or thread["id"] == self.resume_thread)
+                                    and (self.resume_thread is None or (
+                                        self.goal.resumed and thread["id"] == self.resume_thread
+                                    ))
                                 ):
                                     callback, self.on_thread_opened = self.on_thread_opened, None
                                     callback()

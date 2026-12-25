@@ -542,10 +542,10 @@ def _report_exhausted(state: RotationState, members: list[str]) -> int:
 
 
 def _save_rotated_home(
-    directory: Path, snapshot: DefaultHomeSnapshot, source: str, name: str, home: Path,
+    directory: Path, snapshot: DefaultHomeSnapshot, source: str, name: str, home: Path, group: str,
 ) -> None:
     try:
-        save_rotated_default(directory, snapshot, source=source, target=name)
+        save_rotated_default(directory, snapshot, source=source, target=name, group=group)
     except (OSError, ValueError) as error:
         log_note(home, f"无法保存自动切换后的默认 Home：{type(error).__name__}")
     session_sync.request(home)
@@ -681,7 +681,7 @@ def _rotate(real_codex, args, current, group, window):
                 interrupted_turn=interrupted_turn,
                 trust_source=trust_source,
                 on_thread_opened=(
-                    partial(_save_rotated_home, state.path.parent, default, origin, current, home)
+                    partial(_save_rotated_home, state.path.parent, default, origin, current, home, group)
                     if trust_source is not None else None
                 ),
                 resume_model=resume_model,

@@ -279,3 +279,44 @@ def test_bridge_not_published_and_frontend_retained_on_late_change(window, monke
         )
     win.publish.assert_not_called()
     win.release.assert_not_called()
+
+
+@pytest.mark.parametrize(("default", "expected"), [
+    ("d", "d"), (".codex", "c"), ("outside", "c"), (None, "c"),
+])
+def test_removed_source_starts_at_head_without_overwriting_outside_group(
+    window, monkeypatch, default, expected,
+):
+    if default:
+        save_default(window, default)
+    calls = []
+
+    def session(binary, args, home, **options):
+        calls.append(home.name)
+        if home.name == ".codex":
+            RotationState(window).set_group("work", ["c", "b", "d"])
+            return exhausted()
+        options["on_thread_opened"]()
+        return 0, None
+
+    assert run(monkeypatch, session) == 0
+    assert calls == [".codex", expected]
+    assert cli.load_settings(window)[HOME_SETTING] == (default or expected)
+
+
+def test_opened_target_removed_during_handoff_does_not_become_default(window, monkeypatch):
+    save_default(window, ".codex")
+    sync = []
+    monkeypatch.setattr(runner.session_sync, "request", sync.append)
+
+    def session(binary, args, home, **options):
+        if home.name == ".codex":
+            return exhausted()
+        assert home.name == "b"
+        RotationState(window).set_group("work", [".codex", "d"])
+        options["on_thread_opened"]()
+        return 0, None
+
+    assert run(monkeypatch, session) == 0
+    assert cli.load_settings(window)[HOME_SETTING] == ".codex"
+    assert sync == [home_path("b")]

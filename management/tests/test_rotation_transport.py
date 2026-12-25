@@ -370,3 +370,37 @@ def test_turn_start_reply_identifies_turn_without_start_notification():
     events.client({"id": 2, "method": "turn/start", "params": {"threadId": THREAD}})
     events.server({"id": 2, "result": {"turn": {"id": "current", "status": "inProgress"}}}, OBSERVED)
     assert events.running_turn == "current"
+
+
+def test_new_frontend_commits_rotation_only_after_opening_original_thread(tmp_path, monkeypatch):
+    import json
+    import sys
+
+    from websockets.sync.client import unix_connect
+
+    from codex_auto.local_server import native_server
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    binary = tmp_path / "fixture"
+    binary.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "for line in sys.stdin:\n"
+        "    req = json.loads(line)\n"
+        "    thread = {'id': req['params'].get('threadId', 'unrelated'), 'cwd': '/work'}\n"
+        "    print(json.dumps({'id': req['id'], 'result': {'thread': thread}}), flush=True)\n"
+    )
+    binary.chmod(0o700)
+    opens = []
+    with native_server(
+        str(binary), {"CODEX_HOME": str(tmp_path)}, resume_goal=THREAD,
+        on_thread_opened=lambda: opens.append(True), observe_sessions=False,
+    ) as (sock, _):
+        with unix_connect(sock, uri="ws://localhost") as conn:
+            for key, (method, params) in enumerate([
+                ("thread/start", {}), ("thread/resume", {"threadId": "other"}),
+                ("thread/resume", {"threadId": THREAD}),
+            ], 1):
+                conn.send(json.dumps({"id": key, "method": method, "params": params}))
+                assert json.loads(conn.recv(timeout=4))["id"] == key
+                assert opens == ([True] if key == 3 else [])

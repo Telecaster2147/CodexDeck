@@ -138,10 +138,11 @@ def edit_settings(directory: Path) -> Generator[dict[str, str], None, None]:
 
 
 def save_rotated_default(
-    directory: Path, snapshot: DefaultHomeSnapshot, *, source: str, target: str,
+    directory: Path, snapshot: DefaultHomeSnapshot, *, source: str, target: str, group: str | None = None,
 ) -> bool:
     """Save a successful rotation only while the observed default is current."""
     from .homes import HOME_SETTING
+    from .rotation import RotationState
 
     if (
         directory != snapshot._directory
@@ -152,6 +153,10 @@ def save_rotated_default(
     with _edit_settings(directory) as (settings, version):
         if version != snapshot._version or settings.get(HOME_SETTING) != snapshot.name:
             return False
+        if group is not None:
+            members = RotationState(directory).groups.get(group, [])
+            if target not in members or (snapshot.name is not None and snapshot.name not in members):
+                return False
         settings[HOME_SETTING] = target
     return True
 
