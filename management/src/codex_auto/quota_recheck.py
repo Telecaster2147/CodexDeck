@@ -70,6 +70,7 @@ def recheck_expired(
     pending: dict[str, QuotaVersion],
     *,
     first_available: bool = False,
+    group: str | None = None,
 ) -> set[str]:
     """Confirm unchanged pending markers, coalescing attempts across Auto processes."""
     if not pending:
@@ -110,6 +111,8 @@ def recheck_expired(
                 for name, marker in eligible.items():
                     if stop.is_set():
                         break
+                    if group is not None and name not in RotationState(directory).groups.get(group, ()):
+                        continue
                     _record(directory, attempts, {name: marker})
                     _, after, reason, _ = _refresh_home(binary, directory, name, stop, expected=marker)
                     publish_result(name, after, reason)
@@ -118,7 +121,7 @@ def recheck_expired(
             elif eligible:
                 _record(directory, attempts, eligible)
                 with closing(
-                    _parallel_refresh(binary, directory, list(eligible), stop, expired=eligible)
+                    _parallel_refresh(binary, directory, list(eligible), stop, expired=eligible, group=group)
                 ) as results:
                     for name, (_, after, reason, _) in results:
                         publish_result(name, after, reason)
@@ -133,7 +136,7 @@ def recheck_expired(
 
 
 def schedule_expired_recheck(
-    binary: str, directory: Path, pending: dict[str, QuotaVersion],
+    binary: str, directory: Path, pending: dict[str, QuotaVersion], *, group: str | None = None,
 ) -> subprocess.Popen | None:
     if not pending:
         return None
@@ -144,7 +147,8 @@ def schedule_expired_recheck(
     if not fresh:
         return None
     return subprocess.Popen(
-        [sys.executable, "-m", "codex_auto.quota_recheck", binary, str(directory), json.dumps(fresh)],
+        [sys.executable, "-m", "codex_auto.quota_recheck", binary, str(directory), json.dumps(fresh),
+         *([group] if group else [])],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -154,4 +158,7 @@ def schedule_expired_recheck(
 
 if __name__ == "__main__":
     configured = {name: tuple(marker) for name, marker in json.loads(sys.argv[3]).items()}
-    recheck_expired(sys.argv[1], RotationState(Path(sys.argv[2])), configured)
+    recheck_expired(
+        sys.argv[1], RotationState(Path(sys.argv[2])), configured,
+        group=sys.argv[4] if len(sys.argv) > 4 else None,
+    )

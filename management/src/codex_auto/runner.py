@@ -571,22 +571,21 @@ def _verify_route(
 
 def _recheck_rotation_members(
     binary: str, state: RotationState, group: str, order: list[str],
-) -> set[str]:
+) -> None:
     def in_scope() -> list[str]:
         state.load()
         members = set(state.groups.get(group, [])) & set(list_homes())
         return [name for name in order if name in members]
 
     pending = pending_rechecks(state, in_scope())
-    recovered = recheck_expired(binary, state, pending, first_available=True)
+    recheck_expired(binary, state, pending, first_available=True, group=group)
     # A probe can outlive the membership that authorized it. Recheck scope
     # before a second batch, and never use an already rejected peer as proof.
     members = in_scope()
     if members and not any(state.available(name, time.time()) for name in members):
-        recovered |= refresh_rotation_quota(
-            binary, state, [name for name in members if name not in pending],
+        refresh_rotation_quota(
+            binary, state, [name for name in members if name not in pending], group=group,
         )
-    return recovered
 
 
 def run_rotation(real_codex: str, args: list[str], current: str, group: str) -> int:
@@ -627,7 +626,7 @@ def _rotate(real_codex, args, current, group, window):
         pending = pending_rechecks(state, members)
         if pending:
             try:
-                schedule_expired_recheck(real_codex, state.path.parent, pending)
+                schedule_expired_recheck(real_codex, state.path.parent, pending, group=group)
             except OSError:
                 log_note(home_path(current), "无法启动到期额度复查")
     else:

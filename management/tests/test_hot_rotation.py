@@ -139,7 +139,8 @@ def test_manual_clear_on_already_tried_home_does_not_mask_recoverable_peer(windo
             return exhausted()
         return 0, None
 
-    def refresh(binary, live, names):
+    def refresh(binary, live, names, *, group):
+        assert group == "work"
         assert names == ["c"]
         live.clear_block("c")
         return {"c"}
@@ -367,13 +368,14 @@ def test_recheck_respects_updated_membership_during_quota_probe(window, monkeypa
     # b is unblocked but already rejected the original thread.
     probes = []
 
-    def expired(binary, live, pending, *, first_available):
+    def expired(binary, live, pending, *, first_available, group):
+        assert group == "work"
         assert list(pending) == ["c"]
         assert first_available
         state.set_group("work", [".codex", "b", "c"])
         return set()
 
-    def refresh(binary, live, members):
+    def refresh(binary, live, members, *, group):
         probes.extend(members)
         return set()
 
@@ -387,7 +389,7 @@ def test_new_member_and_new_preference_during_exhaustion_probe(window, monkeypat
     state = RotationState(window)
     calls = []
 
-    def refresh(binary, live, members):
+    def refresh(binary, live, members, *, group):
         assert set(members) == {"b", "c", "d"}
         state.clear_block("b")
         state.set_group("work", [".codex", "b", "outside"])
@@ -410,7 +412,7 @@ def test_new_member_and_new_preference_during_exhaustion_probe(window, monkeypat
 def test_rejected_target_does_not_mask_exhausted_but_recoverable_peer(window, monkeypatch):
     calls = []
 
-    def refresh(binary, live, members):
+    def refresh(binary, live, members, *, group):
         assert "b" not in members
         live.clear_block("c")
         return {"c"}
@@ -428,3 +430,32 @@ def test_rejected_target_does_not_mask_exhausted_but_recoverable_peer(window, mo
     monkeypatch.setattr(runner, "refresh_rotation_quota", refresh)
     assert run(monkeypatch, session) == 0
     assert calls == [".codex", "b", "c"]
+
+
+@pytest.mark.parametrize("expired", [False, True])
+@pytest.mark.parametrize("delete_group", [False, True])
+def test_queued_rechecks_observe_group_changes_before_starting_another_probe(
+    window, monkeypatch, expired, delete_group,
+):
+    from codex_auto import quota, quota_recheck
+
+    state = RotationState(window)
+    for name in ("b", "c"):
+        state.mark_blocked(name, 1 if expired else None)
+    calls = []
+
+    def probe(binary, directory, name, stop, **kwargs):
+        calls.append(name)
+        if name == "b":
+            if delete_group:
+                state.delete_group("work")
+            else:
+                state.set_group("work", [".codex", "b", "d"])
+        return "不可用", "不可用", None, False
+
+    monkeypatch.setattr(quota, "_MAX_PROBES", 1)
+    monkeypatch.setattr(quota, "_refresh_home", probe)
+    monkeypatch.setattr(quota_recheck, "_refresh_home", probe)
+    runner._recheck_rotation_members("fixture", state, "work", ["b", "c"])
+    assert calls == ["b"]
+    assert state.quota_version("c")[1]

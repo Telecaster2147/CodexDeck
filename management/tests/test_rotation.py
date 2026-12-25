@@ -562,7 +562,7 @@ def test_startup_keeps_an_available_home_and_rechecks_only_expired_peers(
     assert runner.run_rotation("/codex", [], ".codex", "work") == 0
     assert session.call_args.args[2] == Path.home() / ".multicodex" / "b"
     schedule.assert_called_once_with(
-        "/codex", rotation.path.parent, {".codex": rotation.quota_version(".codex")},
+        "/codex", rotation.path.parent, {".codex": rotation.quota_version(".codex")}, group="work",
     )
     rotation.clear_block(".codex")
     schedule.reset_mock()

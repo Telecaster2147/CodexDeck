@@ -68,7 +68,17 @@ def _parallel_refresh(
     *,
     expired: Mapping[str, QuotaVersion] | None = None,
     receipts: dict[str, QuotaReceipt] | None = None,
+    group: str | None = None,
 ) -> Generator[tuple[str, QuotaRefresh]]:
+    def probe(name: str) -> QuotaRefresh | None:
+        # A queued job may outlive the group that authorized its network request.
+        if group is not None and name not in RotationState(directory).groups.get(group, ()):
+            return None
+        options = {} if expired is None else {"expected": expired[name]}
+        if receipts is not None:
+            options["receipts"] = receipts
+        return _refresh_home(binary, directory, name, stop, **options)
+
     with ThreadPoolExecutor(max_workers=_MAX_PROBES, thread_name_prefix="quota") as pool:
         completed = False
         try:
@@ -76,12 +86,11 @@ def _parallel_refresh(
             for name in dict.fromkeys(names):
                 if stop.is_set():
                     break
-                options = {} if expired is None else {"expected": expired[name]}
-                if receipts is not None:
-                    options["receipts"] = receipts
-                jobs[pool.submit(_refresh_home, binary, directory, name, stop, **options)] = name
+                jobs[pool.submit(probe, name)] = name
             for job in as_completed(jobs):
-                yield jobs[job], job.result()
+                result = job.result()
+                if result is not None:
+                    yield jobs[job], result
             completed = True
         finally:
             # Signal running probes before executor shutdown waits for their cleanup.
@@ -98,13 +107,14 @@ def refresh_quota(
     stop: threading.Event | None = None,
     wait: bool = False,
     receipts: dict[str, QuotaReceipt] | None = None,
+    group: str | None = None,
 ) -> Generator[tuple[str, QuotaRefresh]]:
     """Run a query-only batch. Close the iterator when cancelling downstream."""
     stop = stop if stop is not None else threading.Event()
     with quota_probe_lock(directory, stop=stop, wait=wait) as acquired:
         if not acquired:
             raise ProbeError("查询已中断" if stop.is_set() else "已有额度查询或 Home 操作正在进行，请稍后重试")
-        yield from _parallel_refresh(binary, directory, names, stop, receipts=receipts)
+        yield from _parallel_refresh(binary, directory, names, stop, receipts=receipts, group=group)
 
 
 def _refresh_home(
@@ -249,7 +259,9 @@ def persist_quota_batch(
         log_note(directory, f"无法保存额度查询时间 · {error}")
 
 
-def refresh_rotation_quota(binary: str, state: RotationState, members: list[str]) -> set[str]:
+def refresh_rotation_quota(
+    binary: str, state: RotationState, members: list[str], *, group: str,
+) -> set[str]:
     """Recheck the remaining exhausted group members without starting wake-up turns."""
     existing = set(list_homes())
     names = [name for name in members if name in existing and home_path(name).is_dir()]
@@ -261,7 +273,9 @@ def refresh_rotation_quota(binary: str, state: RotationState, members: list[str]
     recovered = set()
     confirmed = attempted = 0
     try:
-        for name, (_, after, reason, _) in refresh_quota(binary, state.path.parent, names, wait=True):
+        for name, (_, after, reason, _) in refresh_quota(
+            binary, state.path.parent, names, wait=True, group=group,
+        ):
             attempted += 1
             if reason:
                 print(f"[codex-auto] {name} 复核未确认 · {reason}", file=sys.stderr)
@@ -273,7 +287,7 @@ def refresh_rotation_quota(binary: str, state: RotationState, members: list[str]
         print(f"[codex-auto] {error}", file=sys.stderr)
     finally:
         if attempted:
-            persist_quota_batch(state.path.parent, "rotation", confirmed, len(names))
+            persist_quota_batch(state.path.parent, "rotation", confirmed, attempted)
     state.load()
     return recovered
 
