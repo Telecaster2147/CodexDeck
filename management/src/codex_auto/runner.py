@@ -13,6 +13,7 @@ import termios
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -58,7 +59,13 @@ from .quota_events import QuotaFailure, logged_account_quota, read_exit_quota
 from .quota_recheck import pending_rechecks, recheck_expired, schedule_expired_recheck
 from .recovery_policy import load_policy
 from .resume_coordinator import ResumeCoordinator
-from .rotation import ROTATION_OVERRIDES, RotationState, rotation_blocker, rotation_order
+from .rotation import (
+    ROTATION_OVERRIDES,
+    RotationState,
+    rotation_blocker,
+    rotation_home_exists,
+    rotation_order,
+)
 from .rotation_window import RotationWindow
 from .show import home_indicator, run_list, run_show
 from .space import deduplicate_installs, run_dedup
@@ -574,8 +581,8 @@ def _recheck_rotation_members(
 ) -> None:
     def in_scope() -> list[str]:
         state.load()
-        members = set(state.groups.get(group, [])) & set(list_homes())
-        return [name for name in order if name in members]
+        members = set(state.groups.get(group, []))
+        return [name for name in order if name in members and rotation_home_exists(name)]
 
     pending = pending_rechecks(state, in_scope())
     recheck_expired(binary, state, pending, first_available=True, group=group)
@@ -614,6 +621,11 @@ def run_rotation(real_codex: str, args: list[str], current: str, group: str) -> 
 
 
 def _rotate(real_codex, args, current, group, window):
+    with ExitStack() as prepared:
+        return _rotate_sessions(real_codex, args, current, group, window, prepared)
+
+
+def _rotate_sessions(real_codex, args, current, group, window, prepared: ExitStack):
     state = RotationState()
     members = state.members(group)
     origin = current
@@ -661,6 +673,11 @@ def _rotate(real_codex, args, current, group, window):
     verify = None
     replans = 0
     home = source
+
+    def before_handoff():
+        verify()
+        prepared.close()
+
     while True:
         tried.add(current)
         if window is not None and window.process is not None and window.process.poll() is not None:
@@ -690,7 +707,7 @@ def _rotate(real_codex, args, current, group, window):
                     if trust_source is not None else None
                 ),
                 resume_model=resume_model,
-                before_handoff=verify,
+                before_handoff=before_handoff if verify is not None else None,
                 **({"coordinator": coordinator} if coordinator else {}),
                 **({"window": window} if window is not None else {}),
                 **({"child_report": child_report} if child_report and child_report.text else {}),
@@ -746,6 +763,7 @@ def _rotate(real_codex, args, current, group, window):
         sync_preferences(state.path.parent)
         while True:
             # A rejected resume never becomes the origin of this interruption.
+            prepared.close()
             state.load()
             members = state.groups.get(group, [])
             if not members:
@@ -774,7 +792,11 @@ def _rotate(real_codex, args, current, group, window):
             tried.add(target)
             try:
                 destination = home_path(target)
-                identity = destination.stat()
+                # Keep the inode alive across slow preparation, even if a user
+                # deletes the directory and immediately recreates its name.
+                handle = os.open(destination, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+                prepared.callback(os.close, handle)
+                identity = os.fstat(handle)
             except (OSError, ValueError):
                 resume_failures.add(target)
                 continue

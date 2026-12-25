@@ -44,6 +44,14 @@ def _valid_name(name: str) -> bool:
     return name == DEFAULT_HOME or HOME_NAME.fullmatch(name) is not None
 
 
+def rotation_home_exists(name: str) -> bool:
+    """A saved member may disappear while another window is choosing a Home."""
+    try:
+        return home_path(name).is_dir()
+    except (OSError, ValueError):
+        return False
+
+
 def rotation_order(members: list[str], source: str, preferred: str | None) -> list[str]:
     """Keep the launch group. A removed source has no successor, so start at the head."""
     if source in members:
@@ -302,23 +310,21 @@ class RotationState:
         return reason + "刷新 " + datetime.fromtimestamp(until).astimezone().strftime("%m-%d %H:%M %Z")
 
     def status(self, name: str, now: float) -> str:
-        if name not in list_homes() or not home_path(name).is_dir():
+        if not rotation_home_exists(name):
             return "目录缺失"
         return self.marker_status(name, now)
 
     def next_home(
         self, members: list[str], after: str, tried: set[str], *, preferred: str | None = None,
     ) -> str | None:
-        existing = set(list_homes())
         now = time.time()
         return next(
             (
                 name
                 for name in rotation_order(members, after, preferred)
                 if name not in tried
-                and name in existing
-                and home_path(name).is_dir()
                 and self.available(name, now)
+                and rotation_home_exists(name)
             ),
             None,
         )

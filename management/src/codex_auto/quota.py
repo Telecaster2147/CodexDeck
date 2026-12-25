@@ -32,14 +32,14 @@ from .home_wake import (
     workspace_marker,
 )
 from .home_wake import wake_quota as wake_quota
-from .homes import home_path, list_homes
+from .homes import home_path
 from .local_server import probe_connection
 from .quota_view import QuotaRow as QuotaRow
 from .quota_view import QuotaTotal as QuotaTotal
 from .quota_view import QuotaView as QuotaView
 from .quota_view import quota_row
 from .quota_view import read_quota as read_quota
-from .rotation import QuotaVersion, RotationState
+from .rotation import QuotaVersion, RotationState, rotation_home_exists
 from .show import format_quota_row, quota_query_status, render_quota_totals, terminal_style
 from .storage import log_note, write_auto_config
 
@@ -263,8 +263,7 @@ def refresh_rotation_quota(
     binary: str, state: RotationState, members: list[str], *, group: str,
 ) -> set[str]:
     """Recheck the remaining exhausted group members without starting wake-up turns."""
-    existing = set(list_homes())
-    names = [name for name in members if name in existing and home_path(name).is_dir()]
+    names = [name for name in members if rotation_home_exists(name)]
     state.load()
     now = time.time()
     if not names or any(state.available(name, now) for name in names):

@@ -11,9 +11,9 @@ from contextlib import closing
 from pathlib import Path
 
 from .home_wake import ProbeError, quota_probe_lock
-from .homes import home_path, list_homes
+from .homes import home_path
 from .quota import _parallel_refresh, _refresh_home
-from .rotation import QuotaVersion, RotationState
+from .rotation import QuotaVersion, RotationState, rotation_home_exists
 from .storage import log_note, write_auto_config
 
 _COOLDOWN = 60
@@ -21,13 +21,12 @@ _FOREGROUND_TIMEOUT = 12
 
 
 def pending_rechecks(state: RotationState, names: list[str]) -> dict[str, QuotaVersion]:
-    existing = set(list_homes())
     now = time.time()
     return {
         name: version
         for name in names
-        if name in existing and home_path(name).is_dir()
-        and (version := state.pending_version(name, now)) is not None
+        if (version := state.pending_version(name, now)) is not None
+        and rotation_home_exists(name)
     }
 
 

@@ -208,7 +208,7 @@ def test_recovered_source_uses_new_position_after_earlier_interruptions(window, 
 
 @pytest.mark.parametrize(("change", "expected"), [
     ("default", "d"), ("order", "c"), ("blocked", "c"), ("removed", "c"),
-    ("replace", "c"), ("deleted", None), ("unrelated", "b"),
+    ("replace", "c"), ("recreate", "c"), ("deleted", None), ("unrelated", "b"),
 ])
 def test_revalidate_after_slow_target_preparation(window, monkeypatch, change, expected):
     prepared, opened = [], []
@@ -228,6 +228,11 @@ def test_revalidate_after_slow_target_preparation(window, monkeypatch, change, e
             state.set_group("work", [".codex", "c", "d"])
         elif change == "replace":
             target.rename(target.with_name("retired"))
+            target.mkdir()
+        elif change == "recreate":
+            # A filesystem may recycle the just-deleted directory's inode.
+            (target / "sessions").unlink()
+            target.rmdir()
             target.mkdir()
         elif change == "deleted":
             state.delete_group("work")
@@ -459,3 +464,31 @@ def test_queued_rechecks_observe_group_changes_before_starting_another_probe(
     runner._recheck_rotation_members("fixture", state, "work", ["b", "c"])
     assert calls == ["b"]
     assert state.quota_version("c")[1]
+
+
+def test_disappearing_preferred_directory_does_not_abort_ordered_fallback(window, monkeypatch):
+    from codex_auto import rotation
+
+    def resolve(name):
+        if name == "c":
+            raise ValueError("directory removed after enumeration")
+        return home_path(name)
+
+    state = RotationState(window)
+    monkeypatch.setattr(rotation, "home_path", resolve)
+    target = state.next_home(state.members("work"), ".codex", set(), preferred="c")
+    assert target == "b"
+
+
+def test_absent_primary_directory_cannot_prevent_recheck_of_blocked_peer(window, monkeypatch):
+    state = RotationState(window)
+    state.mark_blocked("c", None)
+    home_path(".codex").rename(window / "old")
+    queries = []
+
+    def refresh(binary, live, names, *, group):
+        queries.extend(names)
+
+    monkeypatch.setattr(runner, "refresh_rotation_quota", refresh)
+    runner._recheck_rotation_members("fixture", state, "work", [".codex", "c"])
+    assert queries == ["c"]
