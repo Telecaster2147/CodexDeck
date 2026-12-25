@@ -108,7 +108,7 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 | Outside o | Show or hide nonmembers without changing the query scope. Row numbers show configured order. |
 | Refresh R / Wake w | Check only the highlighted row. Wake asks before sending hi to an eligible Home. Neither changes the batch timestamp. |
 | Membership / + / Copy path | Click a group to browse it. Append the Home to a group or confirm removal. Removing the last member deletes the empty group. Copy path sends the directory to your clipboard. |
-| Default d / Clear c | Choose the next launch Home or clear a local flag. Clearing a flag does not refill quota. ● marks running Homes. |
+| Default d / Clear c | Choose the next launch Home. At a quota interruption, existing Auto windows prefer an eligible in-group default. Press `c` to clear a local flag. Clearing a flag does not refill quota. ● marks running Homes. |
 | Create n / Remove x | Sign in separately. Archiving retains the sub-Home. Permanent deletion removes its local data. Check backups and shared files first. |
 | Rotation t / Groups g | Enable rotation and select, create or edit a group. Launch via Auto with the current Home in that group. |
 | Add / Remove / Move to | Check one group member or highlight a row with no members checked. Choose **Move to**, enter a position starting at 1 and press Enter. Other members retain their relative order. Save to apply. Remove only takes the Home out of the group. |

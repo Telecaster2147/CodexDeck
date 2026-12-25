@@ -64,6 +64,8 @@ codexdeck auto resume
   - `--auto-account-switch` / `--auto-no-account-switch`：覆盖本次自动轮换开关。
   - `--auto-help` / `--auto-codex-help`。
 
+自动轮换窗口绑定启动组。修改默认 Home 或保存组内顺序不会迁移运行中的窗口。主会话额度中断时，优先尝试该组内可用且不同于当前的默认 Home，再按最新保存的顺序从当前 Home 的下一位循环查找。见[热切换](homes-and-rotation.md#热切换)。
+
 #### 版本诊断
 
 运行 `codex-auto show --versions` 可比较 CLI 安装元数据与当前 Home 的运行中 daemon 版本。仅向经过验证的本地控制套接字发起初始化握手，不启动 daemon，不查询额度。更新缓存仅供参考，无法确认的版本显示未知。普通 `show` 不发起握手。

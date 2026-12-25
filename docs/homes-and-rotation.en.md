@@ -160,9 +160,28 @@ codex-auto --watch
 codex-auto show
 ```
 
+### Live rotation
+
+Press `d` in **F2** to set a default Home or `g` to edit and save the order. With automatic rotation enabled, each window reads these settings **when its own main conversation hits a quota limit**. Saving never interrupts work. You can close the dashboard. There is no separate switch.
+
+Suppose the launch group is ordered A → B → C → D and the window is using A.
+
+| Action | At the next quota interruption |
+| --- | --- |
+| Set C as the default | When A runs out, Auto tries C first. If C is unavailable or cannot resume the thread, the search starts at B, the successor of A. |
+| The window is now on C and C is still the default | When C runs out, Auto tries D. |
+| Save A → D → C → B while C is running | If C is still the default, B is next. Unsaved edits have no effect. |
+
+- Each window stays with its launch group. Browsing or activating another group does not reassign it. A default outside the group is ignored. If the current Home was removed, an eligible in-group default still takes priority and the ordered search starts at the head. Rotation stops if the launch group name is missing.
+- Each window reads the preference independently. Other windows using a Home do not change its priority. Without an explicitly saved default, Auto follows the group order.
+- If the preferred target changes during preparation, Auto rechecks it before handoff. Repeated changes pause rotation for manual recovery. Once native handoff begins, further edits apply next time. Auto only considers updating the default after the original thread opens. A fallback preserves a different saved preference, and settings saved during handoff take precedence.
+- Retries and quota rechecks are bounded per interruption. After model output or tool progress on the new connection, a later interruption can use Homes whose quota has recovered. Open and turn-start acknowledgements alone do not reset the retry limit.
+
+Windows opened before an upgrade keep their existing Auto logic. Launch or resume with the updated Auto when convenient. Explicit `--auto-home` and `CODEX_HOME` launches still bypass rotation.
+
 ### Target preparation & fallback
 
-1. When the main thread hits a quota limit, Auto selects the next available Home in the active group (rechecking group quota once if none appear ready).
+1. Auto uses the priority described above and rechecks group quota once if no candidate is ready.
 2. For each candidate target, Auto checks project trust, thread readability, on-demand index alignment if missing, single-thread subagent index repair (acquiring only the target thread lock so unrelated Homes and daemons stay running; full alignment still requires idle check), paged history, Goal state, and a compatible model.
 3. Explicit `--model`/`-m`/`-p`/`-c` flags take priority over historical model fallback.
 4. If a candidate cannot resume the thread, Auto skips to the next member. If the global maintenance write lock remains busy after a short wait, Auto pauses rotation and prints `codex resume <thread_id>`.

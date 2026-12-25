@@ -64,6 +64,8 @@ codexdeck auto resume
   - `--auto-account-switch` / `--auto-no-account-switch`: enable or disable rotation for one run.
   - `--auto-help` / `--auto-codex-help`.
 
+Rotation stays within the launch group. Saving a default or reordering members leaves running windows in place. At a main-thread quota interruption, Auto tries a different eligible in-group default first, then cycles from the current Home’s successor in the latest saved order. See [Live rotation](homes-and-rotation.en.md#live-rotation).
+
 #### Version diagnostics
 
 Run `codex-auto show --versions` to compare the installed CLI package with the daemon responding at the current Home’s verified local control socket. This sends an initialization handshake only. It does not start a daemon or query quota. A cached update version is informational. Unknown versions remain unknown. Ordinary `show` skips this handshake.
