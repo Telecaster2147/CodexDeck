@@ -16,6 +16,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from native_rotation_preferences import set_saved_default
 
 NATIVE = os.environ.get("CODEXDECK_TEST_TUI")
 
@@ -34,7 +35,8 @@ def trace(*values):
     with open("events", "a") as stream:
         print(*values, file=stream, flush=True)
 
-homes = [".codex", "b", "c"]
+hot = sys.argv[3] == "hot"
+homes = [".codex", "b", "d", "c"] if hot else [".codex", "b", "c"]
 state = RotationState()
 state.set_group("test", homes)
 state.select("test")
@@ -60,7 +62,7 @@ def client(self, msg):
 
 def server(self, msg, timestamp):
     global remaining
-    if remaining and msg.get("method") == "turn/completed" and self.active:
+    if not hot and remaining and msg.get("method") == "turn/completed" and self.active:
         params = msg["params"]
         if params["threadId"] == self.active[0]:
             remaining -= 1
@@ -84,7 +86,10 @@ def server(self, msg, timestamp):
     if self.active and msg.get("method") in ("turn/started", "turn/completed"):
         if msg["params"]["threadId"] == self.active[0]:
             trace(msg["method"], self.active[0])
-    return old_server(self, msg, timestamp)
+    failure = old_server(self, msg, timestamp)
+    if hot and failure:
+        trace("failed", failure.thread_id)
+    return failure
 
 turns.client, turns.server = client, server
 original = local_server.LocalServer.forward
@@ -105,16 +110,26 @@ def forward(self, *args):
         args = connection, receive, reject, finish
     return original(self, *args)
 local_server.LocalServer.forward = forward
+if hot:
+    sys.exit(runner.main(["--auto-codex-bin", sys.argv[1], "FIRST"]))
 sys.exit(runner.run_rotation(sys.argv[1], ["FIRST"], ".codex", "test"))
+"""
+
+EDIT_ORDER = """
+from codex_auto.rotation import RotationState
+
+RotationState().set_group("test", [".codex", "b", "c", "d"])
 """
 
 
 @pytest.mark.skipif(not NATIVE, reason="set CODEXDECK_TEST_TUI to a native Codex binary")
 @pytest.mark.parametrize("count,mode", [
-    (0, "ordinary"), (1, "edit"), (3, "ordinary"), (3, "finished"), (3, "goal"), (1, "reject"),
+    (0, "ordinary"), (1, "edit"), (3, "ordinary"), (3, "finished"), (3, "goal"),
+    (1, "reject"), (3, "hot"),
 ])
 def test_real_tab_handoff(tmp_path, count, mode):
     goal = mode == "goal"
+    hot = mode == "hot"
     queue = (b"ALPHA", b"BETA", b"GAMMA")[:count]
     failures = 2 if count == 3 and not goal else 1
     draft_turn = threading.Event()
@@ -122,6 +137,7 @@ def test_real_tab_handoff(tmp_path, count, mode):
     finish = threading.Event()
     screen = bytearray()
     started, release = threading.Event(), threading.Event()
+    second_started, second_release = threading.Event(), threading.Event()
 
     class Fixture(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -131,6 +147,20 @@ def test_real_tab_handoff(tmp_path, count, mode):
             self.rfile.read(int(self.headers["Content-Length"]))
             first = not started.is_set()
             started.set()
+            if hot and (first or (
+                self.path != "/.codex/v1/responses" and not second_started.is_set()
+            )):
+                if first:
+                    release.wait(15)
+                else:
+                    second_started.set()
+                    second_release.wait(15)
+                self.send_response(429)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": {"type": "usage_limit_reached",
+                    "resets_at": int(time.time()) + 120}}).encode())
+                return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
@@ -166,8 +196,10 @@ def test_real_tab_handoff(tmp_path, count, mode):
     http = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
     threading.Thread(target=http.serve_forever, daemon=True).start()
     home = tmp_path / ".codex"
-    for path in (home, tmp_path / ".multicodex/b", tmp_path / ".multicodex/c"):
+    names = ("b", "c", "d") if hot else ("b", "c")
+    for path in (home, *(tmp_path / ".multicodex" / name for name in names)):
         path.mkdir(parents=True)
+        route = f"/{path.name}" if hot else ""
         (path / "config.toml").write_text(f'''model="gpt-5.4"
 model_provider="fixture"
 check_for_update_on_startup=false
@@ -175,7 +207,7 @@ check_for_update_on_startup=false
 trust_level="trusted"
 [model_providers.fixture]
 name="fixture"
-base_url="http://127.0.0.1:{http.server_port}/v1"
+base_url="http://127.0.0.1:{http.server_port}{route}/v1"
 wire_api="responses"
 env_key="FIXTURE_KEY"
 ''')
@@ -190,6 +222,8 @@ env_key="FIXTURE_KEY"
                PATH="/usr/bin:/bin", TERM="xterm-256color", LANG="C.UTF-8",
                PYTHONPATH=os.pathsep.join(sys.path), HTTPS_PROXY="http://127.0.0.1:1",
                HTTP_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1,localhost")
+    if hot:
+        del env["CODEX_HOME"]
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 140, 0, 0))
     proc = subprocess.Popen(
@@ -209,6 +243,11 @@ env_key="FIXTURE_KEY"
                 screen.extend(chunk)
                 if b"\x1b[6n" in chunk:
                     os.write(master, b"\x1b[1;1R")
+
+    events_file = tmp_path / "events"
+
+    def connected_homes():
+        return [line for line in events_file.read_text().splitlines() if line.startswith("home ")]
 
     try:
         for _ in range(100):
@@ -235,7 +274,24 @@ env_key="FIXTURE_KEY"
                 break
             pump(.1)
         screen.clear()
+        if hot:
+            set_saved_default(tmp_path, env)
+            pump(.35)
+            assert connected_homes() == ["home .codex"]
         release.set()
+        if hot:
+            for _ in range(150):
+                pump(.1)
+                if second_started.is_set():
+                    break
+            assert second_started.is_set(), (events_file.read_text(), bytes(screen[-2500:]))
+            assert connected_homes() == ["home .codex", "home c"]
+            subprocess.run(
+                [sys.executable, "-c", EDIT_ORDER], cwd=tmp_path, env=env, check=True, timeout=10,
+            )
+            pump(.35)
+            assert connected_homes() == ["home .codex", "home c"]
+            second_release.set()
         if mode == "reject":
             for _ in range(100):
                 pump(.1)
@@ -292,7 +348,8 @@ env_key="FIXTURE_KEY"
             pump(2)
         lines = (tmp_path / "events").read_text().splitlines()
         thread = next(line.split()[1] for line in lines if line.startswith("failed "))
-        for folder in ("b", "c") if failures == 2 else ("b",):
+        targets = ("c", "d") if hot else ("b", "c")[:failures]
+        for folder in targets:
             index = tmp_path / ".multicodex" / folder / "session_index.jsonl"
             titles = [json.loads(line)["thread_name"] for line in index.read_text().splitlines()
                       if json.loads(line)["id"] == thread]
@@ -308,7 +365,14 @@ env_key="FIXTURE_KEY"
             queued = ["ALPHAEDIT"] if mode == "edit" else [text.decode() for text in (*queue, b"DRAFT")]
             expected.extend(queued)
             first = lines.index(f"input {thread} {queued[0]}")
-            assert lines[:first].count(f"turn/completed {thread}") >= 2
+            if hot:
+                at_c, at_d = (lines.index(f"home {name}") for name in targets)
+                continuation = f"input {thread} continue"
+                assert lines[at_c:at_d].count(continuation) == 1
+                continued_at_d = lines.index(continuation, at_d)
+                assert f"turn/completed {thread}" in lines[continued_at_d:first]
+            else:
+                assert lines[:first].count(f"turn/completed {thread}") >= 2
             assert f"turn/started {thread}" in lines[lines.index(f"home {folder}"):first]
         assert lines.count(f"activate {thread} active") == int(goal)
         assert actual == ["FIRST", *expected], lines
@@ -323,12 +387,14 @@ env_key="FIXTURE_KEY"
                                    if part.get("text") in {"FIRST", *queued})
             assert durable == ["FIRST", *queued]
         assert len([s for s in lines if s.startswith("failed ")]) == failures
-        assert [s for s in lines if s.startswith("home ")] == (
-            ["home .codex", "home b", "home c"] if failures == 2 else ["home .codex", "home b"]
-        )
+        assert connected_homes() == ["home .codex", *(f"home {name}" for name in targets)]
+        if hot:
+            settings = json.loads((tmp_path / "state" / "settings.json").read_text())
+            assert settings["CODEX_AUTO_HOME"] == "d"
     finally:
         finish.set()
         release.set()
+        second_release.set()
         proc.terminate()
         proc.wait(timeout=8)
         os.close(master)

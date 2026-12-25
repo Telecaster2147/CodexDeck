@@ -9,8 +9,9 @@ from pathlib import Path
 from codex_auto import runner, local_server
 from codex_auto.rotation import RotationState
 
+hot = sys.argv[3] == "1"
 state = RotationState()
-state.set_group("test", [".codex", "b"])
+state.set_group("test", [".codex", "b", "c"] if hot else [".codex", "b"])
 state.select("test")
 
 def trace(*values):
@@ -64,5 +65,7 @@ def server(self, message, timestamp):
     return failure
 
 turns.server = server
+if hot:
+    sys.exit(runner.main(["--auto-codex-bin", sys.argv[1]]))
 sys.exit(runner.run_rotation(sys.argv[1], [], ".codex", "test"))
 """

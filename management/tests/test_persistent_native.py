@@ -15,13 +15,14 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from native_rotation_preferences import set_saved_default
 from persistent_driver import DRIVER
 
 NATIVE = os.environ.get("CODEXDECK_TEST_TUI")
 
 @pytest.mark.skipif(not NATIVE, reason="set CODEXDECK_TEST_TUI to a native Codex binary")
-@pytest.mark.parametrize("previous_goal", [False, True])
-def test_native_persistent_handoff(tmp_path, previous_goal):
+@pytest.mark.parametrize("previous_goal,hot", [(False, False), (True, False), (True, True)])
+def test_native_persistent_handoff(tmp_path, previous_goal, hot):
     first, release, resumed, finish = (threading.Event() for _ in range(4))
     requests = []
     screen = bytearray()
@@ -77,7 +78,8 @@ def test_native_persistent_handoff(tmp_path, previous_goal):
         "context_window": 100000, "experimental_supported_tools": [],
     }]}))
     home = tmp_path / ".codex"
-    for path in (home, tmp_path / ".multicodex/b"):
+    names = ("b", "c") if hot else ("b",)
+    for path in (home, *(tmp_path / ".multicodex" / name for name in names)):
         path.mkdir(parents=True)
         (path / "config.toml").write_text(f'''model="gpt-5.4"
 model_reasoning_effort="low"
@@ -106,10 +108,14 @@ env_key="FIXTURE_KEY"
                PATH="/usr/bin:/bin", TERM="xterm-256color", LANG="C.UTF-8",
                PYTHONPATH=os.pathsep.join(sys.path), HTTPS_PROXY="http://127.0.0.1:1",
                HTTP_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1,localhost")
+    if hot:
+        del env["CODEX_HOME"]
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 140, 0, 0))
-    proc = subprocess.Popen([sys.executable, "-c", DRIVER, NATIVE, str(int(previous_goal))], cwd=tmp_path, env=env,
-                            stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", DRIVER, NATIVE, str(int(previous_goal)), str(int(hot))],
+        cwd=tmp_path, env=env, stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
+    )
     os.close(slave)
 
     def pump(seconds):
@@ -153,6 +159,10 @@ env_key="FIXTURE_KEY"
         wait_for(lambda: ' "ALPHA"' in events())
         os.write(master, b"DRAFT")
         pump(.35)
+        if hot:
+            set_saved_default(tmp_path, env)
+            pump(.35)
+            assert requests == ["/.codex/v1/responses"]
         release.set()
         wait_for(resumed.is_set, 30)
         pump(.8)
@@ -179,17 +189,18 @@ env_key="FIXTURE_KEY"
         thread = failed[0].split()[1]
         if previous_goal:
             assert f"goal {thread} complete" in lines, lines
-        messages = [line.split(" ", 5) for line in lines if line.startswith((".codex ", "b "))]
+        target = "c" if hot else "b"
+        messages = [line.split(" ", 5) for line in lines if line.startswith((".codex ", "b ", "c "))]
         assert all(row[2] == thread for row in messages)
         assert [(name, method, json.loads(text)) for name, method, _, _, _, text in messages] == [
             (".codex", "turn/start", "FIRST"), (".codex", "turn/steer", "ALPHA"),
-            ("b", "thread/resume", ""),
-            ("b", "turn/start", "Continue the interrupted task from the saved conversation. "
-                                "Check current state before repeating any actions."),
-            ("b", "turn/start", "DRAFT"),
+            (target, "thread/resume", ""),
+            (target, "turn/start", "Continue the interrupted task from the saved conversation. "
+                                   "Check current state before repeating any actions."),
+            (target, "turn/start", "DRAFT"),
         ], messages
         assert all(row[3:5] == ["gpt-5.4", "persistent"] for row in messages if row[1] != "turn/steer")
-        assert requests == ["/.codex/v1/responses", "/b/v1/responses", "/b/v1/responses"]
+        assert requests == ["/.codex/v1/responses", *[f"/{target}/v1/responses"] * 2]
     finally:
         release.set()
         finish.set()
