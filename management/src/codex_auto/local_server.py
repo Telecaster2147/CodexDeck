@@ -688,6 +688,7 @@ class LocalServer:
                         model=events.model, effort=events.effort,
                         sleeping=events.sleeping, root_turn_id=events.root_turn_id,
                         permissions=dict(events.permissions) if events.effort == "persistent" else None,
+                        progressed=events.progressed,
                     ))
                     source = "回合日志" if observed else "Goal 数据库"
                     log_note(home, f"{source}确认额度耗尽 · 会话={active[0]} 回合={turn}")

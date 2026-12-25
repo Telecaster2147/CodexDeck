@@ -87,6 +87,7 @@ class QuotaFailure:
     sleeping: bool = False
     root_turn_id: str | None = None
     permissions: dict | None = None
+    progressed: bool = False
 
 
 @dataclass(frozen=True)
@@ -287,6 +288,30 @@ def _main_thread(thread: dict) -> bool:
     )
 
 
+def _nonempty_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _model_item(item: object, thread: str) -> bool:
+    if not isinstance(item, dict) or not _nonempty_text(item.get("id")):
+        return False
+    kind = item.get("type")
+    if kind in ("agentMessage", "plan"):
+        return _nonempty_text(item.get("text"))
+    if kind == "reasoning":
+        return any(
+            isinstance(parts, list) and any(map(_nonempty_text, parts))
+            for parts in (item.get("summary"), item.get("content"))
+        )
+    if item.get("status") != "completed":
+        return False
+    if kind == "commandExecution":
+        return item.get("source") in ("agent", "unifiedExecStartup", "unifiedExecInteraction")
+    if kind == "collabAgentToolCall":
+        return item.get("senderThreadId") == thread
+    return kind in ("fileChange", "mcpToolCall", "dynamicToolCall")
+
+
 class TurnEvents(ExecutionState):
     """Track only threads opened by this native TUI connection."""
 
@@ -318,6 +343,7 @@ class TurnEvents(ExecutionState):
             *args, **kwargs, model=self.model, effort=self.effort,
             sleeping=self.sleeping, root_turn_id=self.root_turn_id,
             permissions=dict(self.permissions) if self.effort == "persistent" else None,
+            progressed=self.progressed,
         )
 
     def client(self, message: dict) -> None:
@@ -449,7 +475,7 @@ class TurnEvents(ExecutionState):
                 self.turn_metadata(turn, new=True)
                 if selected and selected.get("daemon"):
                     self.daemon_turn = turn["id"]
-                self.running_turn = turn["id"]
+                self.running_turn = self.live_turn = turn["id"]
                 self.last_turn = turn["id"]
                 self.gateway_blocked = self.goal_limited = False
 
@@ -517,11 +543,22 @@ class TurnEvents(ExecutionState):
             self.turn_metadata(turn, new=turn["id"] != self.last_turn)
             if turn["id"] != self.last_turn:
                 self.gateway_blocked = self.goal_limited = False
-            self.running_turn = turn["id"]
+            self.running_turn = self.live_turn = turn["id"]
             self.last_turn = turn["id"]
             return None
         if self.running_turn and params.get("turnId") == self.running_turn:
             self.sleep_event(method, params.get("item"))
+            # A start or resume acknowledgement can precede an immediate quota error.
+            if not self.progressed and self.live_turn == self.running_turn != self.user_interrupt:
+                if method in (
+                    "item/agentMessage/delta", "item/reasoning/summaryTextDelta",
+                    "item/reasoning/textDelta",
+                ):
+                    self.progressed = _nonempty_text(params.get("itemId")) and _nonempty_text(
+                        params.get("delta")
+                    )
+                elif method == "item/completed":
+                    self.progressed = _model_item(params.get("item"), self.active[0])
         if method in ("error", "turn/completed") and self.last_turn is not None:
             reported = turn.get("id") if isinstance(turn, dict) else params.get("turnId")
             if reported and reported != self.last_turn:
@@ -550,8 +587,9 @@ class TurnEvents(ExecutionState):
             return None
         self.turn_metadata(turn, new=False)
         was_running = turn_id == self.running_turn
+        was_live = was_running and self.live_turn == turn_id != self.user_interrupt
         if was_running:
-            self.running_turn = None
+            self.running_turn = self.live_turn = None
         prior = None
         error = turn.get("error")
         status = turn.get("status")
@@ -573,6 +611,12 @@ class TurnEvents(ExecutionState):
             or (status != "completed" and error is None and self.workspace_blocked and was_running)
         )
         if not quota_failed and not (self.workspace_blocked and self.running_turn is None):
+            items = turn.get("items")
+            if (
+                not self.progressed and was_live
+                and status == "completed" and error is None and isinstance(items, list)
+            ):
+                self.progressed = any(_model_item(item, self.active[0]) for item in items)
             return None
         self.rotating = True
         self.withhold = True

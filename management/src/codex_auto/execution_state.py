@@ -27,6 +27,8 @@ class ExecutionState:
         self.root_turn_id = self.sleep_id = None
         self.pending: dict[int | str, dict] = {}
         self.daemon_turn: str | None = None
+        self.live_turn: str | None = None
+        self.progressed = False
 
     @property
     def sleeping(self):

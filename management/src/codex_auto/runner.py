@@ -327,6 +327,7 @@ def _run_session(
                         sleeping=getattr(events, "sleeping", False),
                         root_turn_id=getattr(events, "root_turn_id", None),
                         permissions=getattr(events, "permissions", None),
+                        progressed=getattr(events, "progressed", False),
                     )
                     bridge.failures.put(failure)
         if not rotate:
