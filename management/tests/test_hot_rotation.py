@@ -96,3 +96,73 @@ def test_bad_default_falls_back_after_source_and_preserves_preference(window, mo
     assert run(monkeypatch, session) == 0
     assert calls == ([".codex", "c", "b"] if mode == "rejected" else [".codex", "b"])
     assert cli.load_settings(window)[HOME_SETTING] == "c"
+
+
+@pytest.mark.parametrize("work", [False, True])
+def test_only_real_work_rearms_rotation_and_the_single_recheck(window, monkeypatch, work):
+    state = RotationState(window)
+    state.set_group("work", [".codex", "b"])
+    calls, checks = [], []
+
+    def recheck(binary, state, members, order):
+        checks.append(tuple(order))
+        state.clear_block(order[0])
+        return {order[0]}
+
+    def session(binary, args, home, **options):
+        calls.append(home.name)
+        if len(calls) > 1:
+            options["on_thread_opened"]()
+        if len(calls) == 6:
+            assert work
+            return 0, None
+        # Even a fresh turn ID and successful open are insufficient on their own.
+        return exhausted(f"turn-{len(calls)}", progressed=work)
+
+    monkeypatch.setattr(runner, "_recheck_rotation_members", recheck)
+    assert run(monkeypatch, session) == (0 if work else runner.EXHAUSTED)
+    assert calls == ([".codex", "b"] * 3 if work else [".codex", "b", ".codex"])
+    assert len(checks) == (4 if work else 1)
+
+
+def test_recovered_previously_failed_candidate_can_return_after_progress(window, monkeypatch):
+    calls, attempted = [], []
+
+    def prepare(binary, destination, failure, **kwargs):
+        attempted.append(destination.name)
+        return len(attempted) != 1
+
+    def session(binary, args, home, **options):
+        calls.append(home.name)
+        if len(calls) == 1:
+            return exhausted()
+        options["on_thread_opened"]()
+        if len(calls) == 2:
+            assert home.name == "c"
+            save_default(window, "b")
+            return exhausted("later", progressed=True)
+        return 0, None
+
+    monkeypatch.setattr(runner, "_prepare_resume", prepare)
+    assert run(monkeypatch, session) == 0
+    assert attempted == ["b", "c", "b"]
+    assert calls == [".codex", "c", "b"]
+
+
+def test_recovered_source_uses_new_position_after_earlier_interruptions(window, monkeypatch):
+    calls = []
+
+    def session(binary, args, home, **options):
+        calls.append(home.name)
+        if len(calls) == 1:
+            return exhausted()
+        options["on_thread_opened"]()
+        if len(calls) == 2:
+            state = RotationState(window)
+            state.clear_block(".codex")
+            state.set_group("work", ["b", ".codex", "c", "d"])
+            return exhausted("second", progressed=True)
+        return 0, None
+
+    assert run(monkeypatch, session) == 0
+    assert calls == [".codex", "b", ".codex"]

@@ -661,6 +661,12 @@ def _rotate(real_codex, args, current, group, window):
             if quota_failure is None:
                 _record_exit_quota(real_codex, state, current, home, started_ns)
                 return code
+            # An accepted resume can immediately hit quota again. Keep this chain
+            # bounded until we see fresh foreground work on the new connection.
+            if quota_failure.progressed:
+                tried = {current}
+                resume_failures.clear()
+                refreshed = False
             interrupted_turn = quota_failure.interrupted_turn
             failure, source, origin = quota_failure, home, current
             permissions = getattr(failure, "permissions", None)
