@@ -2,6 +2,38 @@
 
 See the [documentation index](docs/README.md#版本说明--releases) for release notes.
 
+## 1.3.1
+
+### 新增
+
+- 已开启自动轮换的窗口支持热切换。在 F2 修改默认 Home 或保存组内顺序，正在运行的任务继续使用当前 Home。
+- 本窗口主会话因额度中断时，Auto 优先尝试启动组内可用且不同于当前的默认 Home。否则按最新顺序从当前 Home 的下一位开始查找。
+
+### 改进
+
+- 多个窗口分别在各自中断时读取设置。准备过程中首选目标改变时，Auto 会在交接前重新核对。
+- F2 说明默认值与排序的生效时机。升级前打开的窗口需用新版 Auto 重新启动或恢复，才能使用新规则。
+
+### 修复
+
+- 修复旧窗口交接完成时可能覆盖用户刚保存的默认 Home 的问题。首选目标无法恢复会话时，保留用户选择。
+- 修复连续额度中断时重复尝试同一 Home 的问题。新连接有实际工作进展后，后续中断可再次选择已恢复额度的 Home。
+
+### Added
+
+- Windows with automatic rotation enabled now pick up saved Home preferences and group order without interrupting running work.
+- On a main-thread quota interruption, Auto tries a different eligible default in the launch group first. Otherwise it starts with the next Home in the latest saved order.
+
+### Changed
+
+- Each window reads preferences at its own interruption. Auto rechecks the preferred target before handoff if settings change during preparation.
+- F2 explains when changes take effect. Launch or resume with the updated Auto to apply the new rules to windows opened before upgrading.
+
+### Fixed
+
+- An older handoff could overwrite a newly saved default. Falling back from an unavailable default now preserves that preference.
+- Consecutive quota failures could retry the same Home. Once the new connection shows real progress, later interruptions can use recovered Homes again.
+
 ## 1.3.0
 
 [GitHub Release](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.3.0)

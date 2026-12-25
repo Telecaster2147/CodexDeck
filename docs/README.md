@@ -41,6 +41,7 @@ Browse CodexDeck documentation by workflow and topic. Every core page is availab
 
 | 版本 / Release | 简体中文 | English |
 | --- | --- | --- |
+| 1.3.1 更新日志 / Changelog | [变更记录](../CHANGELOG.md#131) | [Changelog](../CHANGELOG.md#131) |
 | 1.3.0 更新日志 / Changelog | [变更记录](../CHANGELOG.md#130) | [Changelog](../CHANGELOG.md#130) |
 | 1.2.1 版本说明 / Release notes | [CodexDeck 1.2.1](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.2.1) | [CodexDeck 1.2.1](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.2.1) |
 | 1.1.0 版本说明 / Release notes | [CodexDeck 1.1.0](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) | [CodexDeck 1.1.0](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.1.0) |

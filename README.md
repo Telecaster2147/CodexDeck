@@ -6,7 +6,7 @@
 
 **简体中文** · [English](README.en.md)
 
-![Version](https://img.shields.io/badge/version-1.3.0-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.3.1-2563eb?style=flat-square)
 ![Platform](https://img.shields.io/badge/-Linux-334155?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-16845b?style=flat-square)](LICENSE)
 
@@ -14,7 +14,7 @@
 
 </div>
 
-> [1.3.0 更新日志](CHANGELOG.md#130) · [Persistent 续跑](docs/homes-and-rotation.md) · [共享会话可见范围](docs/sessions-and-maintenance.md)
+> [1.3.1 更新日志](CHANGELOG.md#131) · [热切换](docs/homes-and-rotation.md#热切换) · [共享会话可见范围](docs/sessions-and-maintenance.md)
 
 CodexDeck 面向同时运行多个 Codex CLI 终端的开发者：无需改变原有的终端与启动习惯，在一个看板里就能看清各工作区会话是在跑测试、等待审批还是遇到网络阻塞；安装可选管理组件后，还可以管理多个独立账号目录（Home）、在额度用尽时自动切换账号续接对话，并安全预览维护操作。
 
@@ -22,7 +22,7 @@ CodexDeck 面向同时运行多个 Codex CLI 终端的开发者：无需改变�
 
 - **不接管终端，也不代理流量**：相比 PTY 包装器或网络中间层，CodexDeck 不附着或重写伪终端、不劫持已有窗口、不解密或转发 API 流量，也不会替换原生 `codex` 二进制文件。日常继续用原来的终端、tmux 或 SSH，关闭看板不影响正在运行的会话。
 - **基于多源证据区分真实状态**：单靠进程存活或输出静默很容易把“安静跑测试”误判成卡死。CodexDeck 组合协议阶段、进程状态、已保存的命令输出、套接字流进展和 SQLite 元数据，把“等待审批”“工具执行中”“等待上游响应”和“确认网络阻塞”区分开来。
-- **多 Home 隔离与自动续接**：简单的 `CODEX_HOME` 切换脚本只改变新启动的进程，额度用尽后仍需手动重开。CodexDeck 为每个账号目录（Home）隔离登录态、配置、额度和索引，同时共享会话正文；配合 `codexdeck auto`，在额度耗尽时按组内顺序恢复原对话（自动对齐跨账号的会话数据库索引、延续原有任务目标 Goal 并检查子代理状态），不影响其他终端窗口。
+- **多 Home 隔离与自动续接**。每个 Home 独立保存登录态、配置、额度和索引，受管 Home 可共享会话正文。用 `codexdeck auto` 启动后，可随时在 F2 改默认 Home 或组内顺序。当前窗口遇到额度中断时优先尝试组内可用的新默认值，再按最新顺序恢复原对话。
 - **预览先行的会话库与守护清理**：比对直接 `pkill` 或手工删文件的脚本，F3 会话库按工作区组织父子线程树并对共享会话去重，将 24 小时内的空会话单列保护；索引对齐与清理操作默认先预览范围，写入前复核线程锁和活跃客户端。
 - **双版本模块化与可脚本化输出**：监控核心可独立运行（Python 3.10+），提供 `monitor --once --format json`、`--watch --format ndjson`、`doctor` 与 `export`；完整管理版（Python 3.11+）作为可选包提供 F2–F4 与共用同一后端的轻量命令行。
 
@@ -56,7 +56,7 @@ sh install.sh
 
 完整版在同一入口提供 `codexdeck auto`（启动与续接）、`codexdeck sessions`（会话库）和 `codexdeck clean`（空闲服务维护）。原有命令行入口仍可使用。[CLI 参考](docs/cli-reference.md)
 
-离线安装时，请将校验文件（如 `codexdeck-1.3.0-py3-none-any.whl.sha256`）与对应的 wheel 放在同一目录。
+离线安装时，请将校验文件（如 `codexdeck-1.3.1-py3-none-any.whl.sha256`）与对应的 wheel 放在同一目录。
 
 ## 安全边界
 
@@ -85,7 +85,7 @@ sh install.sh
 | Home 管理与账号轮换       | [Home 与轮换](docs/homes-and-rotation.md)                                         | [Homes &amp; Rotation](docs/homes-and-rotation.en.md)                                  |
 | 会话库、空会话与维护      | [会话与维护](docs/sessions-and-maintenance.md)                                    | [Sessions &amp; Maintenance](docs/sessions-and-maintenance.en.md)                      |
 | 命令行、退出码与 XDG 路径 | [CLI 参考](docs/cli-reference.md)                                                 | [CLI Reference](docs/cli-reference.en.md)                                              |
-| 版本发布说明              | [1.3.0 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.3.0) | [1.3.0 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.3.0) |
+| 版本发布说明              | [1.3.1 发布说明](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.3.1) | [1.3.1 Release Notes](https://github.com/Telecaster2147/CodexDeck/releases/tag/v1.3.1) |
 
 遇到问题可先运行 `codexdeck doctor` 检查环境，或在 [GitHub Issues](https://github.com/Telecaster2147/CodexDeck/issues) 反馈。
 
