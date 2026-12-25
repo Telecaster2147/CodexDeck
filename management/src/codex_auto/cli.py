@@ -9,6 +9,7 @@ import re
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -68,37 +69,91 @@ CODEX_NO_AUTO_SWITCH=1 跳过自动轮换。
 """)
 
 
-def load_settings(directory: Path | None = None) -> dict[str, str]:
-    state = AUTO_DIR if directory is None else directory
+_SettingsVersion = tuple[Path, int, int, int, int, int]
+
+
+@dataclass(frozen=True)
+class DefaultHomeSnapshot:
+    name: str | None
+    _directory: Path
+    _version: _SettingsVersion | None
+
+
+def _read_settings(directory: Path) -> tuple[dict[str, str], _SettingsVersion | None]:
     # A pre-XDG settings file is a read-only fallback until the first explicit save.
-    for root in dict.fromkeys((config_directory(state), state)):
+    for root in dict.fromkeys((config_directory(directory), directory)):
+        path = root / "settings.json"
         try:
-            settings = json.loads((root / "settings.json").read_bytes())
+            with path.open("rb") as file:
+                settings = json.load(file)
+                info = os.fstat(file.fileno())
             break
         except FileNotFoundError:
             continue
     else:
-        return {}
+        return {}, None
     if not isinstance(settings, dict) or any(
         not isinstance(key, str) or not key.startswith("CODEX_AUTO_") or not isinstance(value, str)
         for key, value in settings.items()
     ):
         raise ValueError("settings.json 应为 CODEX_AUTO_* 到字符串的映射")
+    # Capture identity from the same open file. Atomic saves replace it even for A → B → A.
+    version = (path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return settings, version
+
+
+def load_settings(directory: Path | None = None) -> dict[str, str]:
+    settings, _ = _read_settings(AUTO_DIR if directory is None else directory)
     return settings
 
 
+def load_default_home(directory: Path) -> DefaultHomeSnapshot:
+    """Read the explicitly saved default and the version used for writeback."""
+    from .homes import HOME_SETTING
+
+    settings, version = _read_settings(directory)
+    return DefaultHomeSnapshot(settings.get(HOME_SETTING), directory, version)
+
+
 @contextmanager
-def edit_settings(directory: Path) -> Generator[dict[str, str], None, None]:
+def _edit_settings(
+    directory: Path,
+) -> Generator[tuple[dict[str, str], _SettingsVersion | None], None, None]:
     private_directory(directory)
     with (directory / "settings.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        settings = load_settings(directory)
+        settings, version = _read_settings(directory)
         original = settings.copy()
-        yield settings
+        yield settings, version
         if settings != original:
             write_auto_config(config_directory(directory) / "settings.json", settings)
             if load_settings(directory) != settings:
                 raise OSError("Auto 设置保存后校验失败")
+
+
+@contextmanager
+def edit_settings(directory: Path) -> Generator[dict[str, str], None, None]:
+    with _edit_settings(directory) as (settings, _):
+        yield settings
+
+
+def save_rotated_default(
+    directory: Path, snapshot: DefaultHomeSnapshot, *, source: str, target: str,
+) -> bool:
+    """Save a successful rotation only while the observed default is current."""
+    from .homes import HOME_SETTING
+
+    if (
+        directory != snapshot._directory
+        or snapshot.name not in (None, source)
+        or snapshot.name == target
+    ):
+        return False
+    with _edit_settings(directory) as (settings, version):
+        if version != snapshot._version or settings.get(HOME_SETTING) != snapshot.name:
+            return False
+        settings[HOME_SETTING] = target
+    return True
 
 
 def _env_bool(name: str, default: bool, settings: dict[str, str]) -> bool:
