@@ -17,12 +17,12 @@ from textual.widgets.option_list import Option, OptionDoesNotExist
 
 from codex_auto.group_sort import sort_members
 from codex_auto.homes import HOME_NAME, list_homes
-from codex_auto.quota_view import QuotaView
+from codex_auto.quota_view import QuotaRow, QuotaView, read_quota
 from codex_auto.rotation import RotationState
 
 from .homes import HomeRef, home_ref, verify_home
-from .panel_common import MarkedCheckbox, QuotaDialog
-from .panel_data import percent
+from .panel_common import MarkedCheckbox, QuotaDialog, resolve_dialog_colors
+from .panel_data import percent, quota_style
 
 
 @dataclass(frozen=True)
@@ -188,23 +188,58 @@ class GroupPicker(QuotaDialog):
         self.effective = state.selected if override is None else override or None
         self.summaries = summaries if summaries is not None else {}
 
+    def _quota_token_style(self, colors: Mapping[str, str], token: str) -> str:
+        return {
+            "green": colors["success"],
+            "yellow": colors["warning"],
+            "red": colors["error"],
+            "dim": "dim",
+        }.get(token, token)
+
     def _option(self, name: str | None, en: bool) -> Option:
+        colors = resolve_dialog_colors(self)
+        primary = colors["primary"] or "bold"
+        prompt = Text()
+        is_current = name == self.effective
+        if is_current:
+            prompt.append("★ ", style=f"bold {primary}" if primary != "bold" else "bold")
+            prompt.append("Current" if en else "当前", style=primary)
+            prompt.append(" · ", style="dim")
         title = name or ("No group · All Homes" if en else "未选组 · 全部 Home")
-        if name == self.effective:
-            title = f"{'Current' if en else '当前'} · {title}"
+        prompt.append(title, style="bold" if is_current else "")
         summary = self.summaries.get(name or "")
         if name is not None:
             count = len(self.state.groups[name])
-            title += f" · {count} Homes" if en else f" · {count} 个 Home"
+            prompt.append(" · ", style="dim")
+            prompt.append(f"{count} Homes" if en else f"{count} 个 Home", style="dim")
         if summary is not None:
-            title += (
-                f" · {summary.available_count} {'ready' if en else '可用'}"
-                f" · 5h {percent(summary.short.remaining)}"
-                f" · {'Week' if en else '周'} {percent(summary.week.remaining)}"
+            total = summary.short.total
+            ready_token = (
+                "red" if summary.available_count == 0
+                else "yellow" if summary.available_count < total
+                else "green"
+            )
+            prompt.append(" · ", style="dim")
+            prompt.append(
+                f"{summary.available_count} {'ready' if en else '可用'}",
+                style=self._quota_token_style(colors, ready_token),
+            )
+            prompt.append(" · ", style="dim")
+            prompt.append(
+                f"5h {percent(summary.short.remaining)}",
+                style=self._quota_token_style(colors, quota_style(summary.short.remaining)),
+            )
+            prompt.append(" · ", style="dim")
+            prompt.append(
+                f"{'Week' if en else '周'} {percent(summary.week.remaining)}",
+                style=self._quota_token_style(colors, quota_style(summary.week.remaining)),
             )
         elif name is not None:
-            title += " · Ready — · 5h — · Week —" if en else " · 可用 — · 5h — · 周 —"
-        return Option(Text(title), id=f"group-{name}" if name is not None else "all")
+            prompt.append(
+                " · Ready — · 5h — · Week —" if en else " · 可用 — · 5h — · 周 —",
+                style="dim",
+            )
+        return Option(prompt, id=f"group-{name}" if name is not None else "all")
 
     def compose(self) -> ComposeResult:
         en = self._lang() == "en"
@@ -248,11 +283,29 @@ class GroupPicker(QuotaDialog):
 
     def _preview(self, index: int) -> None:
         name = self.names[index]
-        self.query_one("#quota-group-preview", Static).update(
-            Text(describe_group(group_value(self.state, name), lang=self._lang())) if name else ""
-        )
+        en = self._lang() == "en"
+        preview = self.query_one("#quota-group-preview", Static)
+        value = group_value(self.state, name) if name else None
+        if value is not None:
+            colors = resolve_dialog_colors(self)
+            out = Text()
+            out.append("Members · " if en else "成员 · ", style="dim")
+            for idx, member in enumerate(value.members):
+                if idx:
+                    out.append(" → ", style="dim")
+                out.append(member, style="bold")
+            out.append(" · ", style="dim")
+            out.append("Auto-join " if en else "自动加入 ", style="dim")
+            if en:
+                out.append("On" if value.auto_join else "Off",
+                           style=colors["success"] if value.auto_join else "dim")
+            else:
+                out.append("开" if value.auto_join else "关",
+                           style=colors["success"] if value.auto_join else "dim")
+            preview.update(out)
+        else:
+            preview.update("")
         if self.override is None:
-            en = self._lang() == "en"
             self.query_one("#quota-group-choose", Button).label = (
                 ("Enable" if en else "启用") if name else ("Clear group" if en else "取消选组")
             )
@@ -445,6 +498,12 @@ class GroupEditor(QuotaDialog):
                 self.refs[home] = home_ref(home)
             except (OSError, ValueError):
                 continue
+        self._quota_rows: dict[str, QuotaRow] = {}
+        try:
+            view = read_quota(state=state)
+            self._quota_rows = {row.name: row for row in view.rows}
+        except (OSError, ValueError, RuntimeError):
+            pass
 
     def compose(self) -> ComposeResult:
         en = self._lang() == "en"
@@ -506,18 +565,59 @@ class GroupEditor(QuotaDialog):
     def _sync_undo(self) -> None:
         self.query_one("#quota-undo", Button).disabled = not self.history
 
+    def _append_quota_hint(self, text: Text, name: str, *, en: bool, colors: Mapping[str, str]) -> None:
+        row = self._quota_rows.get(name)
+        if row is None:
+            return
+        short = row.previous_short if row.stale and row.short is None else row.short
+        week = row.previous_week if row.stale and row.week is None else row.week
+        if short is None and week is None:
+            return
+        short_stale = row.short is None
+        week_stale = row.week is None
+        style_map = {
+            "green": colors["success"],
+            "yellow": colors["warning"],
+            "red": colors["error"],
+            "dim": "dim",
+        }
+        text.append("  ", style="dim")
+        text.append(
+            f"5h {percent(short, stale=short_stale)}",
+            style=style_map.get(quota_style(short, stale=short_stale), "dim"),
+        )
+        text.append(" · ", style="dim")
+        text.append(
+            f"{'W' if en else '周'} {percent(week, stale=week_stale)}",
+            style=style_map.get(quota_style(week, stale=week_stale), "dim"),
+        )
+
     def _display_members(self, highlight: int | None = None) -> None:
         en = self._lang() == "en"
+        colors = resolve_dialog_colors(self)
         missing = " · missing dir" if en else " · 目录缺失"
         joined = self.query_one("#quota-group-members", SelectionList)
         others = self.query_one("#quota-group-unjoined", SelectionList)
-        joined.clear_options().add_options(
-            (Text(f"{i}. {name}" + (missing if name not in self.refs else "")), name)
-            for i, name in enumerate(self.members, 1)
-        )
-        others.clear_options().add_options(
-            (Text(name), name) for name in self.refs if name not in self.members
-        )
+        member_options = []
+        for i, name in enumerate(self.members, 1):
+            label = Text()
+            label.append(f"{i}. ", style="dim")
+            if name in self.refs:
+                label.append(name)
+                self._append_quota_hint(label, name, en=en, colors=colors)
+            else:
+                label.append(name, style=colors["error"])
+                label.append(missing, style=colors["error"])
+            member_options.append((label, name))
+        unjoined_options = []
+        for name in self.refs:
+            if name in self.members:
+                continue
+            label = Text(name)
+            self._append_quota_hint(label, name, en=en, colors=colors)
+            unjoined_options.append((label, name))
+        joined.clear_options().add_options(member_options)
+        others.clear_options().add_options(unjoined_options)
         if highlight is not None and self.members:
             joined.highlighted = min(highlight, len(self.members) - 1)
 
