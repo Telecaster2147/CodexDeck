@@ -22,12 +22,11 @@ from codex_auto.homes import home_path
 from codex_auto.rotation import RotationState
 
 from .page_help import show_quota_help
-from .panel_common import CSS_PATH, ChoiceDialog
+from .panel_common import CSS_PATH, ChoiceDialog, resolve_dialog_colors
 from .panel_data import (
     PanelConfig,
     norm_lang,
-    quota_summary,
-    translate_blocker,
+    quota_summary_text,
     translate_status,
 )
 from .panel_data import compact_summary as compact_summary
@@ -41,7 +40,7 @@ from .views.panel_query import QuotaQueryMixin, _view_scope
 from .views.panel_query import RowProgress as RowProgress
 from .views.panel_rows import QuotaRows
 from .views.panel_single import copy_path, wake_one
-from .views.panel_tabs import GroupTab, browse_menu, config_line, load_views, update_tabs
+from .views.panel_tabs import GroupTab, browse_menu, config_line_text, load_views, update_tabs
 
 WAKE_CONFIRMATION_SECONDS = 120
 
@@ -427,11 +426,12 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, QuotaQueryMixin, Vertical):
         self._view = view
         update_tabs(self)
         prefix = ("Viewing " if en else "查看组 ") if view.group else ""
-        text = prefix + quota_summary(view, lang=lang, counts=self._width() >= 80)
-        if view.issue:
-            text += f" · {translate_blocker(view.issue, lang)}"
+        colors = resolve_dialog_colors(self)
+        text = quota_summary_text(
+            view, lang=lang, counts=self._width() >= 80, colors=colors, prefix=prefix,
+        )
         self._update_text("quota-summary", text)
-        self._update_text("quota-config", config_line(self))
+        self._update_text("quota-config", config_line_text(self))
         self._show_rows(view.rows)
         self._sync_chrome_labels()
         self._update_controls()

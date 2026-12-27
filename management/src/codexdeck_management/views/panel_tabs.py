@@ -127,6 +127,62 @@ def config_line(page: QuotaPage) -> str:
     return f"{active} · {line}"
 
 
+def config_line_text(page: QuotaPage) -> Text:
+    en = page._en()
+    lang = page._lang()
+    group = page._active_group
+    config = page._config
+    primary = page._semantic_style("cyan")
+    success = page._semantic_style("green")
+    warning = page._semantic_style("yellow")
+    group_style = f"bold {primary}" if primary and primary != "dim" else "bold"
+    out = Text()
+    if group:
+        out.append("Selected " if en else "已选组 ", style="dim")
+        out.append(group, style=group_style)
+        if not page._group_views[group].available_count and not page._group_views[group].issue:
+            out.append(" · ", style="dim")
+            out.append("No available Homes" if en else "组内暂无可用 Home", style=warning)
+    else:
+        out.append("Select or create a group (g)" if en else "未选组 · 按 g 创建或选择", style="dim")
+    if "CODEX_AUTO_HOME_GROUP" in os.environ:
+        out.append(" (env)" if en else "（环境指定）", style=warning)
+
+    from ..panel_data import translate_blocker
+
+    out.append(" · ", style="dim")
+    out.append("Next default " if en else "下次默认 ", style="dim")
+    out.append(config.default)
+    paused_by_codex_home = config.switch_enabled and config.blocker == "显式指定 Home"
+    if paused_by_codex_home:
+        out.append(" · ", style="dim")
+        out.append(
+            "Rotation paused (CODEX_HOME set)" if en else "自动轮换 暂停（终端设了 CODEX_HOME）",
+            style=warning,
+        )
+        return out
+    out.append(" · ", style="dim")
+    if config.blocker and config.switch_enabled:
+        sw_label = "Auto-rotate Inactive" if en else "自动轮换 未生效"
+        sw_style = warning
+    elif config.switch_enabled:
+        sw_label = "Auto-rotate On" if en else "自动轮换 开"
+        sw_style = success
+    else:
+        sw_label = "Auto-rotate Off" if en else "自动轮换 关"
+        sw_style = "dim"
+    out.append(sw_label, style=sw_style)
+    if "CODEX_HOME" in config.overrides:
+        out.append(" · ", style="dim")
+        env_home = config.launch_home or ("external" if en else "外部目录")
+        out.append(f"Env Home {env_home}" if en else f"环境 Home {env_home}", style=warning)
+    if config.blocker and (group or config.blocker != "未选择轮换组"):
+        out.append(" · ", style="dim")
+        blocker = translate_blocker(config.blocker, lang) if en else config.blocker
+        out.append(blocker, style=warning)
+    return out
+
+
 def browse_menu(page: QuotaPage) -> None:
     """Offer full names even if a tab is clipped at the terminal edge."""
     from textual.containers import Horizontal, Vertical, VerticalScroll

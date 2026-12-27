@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -320,6 +321,51 @@ def timestamp_label(timestamp: int | None, lang: str = "zh") -> str:
         return unknown
 
 
+def _resolve_color(colors: Mapping[str, str] | None, token: str) -> str:
+    if not token or token == "dim":
+        return token
+    if colors is None:
+        return token
+    return {
+        "cyan": colors.get("primary", ""),
+        "green": colors.get("success", ""),
+        "yellow": colors.get("warning", ""),
+        "red": colors.get("error", ""),
+        "muted": colors.get("muted", "dim"),
+    }.get(token, token)
+
+
+def _window_total_text(
+    label: str,
+    total: QuotaTotal,
+    counts: bool,
+    lang: str = "zh",
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    en = norm_lang(lang) == "en"
+    unknown = "unknown" if en else "未知"
+    applicable = total.total - total.not_applicable
+    out = Text()
+    out.append(f"{label} ", style="dim")
+    if total.not_applicable and not applicable:
+        out.append("N/A" if en else "不适用", style="dim")
+        return out
+    amount = f"{total.remaining}%" if total.remaining is not None else unknown
+    style = _resolve_color(colors, quota_style(total.remaining))
+    out.append(amount, style=f"bold {style}" if style and style != "dim" else (style or "bold"))
+    if not counts:
+        return out
+    excluded = ""
+    if total.not_applicable:
+        excluded = f" · {total.not_applicable} N/A" if en else f" · {total.not_applicable} 不适用"
+    suffix = (
+        f" ({total.confirmed}/{applicable}{excluded})"
+        if en else f"（{total.confirmed}/{applicable}{excluded}）"
+    )
+    out.append(suffix, style="dim")
+    return out
+
+
 def quota_summary(view: QuotaView, *, counts: bool = True, lang: str = "zh") -> str:
     en = norm_lang(lang) == "en"
     group = view.group or ("All Homes" if en else "全部 Home")
@@ -335,6 +381,44 @@ def quota_summary(view: QuotaView, *, counts: bool = True, lang: str = "zh") -> 
         _window_total(week_label, view.week, counts, lang),
         age(view.checked_at, lang),
     ))
+
+
+def quota_summary_text(
+    view: QuotaView,
+    *,
+    counts: bool = True,
+    lang: str = "zh",
+    colors: Mapping[str, str] | None = None,
+    prefix: str = "",
+) -> Text:
+    en = norm_lang(lang) == "en"
+    out = Text()
+    primary = colors.get("primary", "cyan") if colors else "cyan"
+    group_style = f"bold {primary}" if primary and primary != "bold" else "bold"
+    if prefix:
+        out.append(prefix, style="dim")
+    group = view.group or ("All Homes" if en else "全部 Home")
+    out.append(group, style=group_style if view.group else "bold")
+    out.append(" · ", style="dim")
+    total = view.short.total
+    avail_token = "red" if view.available_count == 0 else "yellow" if view.available_count < total else "green"
+    avail_style = _resolve_color(colors, avail_token)
+    avail = (
+        f"{view.available_count}/{total} ready"
+        if en else f"{view.available_count}/{total} 可用"
+    )
+    out.append(avail, style=avail_style or "bold")
+    out.append(" · ", style="dim")
+    out.append_text(_window_total_text("5h", view.short, counts, lang, colors))
+    out.append(" · ", style="dim")
+    out.append_text(_window_total_text("Week" if en else "周", view.week, counts, lang, colors))
+    out.append(" · ", style="dim")
+    out.append(age(view.checked_at, lang), style="dim")
+    if view.issue:
+        out.append(" · ", style="dim")
+        err_style = _resolve_color(colors, "red")
+        out.append(translate_blocker(view.issue, lang), style=err_style or "bold")
+    return out
 
 
 def compact_summary(width: int, lang: str = "zh") -> str:
