@@ -74,8 +74,9 @@ def test_library_action_explains_what_selection_controls(tmp_path, monkeypatch):
             hint = page.query_one("#library-action-hint", Static)
             assert action.value == "delete"
             await pilot.pause()
-            assert hint.region.height == 2
+            assert hint.region.height == 1
             assert "当前行" in str(hint.content)
+            assert "按选择删除" not in str(hint.content)
             css_vars = app.get_css_variables()
             yellow = Color.parse(css_vars["warning"])
             danger = Color.parse(css_vars["error"])

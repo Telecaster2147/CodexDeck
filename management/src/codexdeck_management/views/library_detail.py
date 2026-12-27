@@ -168,9 +168,12 @@ class LibraryDetailMixin:
                 else "移动光标自动预览，或按 Enter 查看详情。"
             )
         self._detail_summary = ""
+        self._detail_healthy = ""
         self._detail_suggestion = ""
         self.query_one("#library-detail", Static).update(Text(hint))
-        self.query_one("#library-health", Static).display = False
+        health = self.query_one("#library-health", Static)
+        health.update("")
+        health.display = False
         self._update_health_toggle_label()
         resume = self.query_one("#library-resume", Static)
         resume.update("")
@@ -269,6 +272,7 @@ class LibraryDetailMixin:
 
     def _format_detail(self, summary: str, suggestion: str) -> Text:
         colors = self._table_colors()
+        muted = colors["muted"]
         lines = summary.splitlines()
         out = Text()
         in_anomalies = False
@@ -278,26 +282,63 @@ class LibraryDetailMixin:
             if idx == 0:
                 out.append(line, style="bold")
             elif idx == 1:
-                out.append(line, style=colors["muted"])
+                out.append(line, style=muted)
                 in_anomalies = True
             elif in_anomalies:
                 if line == "":
                     in_anomalies = False
                 else:
-                    severe = (
-                        "不同物理正文" in line
-                        or "distinct physical rollout" in line
-                        or "正文缺失" in line
-                        or "Rollout body missing" in line
-                    )
+                    severe = any(marker in line for marker in _ANOMALY_SEVERE_MARKERS)
                     tone = colors["error"] if severe else colors["warning"]
-                    out.append(line, style=f"bold {tone}")
+                    marker = "✗ " if severe else "⚠ "
+                    if " · " in line:
+                        home_name, detail = line.split(" · ", 1)
+                        out.append(marker, style=f"bold {tone}")
+                        out.append(home_name, style=f"bold {colors['text']}" if severe else colors["text"])
+                        out.append(" · ", style=muted)
+                        _append_anomaly_detail(out, detail, tone, muted)
+                    else:
+                        out.append(marker + line, style=f"bold {tone}")
             else:
-                out.append(line)
+                _append_meta_line(out, line, colors)
         if suggestion:
             if lines:
                 out.append("\n")
             out.append(suggestion, style=f"bold {colors['info']}")
+        return out
+
+    def _format_health(self, healthy: str, summary: str) -> Text:
+        colors = self._table_colors()
+        muted = colors["muted"]
+        text = colors["text"]
+        rows: list[tuple[str, str, str]] = []
+        for line in _extract_anomaly_lines(summary):
+            if line.startswith(("Fork deps:", "Fork 依赖：")) or " · " not in line:
+                continue
+            home_name, detail = line.split(" · ", 1)
+            kind = "error" if any(m in detail for m in _HEALTH_ERROR_MARKERS) else "warning"
+            rows.append((kind, home_name, detail))
+        for home_name in healthy.splitlines():
+            clean = home_name.strip()
+            if clean:
+                rows.append(("ok", clean, ""))
+        out = Text()
+        for idx, (kind, home_name, detail) in enumerate(rows):
+            if idx > 0:
+                out.append("\n")
+            if kind == "ok":
+                out.append("✓ ", style=f"bold {colors['success']}")
+                out.append(home_name, style=text)
+            elif kind == "error":
+                out.append("✗ ", style=f"bold {colors['error']}")
+                out.append(home_name, style=text)
+                out.append(" · ", style=muted)
+                _append_anomaly_detail(out, detail, colors["error"], muted)
+            else:
+                out.append("⚠ ", style=f"bold {colors['warning']}")
+                out.append(home_name, style=text)
+                out.append(" · ", style=muted)
+                _append_anomaly_detail(out, detail, colors["warning"], muted)
         return out
 
     def _render_detail_body(self) -> None:

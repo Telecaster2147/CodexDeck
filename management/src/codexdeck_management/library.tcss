@@ -9,10 +9,14 @@ LibraryPage Button {
     min-width: 0;
     height: 1;
     margin-right: 1;
-    padding: 0;
+    padding: 0 1;
     border: none;
     background: $panel;
     color: $text;
+}
+
+LibraryPage.library-ultra-narrow Button {
+    padding: 0;
 }
 
 LibraryPage Button:hover {
@@ -182,11 +186,16 @@ LibraryPage SelectCurrent > Static#label {
 #library-list {
     width: 3fr;
     height: 1fr;
+    margin-right: 1;
     border: round $border;
     border-title-color: $text-muted;
     border-title-style: bold;
     background: $surface;
     padding: 0;
+}
+
+.library-compact #library-list {
+    margin-right: 0;
 }
 
 #library-list:focus-within {
@@ -291,7 +300,7 @@ Screen.monochrome #library-table:focus > .datatable--cursor {
 #library-health {
     display: none;
     margin-top: 1;
-    color: $text-muted;
+    color: $text;
 }
 
 #library-resume {
@@ -300,6 +309,17 @@ Screen.monochrome #library-table:focus > .datatable--cursor {
     padding: 0 1;
     background: $panel;
     color: $primary;
+}
+
+.-theme-terminal-ansi #library-resume {
+    background: ansi_black;
+    color: ansi_bright_blue;
+}
+
+Screen.monochrome #library-resume {
+    background: transparent;
+    color: $text;
+    text-style: bold;
 }
 
 #library-inspector-actions {
@@ -519,15 +539,27 @@ LibraryPage.empty-only #empty-preview {
 }
 
 #library-status {
+    display: none;
     height: 1;
     color: $text-muted;
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }
 
+#library-status.is-error {
+    color: $error;
+}
+
+Screen.monochrome #library-status.is-error {
+    color: $text;
+    text-style: bold;
+}
+
 #library-action-hint {
-    height: auto;
+    height: 1;
     color: $warning;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 #library-action-hint.hint-safe {
@@ -538,10 +570,9 @@ LibraryPage.empty-only #empty-preview {
     color: $error;
 }
 
-LibraryPage.library-tight #library-action-hint {
-    height: 1;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
+Screen.monochrome #library-action-hint.hint-danger {
+    color: $text;
+    text-style: bold;
 }
 
 LibraryPage.empty-only #library-action-hint {

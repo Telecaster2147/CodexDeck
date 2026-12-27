@@ -148,6 +148,7 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
         self._details: Entry | None = None
         self._details_lang = ""
         self._detail_summary = ""
+        self._detail_healthy = ""
         self._detail_suggestion = ""
         self._in_flight: tuple[str, str, int] | None = None
         self._preview_timer: Timer | None = None
@@ -269,7 +270,10 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
 
     def _status(self, message: str, *, error: bool = False) -> None:
         self._status_is_error = bool(error and message)
-        self.query_one("#library-status", Static).update(Text(message))
+        status = self.query_one("#library-status", Static)
+        status.update(Text(message))
+        status.set_class(self._status_is_error, "is-error")
+        status.display = bool(message)
 
     def _load(self) -> None:
         title = "Scan library" if self._lang == "en" else "读取会话库"
@@ -302,6 +306,7 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
         self._details = None
         self._details_lang = ""
         self._detail_summary = ""
+        self._detail_healthy = ""
         self._detail_suggestion = ""
         self._in_flight = None
         self._command = ""
@@ -655,10 +660,12 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
         hint.set_class(op in _SAFE_OPERATIONS, "hint-safe")
         hint.set_class(op in _DANGER_OPERATIONS, "hint-danger")
         hint.tooltip = f"{scope}\n{desc}"
-        if tight:
-            hint.update(f"{scope} · {desc}" if op == "delete" else scope)
+        if op == "delete":
+            hint.update(desc)
+        elif tight:
+            hint.update(scope)
         else:
-            hint.update(f"{scope}\n{desc}")
+            hint.update(f"{scope} · {desc}")
 
     @on(Input.Changed, "#library-workspace")
     @on(Select.Changed, "#library-home")
