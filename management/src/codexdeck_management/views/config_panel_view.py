@@ -116,6 +116,18 @@ _TEXT: dict[str, tuple[str, str]] = {
     "cli_hint": ("CLI: codex-a config-sync", "CLI: codex-a config-sync"),
     "edit_invalid": ("输入值无效，请按提示格式填写。", "Invalid value; check the expected format."),
     "edit_clear_noop": ("目标 Home 均未设置该项。", "Field is already unset in target Homes."),
+    "persistent_unknown": (
+        "Persistent 模型能力无法确认（自定义模型提供方或目录）。",
+        "Persistent model capability unknown (custom provider or catalog).",
+    ),
+    "persistent_unverified": (
+        "目标模型的 Persistent 能力未获确认，请先更新模型缓存或检查目标模型。",
+        "Persistent model support is unverified for a target Home; refresh its model cache or check the model.",
+    ),
+    "persistent_hidden_note": (
+        "部分目标模型未确认支持 persistent",
+        "persistent unverified for target model",
+    ),
 }
 
 

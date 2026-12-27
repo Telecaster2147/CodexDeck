@@ -15,9 +15,31 @@ from ..tasks import submit
 from . import config_panel_view as view
 from .config_panel_fields import _ALL_TARGETS
 
+_SAFE_ERROR_KEYS = (
+    ("Persistent 模型能力无法确认", "persistent_unknown"),
+    ("Persistent model capability unknown", "persistent_unknown"),
+    ("目标模型的 Persistent 能力未获确认", "persistent_unverified"),
+    ("Persistent model support unverified", "persistent_unverified"),
+)
+
+
+def _safe_config_error(error: str, lang: str) -> str | None:
+    """Map known safe validation errors to fixed localized strings (no raw TOML)."""
+    for marker, key in _SAFE_ERROR_KEYS:
+        if marker in error:
+            return view.config_text(lang, key)
+    return None
+
 
 class ConfigActionsMixin:
     """Preview, apply and refresh configuration changes."""
+
+    def _handle_safe_error(self, error: str) -> None:
+        safe = _safe_config_error(error, self._lang)
+        if safe is not None:
+            self._set_status(raw=safe, tone="status-error")
+        else:
+            self._set_status("failed")
 
     def _run(
         self,
@@ -108,7 +130,7 @@ class ConfigActionsMixin:
             self._controls()
             self.call_after_refresh(self._scroll_widget_into_view, "#config-sync-preview-section")
 
-        self._run(work, done, lane="read")
+        self._run(work, done, lane="read", on_error=self._handle_safe_error)
 
     def _apply_sync(self) -> None:
         if self._plan is None:
@@ -132,7 +154,7 @@ class ConfigActionsMixin:
             self._set_status("applied")
             self._controls()
 
-        self._run(work, done, lane="exclusive")
+        self._run(work, done, lane="exclusive", on_error=self._handle_safe_error)
 
     def _save_preferences(self) -> None:
         enabled = self.query_one("#config-auto", Checkbox).value
@@ -217,7 +239,7 @@ class ConfigActionsMixin:
             self._controls()
             self.call_after_refresh(self._scroll_widget_into_view, "#config-edit-preview-box")
 
-        self._run(work, done, lane="read")
+        self._run(work, done, lane="read", on_error=self._handle_safe_error)
 
     def _apply_edit(self) -> None:
         if self._edit_plan is None or self._edit_plan.no_op:
@@ -246,7 +268,7 @@ class ConfigActionsMixin:
             self._set_status("edit_applied")
             self._controls()
 
-        self._run(work, done, lane="exclusive")
+        self._run(work, done, lane="exclusive", on_error=self._handle_safe_error)
 
     def _preview_sync_from_source(self) -> None:
         row = self._current_row()
@@ -271,4 +293,4 @@ class ConfigActionsMixin:
             self._controls()
             self.call_after_refresh(self._scroll_widget_into_view, "#config-edit-preview-box")
 
-        self._run(work, done, lane="read")
+        self._run(work, done, lane="read", on_error=self._handle_safe_error)

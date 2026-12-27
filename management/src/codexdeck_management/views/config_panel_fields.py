@@ -315,13 +315,18 @@ class ConfigFieldsMixin:
                 edit_select.display = True
                 edit_input.display = False
                 choices = ("true", "false") if spec.kind == "bool" else spec.choices
+                persistent_filtered = False
                 if "persistent" in choices and self._snapshot is not None:
                     homes = (self._snapshot.homes if self._edit_target == _ALL_TARGETS
                              else (self._edit_target,))
                     if not all(persistent_available(home_path(home), row.key) for home in homes):
                         choices = tuple(choice for choice in choices if choice != "persistent")
+                        persistent_filtered = True
                 if "persistent" in spec.choices:
-                    self.query_one("#config-edit-hint", Static).update(", ".join(choices))
+                    hint_text = ", ".join(choices)
+                    if persistent_filtered:
+                        hint_text = f"{hint_text} · {self._text('persistent_hidden_note')}"
+                    self.query_one("#config-edit-hint", Static).update(hint_text)
                 options = [(choice, choice) for choice in choices]
                 prefill = config_edit.format_editable_input(row.key, sample)
                 target_val = prefill if prefill in choices else Select.NULL

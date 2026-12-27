@@ -626,10 +626,14 @@ def test_persistent_effort_available_only_for_supported_targets(config_homes):
             _select_field(panel, "model_reasoning_effort")
             await pilot.pause()
             hint = panel.query_one("#config-edit-hint", Static)
-            assert "persistent" not in str(hint.content)
+            assert "persistent unverified for target model" in str(hint.content)
+            edit_select = panel.query_one("#config-edit-select", Select)
+            select_values = [val for _, val in edit_select._options[1:]]
+            assert "persistent" not in select_values
             panel.query_one("#config-edit-target", Select).value = ".codex"
             await pilot.pause()
             assert "persistent" in str(hint.content)
+            assert "persistent unverified for target model" not in str(hint.content)
             panel.query_one("#config-edit-select", Select).value = "persistent"
             assert await pilot.click("#config-edit-preview")
             await wait_status(panel, pilot, "Review single-field diff")
@@ -658,5 +662,63 @@ def test_config_auto_decoupled_and_narrow_height_polish(config_homes):
             right = panel.query_one("#config-right-pane")
             assert left.region.height <= 7
             assert right.region.y <= 14
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("lang", "exc_msg", "expected"),
+    [
+        ("zh", "Persistent 模型能力无法确认 / Persistent model capability unknown", "Persistent 模型能力无法确认"),
+        ("en", "Persistent 模型能力无法确认 / Persistent model capability unknown", "Persistent model capability unknown"),
+        ("zh", "目标模型的 Persistent 能力未获确认 / Persistent model support unverified", "目标模型的 Persistent 能力未获确认"),
+        ("en", "目标模型的 Persistent 能力未获确认 / Persistent model support unverified", "Persistent model support is unverified"),
+    ],
+)
+def test_config_surfaces_safe_persistent_capability_errors(config_homes, monkeypatch, lang, exc_msg, expected):
+    _, primary, child = config_homes
+    primary.write_text('model = "secret-model-xyz"\nmodel_reasoning_effort = "high"\n')
+    child.write_text('model = "secret-model-xyz"\nmodel_reasoning_effort = "low"\n')
+
+    def fail_preview(*_args, **_kwargs):
+        raise ValueError(f"{exc_msg} secret-model-xyz")
+
+    monkeypatch.setattr("codex_auto.config_sync.preview", fail_preview)
+
+    async def run():
+        app = ConfigHarness(lang)
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+            await pilot.click("#config-preview")
+            await wait_status(panel, pilot, expected)
+            status_text = str(panel.query_one("#config-status", Static).content)
+            assert "secret-model-xyz" not in status_text
+            assert panel.query_one("#config-status", Static).has_class("status-error")
+
+    asyncio.run(run())
+
+
+def test_config_group_toggle_resets_editor_when_selected_field_changes(config_homes):
+    _, primary, child = config_homes
+    primary.write_text('model = "model-a"\nmodel_reasoning_effort = "persistent"\n')
+    child.write_text('model = "model-a"\nmodel_reasoning_effort = "high"\n')
+
+    async def run():
+        app = ConfigHarness("zh")
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+            # Default ui/presets/keymap have no set keys, so fallback selects an unset field
+            assert panel._selected_field != "model_reasoning_effort"
+            await pilot.click("#config-group-model")
+            await pilot.pause()
+            assert panel._selected_field == "model_reasoning_effort"
+            assert panel.query_one("#config-edit-select", Select).display
+            assert not panel.query_one("#config-edit-input", Input).display
+            hint = str(panel.query_one("#config-edit-hint", Static).content)
+            assert "部分目标模型未确认支持 persistent" in hint
 
     asyncio.run(run())

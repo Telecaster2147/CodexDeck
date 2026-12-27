@@ -530,8 +530,13 @@ class ConfigPanel(ConfigFieldsMixin, ConfigActionsMixin, Vertical):
                 self._set_status("group_changed")
             else:
                 self._set_status("ready")
+            prev = self._selected_field
             self._rebuild_table(preserve_selection=True)
-            self._render_detail(reset_inputs=False)
+            field_changed = self._selected_field != prev
+            if field_changed:
+                self._revealed_field = None
+                self._clear_edit_preview()
+            self._render_detail(reset_inputs=field_changed)
             self._controls()
 
     @on(Select.Changed)
@@ -560,8 +565,13 @@ class ConfigPanel(ConfigFieldsMixin, ConfigActionsMixin, Vertical):
                 if str(sync_box.content) and str(sync_box.content) != self._text("sync_preview_empty"):
                     sync_box.add_class("stale")
                 self._set_status("refresh_needed")
+            prev = self._selected_field
             self._rebuild_table(preserve_selection=True)
-            self._render_detail(reset_inputs=False)
+            field_changed = self._selected_field != prev
+            if field_changed:
+                self._revealed_field = None
+                self._clear_edit_preview()
+            self._render_detail(reset_inputs=field_changed)
             self._controls()
         elif sid == "config-edit-target":
             if isinstance(event.value, str) and event.value != self._edit_target:
