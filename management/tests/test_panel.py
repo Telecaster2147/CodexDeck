@@ -728,6 +728,43 @@ def test_recovery_policy_settings_modal(auto_state, monkeypatch, size):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("reject", ["busy", "write"])
+def test_recovery_toggle_reverts_after_busy_or_failed_save(auto_state, monkeypatch, reject):
+    from codex_auto import recovery_policy
+    from codexdeck_management import panel
+
+    async def run():
+        app = Harness(auto_state)
+        async with app.run_test(size=(110, 32)) as pilot:
+            await pilot.pause()
+            app.quota_page._recovery_settings()
+            await pilot.pause()
+            dialog = app.screen
+            box = dialog.query_one("#recovery-allow_downgrade", Checkbox)
+            assert not box.value
+            # Another window has already applied the requested change.
+            recovery_policy.toggle(auto_state, "allow_downgrade")
+            assert await pilot.click(box)
+            await wait_for(pilot, lambda: "✓" in rendered(dialog, "#quota-toggle-status"))
+            assert box.value and recovery_policy.load_policy(auto_state).allow_downgrade
+
+            def fail(*args):
+                raise OSError("private-fixture")
+
+            if reject == "busy":
+                monkeypatch.setattr(panel, "submit", lambda *a, **kw: False)
+            else:
+                monkeypatch.setattr(recovery_policy, "set_enabled", fail)
+            assert await pilot.click(box)
+            await wait_for(pilot, lambda: "未保存" in rendered(dialog, "#quota-toggle-status"))
+            status = rendered(dialog, "#quota-toggle-status")
+            assert "✓" not in status and "private-fixture" not in status
+            assert not box.disabled and box.value
+            assert recovery_policy.load_policy(auto_state).allow_downgrade
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("language,size", [("zh", (50, 20)), ("en", (100, 30))])
 def test_position_draft_and_save(auto_state, language, size):
     initial = ["west", "north", "other", ".codex"]

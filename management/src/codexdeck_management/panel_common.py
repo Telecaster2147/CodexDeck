@@ -331,7 +331,7 @@ class ToggleDialog(QuotaDialog):
         title: str,
         explanation: str | Text,
         options: tuple[ToggleOption, ...],
-        on_toggle: Callable[[str, Callable[[bool, str], None]], None],
+        on_toggle: Callable[[str, bool, Callable[[bool | None, str], None]], None],
     ) -> None:
         autofocus = f"#{options[0].key}" if options else ".quota-dialog-body"
         super().__init__(autofocus=autofocus)
@@ -373,21 +373,27 @@ class ToggleDialog(QuotaDialog):
         if not option_id:
             return
         checkbox = event.checkbox
+        requested = event.value
+        checkbox.disabled = True
+        saving = "Saving…" if self._lang() == "en" else "正在保存…"
+        self.query_one("#quota-toggle-status", Static).update(saving)
 
-        def applied(actual: bool, status: str) -> None:
+        def applied(actual: bool | None, status: str) -> None:
             if not self.is_mounted:
                 return
-            if checkbox.value != actual:
+            checkbox.disabled = False
+            saved = actual is not None
+            value = actual if saved else not requested
+            if checkbox.value != value:
                 with checkbox.prevent(Checkbox.Changed):
-                    checkbox.value = actual
+                    checkbox.value = value
             colors = resolve_dialog_colors(self)
             safe_status = operator_text(redact_sensitive(status))
-            msg = Text()
-            msg.append("✓ ", style=colors["success"])
-            msg.append(safe_status, style=colors["success"] or "bold")
+            style = colors["success" if saved else "warning"] or "bold"
+            msg = Text(("✓ " if saved else "! ") + safe_status, style=style)
             self.query_one("#quota-toggle-status", Static).update(msg)
 
-        self._on_toggle(option_id, applied)
+        self._on_toggle(option_id, requested, applied)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "quota-cancel":

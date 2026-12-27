@@ -41,10 +41,19 @@ def load_policy(directory: Path | None = None) -> RecoveryPolicy:
 
 
 def toggle(directory: Path, name: str) -> bool:
+    return _update(directory, name, None)
+
+
+def set_enabled(directory: Path, name: str, enabled: bool) -> bool:
+    """Save the value requested by a checkbox even if another window changed it."""
+    return _update(directory, name, enabled)
+
+
+def _update(directory: Path, name: str, requested: bool | None) -> bool:
     if name not in {option[0] for option in OPTIONS}:
         raise ValueError("无效的恢复策略")
     with edit_settings(directory) as settings:
-        enabled = not _enabled(settings, name)
+        enabled = not _enabled(settings, name) if requested is None else requested
         settings[_key(name)] = "1" if enabled else "0"
     return enabled
 

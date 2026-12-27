@@ -487,6 +487,7 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, QuotaQueryMixin, Vertical):
     def _run(
         self, title: str, work: Callable[[Task], object],
         done: Callable[[Any], None] | None = None, *, lane: str = "exclusive",
+        on_rejected: Callable[[], None] | None = None,
     ) -> None:
         def applied(result: object) -> None:
             self.refresh_page()
@@ -496,12 +497,16 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, QuotaQueryMixin, Vertical):
                 self._notice(str(result), severity="ok")
 
         def failed(message: str) -> None:
+            if on_rejected:
+                on_rejected()
             self.refresh_page()
             prefix = "Operation failed" if self._en() else "操作未完成"
             self._notice(f"{prefix} · {translate_status(message, self._lang())}", severity="error")
 
         if submit(self, title, work, applied, failed=failed, lane=lane):
             self._notice(title + "…")
+        elif on_rejected:
+            on_rejected()
 
     def _display_progress(
         self, name: str, result: RowProgress,

@@ -604,12 +604,12 @@ class HomeActionsMixin:
             for name, label, status in rows
         )
 
-        def on_toggle(option_id: str, callback: Callable[[bool, str], None]) -> None:
+        def on_toggle(option_id: str, requested: bool, callback: Callable[[bool | None, str], None]) -> None:
             name = option_id.removeprefix("recovery-")
             label = next(lbl for key, lbl, _ in rows if key == name)
 
             def save(_: Task) -> bool:
-                return recovery_policy.toggle(self.directory, name)
+                return recovery_policy.set_enabled(self.directory, name, requested)
 
             def applied(enabled: bool) -> None:
                 status = ("On" if enabled else "Off") if en else ("开" if enabled else "关")
@@ -617,6 +617,9 @@ class HomeActionsMixin:
                 self._notice(msg, severity="ok")
                 callback(enabled, msg)
 
-            self._run(title, save, applied, lane="config")
+            def rejected() -> None:
+                callback(None, f"{label} · " + ("Not saved" if en else "未保存"))
+
+            self._run(title, save, applied, lane="config", on_rejected=rejected)
 
         self.app.push_screen(ToggleDialog(title, Text(explanation, style="dim"), options, on_toggle))
