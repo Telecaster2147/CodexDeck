@@ -44,6 +44,8 @@ from ..homes import (
 from ..panel_common import (
     Choice,
     ChoiceDialog,
+    ToggleDialog,
+    ToggleOption,
     render_kv_sections,
     resolve_dialog_colors,
 )
@@ -576,28 +578,45 @@ class HomeActionsMixin:
             "Automatic recovery requires verified interruption, thread and turn evidence."
             if en else "自动续跑始终需要核实中断、线程和回合证据。"
         )
-        options = recovery_policy.rows(self.directory, en=en)
-        explanation += "\n" + "\n".join(f"{label} · {status}" for _, label, status in options)
-        short_labels = (
-            ("Resume", "Fallback", "Model", "Children") if en
-            else ("续跑", "降级", "原模型", "子代理")
+        descriptions = (
+            {
+                "resume_persistent": "Resume Persistent sessions when quota interrupts a verified turn.",
+                "allow_downgrade": "Allow falling back to non-Persistent mode if target lacks support.",
+                "preserve_model": "Prefer keeping the original model when compatible on the target.",
+                "review_children": "Check child-agent status before handing off the main session.",
+            }
+            if en
+            else {
+                "resume_persistent": "额度中断且核实回合证据后，自动续跑 Persistent 会话。",
+                "allow_downgrade": "目标环境不支持 Persistent 时，允许降级为普通模式续跑。",
+                "preserve_model": "目标支持时优先保留原会话模型，避免静默切换。",
+                "review_children": "交接主会话前先核查子代理状态，减少误提醒。",
+            }
+        )
+        rows = recovery_policy.rows(self.directory, en=en)
+        options = tuple(
+            ToggleOption(
+                key=f"recovery-{name}",
+                label=label,
+                description=descriptions.get(name, ""),
+                value=status in {"开", "On"},
+            )
+            for name, label, status in rows
         )
 
-        def toggle(choice: str | None) -> None:
-            if choice is None:
-                return
-            name = choice.removeprefix("recovery-")
-            label = next(label for key, label, _ in options if key == name)
+        def on_toggle(option_id: str, callback: Callable[[bool, str], None]) -> None:
+            name = option_id.removeprefix("recovery-")
+            label = next(lbl for key, lbl, _ in rows if key == name)
 
-            def save(_: Task) -> str:
-                enabled = recovery_policy.toggle(self.directory, name)
+            def save(_: Task) -> bool:
+                return recovery_policy.toggle(self.directory, name)
+
+            def applied(enabled: bool) -> None:
                 status = ("On" if enabled else "Off") if en else ("开" if enabled else "关")
-                return f"{label} · {status}"
+                msg = f"{label} · {status}"
+                self._notice(msg, severity="ok")
+                callback(enabled, msg)
 
-            self._run(title, save, lane="config")
+            self._run(title, save, applied, lane="config")
 
-        self.app.push_screen(ChoiceDialog(
-            title, explanation,
-            tuple(Choice(f"recovery-{name}", f"{label} · {status}")
-                  for (name, _, status), label in zip(options, short_labels, strict=True)),
-        ), toggle)
+        self.app.push_screen(ToggleDialog(title, Text(explanation, style="dim"), options, on_toggle))

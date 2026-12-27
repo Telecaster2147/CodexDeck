@@ -694,6 +694,22 @@ Screen.monochrome.quota-dialog MarkedCheckbox:focus > .toggle--label {
     margin-right: 0;
 }
 
+.quota-dialog .quota-toggle-desc {
+    height: auto;
+    padding-left: 4;
+    margin-bottom: 1;
+    color: $text-muted;
+}
+
+.quota-dialog.narrow .quota-toggle-desc {
+    margin-bottom: 0;
+}
+
+.quota-dialog #quota-toggle-status {
+    height: auto;
+    color: $success;
+}
+
 .quota-dialog Input {
     margin-bottom: 1;
     background: $panel;

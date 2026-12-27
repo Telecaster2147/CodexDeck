@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -341,3 +341,74 @@ class ChoiceDialog(QuotaDialog):
         else:
             choices = {choice.key for choice in self.choices}
             self.dismiss(button if button in choices else None)
+
+
+class ToggleDialog(QuotaDialog):
+    """Settings modal with live MarkedCheckbox toggles that stay open on change."""
+
+    def __init__(
+        self,
+        title: str,
+        explanation: str | Text,
+        options: tuple[ToggleOption, ...],
+        on_toggle: Callable[[str, Callable[[bool, str], None]], None],
+    ) -> None:
+        autofocus = f"#{options[0].key}" if options else ".quota-dialog-body"
+        super().__init__(autofocus=autofocus)
+        self.title_text = title
+        self.explanation = explanation
+        self.options = options
+        self._on_toggle = on_toggle
+
+    def compose(self) -> ComposeResult:
+        en = self._lang() == "en"
+        title = operator_text(redact_sensitive(self.title_text))
+        detail = sanitize_rich_text(self.explanation, max_cells=512)
+        with Vertical(classes="quota-dialog-card"):
+            yield Static(Text(title), classes="quota-dialog-title")
+            with VerticalScroll(classes="quota-dialog-body"):
+                if detail.plain:
+                    yield Static(detail, classes="quota-dialog-detail")
+                for option in self.options:
+                    yield MarkedCheckbox(
+                        operator_text(redact_sensitive(option.label)),
+                        value=option.value,
+                        id=option.key,
+                    )
+                    if option.description:
+                        desc = operator_text(redact_sensitive(option.description))
+                        yield Static(Text(desc, style="dim"), classes="quota-toggle-desc")
+            with Vertical(classes="quota-dialog-footer"):
+                yield Static("", id="quota-toggle-status")
+                with Horizontal(classes="quota-dialog-actions"):
+                    yield _dialog_button("Back Esc" if en else "返回 Esc", id="quota-cancel")
+
+    def on_mount(self) -> None:
+        super().on_mount()
+        body = self.query_one(".quota-dialog-body", VerticalScroll)
+        self.call_after_refresh(body.scroll_home, animate=False)
+
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        option_id = event.checkbox.id
+        if not option_id:
+            return
+        checkbox = event.checkbox
+
+        def applied(actual: bool, status: str) -> None:
+            if not self.is_mounted:
+                return
+            if checkbox.value != actual:
+                with checkbox.prevent(Checkbox.Changed):
+                    checkbox.value = actual
+            colors = resolve_dialog_colors(self)
+            safe_status = operator_text(redact_sensitive(status))
+            msg = Text()
+            msg.append("✓ ", style=colors["success"])
+            msg.append(safe_status, style=colors["success"] or "bold")
+            self.query_one("#quota-toggle-status", Static).update(msg)
+
+        self._on_toggle(option_id, applied)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "quota-cancel":
+            self.dismiss(None)

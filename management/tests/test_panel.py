@@ -701,6 +701,7 @@ def test_stale_tilde_prefix_and_footer_refresh_on_query(auto_state):
 @pytest.mark.parametrize("size", [(50, 20), (110, 32)])
 def test_recovery_policy_settings_modal(auto_state, monkeypatch, size):
     from codex_auto.recovery_policy import load_policy
+    from codexdeck_management.panel_common import ToggleDialog
 
     monkeypatch.setattr(cli, "resolve_real_codex", lambda *_: "/fixture")
 
@@ -711,11 +712,18 @@ def test_recovery_policy_settings_modal(auto_state, monkeypatch, size):
             await pilot.press("i")
             assert await pilot.click("#quota-recovery-policy")
             await pilot.pause()
-            assert isinstance(app.screen, ChoiceDialog)
-            assert "Persistent" in app.screen.explanation
+            dialog = app.screen
+            assert isinstance(dialog, ToggleDialog)
+            assert len(dialog.query(Checkbox)) == 4
+            assert "Persistent" in str(dialog.query_one("#recovery-resume_persistent", Checkbox).label)
             assert await pilot.click("#recovery-allow_downgrade")
             await wait_for(pilot, lambda: load_policy(auto_state).allow_downgrade)
             assert load_policy(auto_state).resume_persistent
+            assert app.screen is dialog
+            assert "✓" in str(dialog.query_one("#quota-toggle-status", Static).content)
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.screen is not dialog
 
     asyncio.run(run())
 
