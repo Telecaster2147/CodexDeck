@@ -6,33 +6,53 @@ See the [documentation index](docs/README.md#版本说明--releases) for release
 
 ### 新增
 
-- 已开启自动轮换的窗口支持热切换。在 F2 修改默认 Home 或保存组内顺序，正在运行的任务继续使用当前 Home。
+- 已开启自动轮换的窗口支持热切换。F2 修改默认 Home 或保存组内顺序后，正在运行的任务继续使用当前 Home。
 - 本窗口主会话因额度中断时，Auto 优先尝试启动组内可用且不同于当前的默认 Home。否则按最新顺序从当前 Home 的下一位开始查找。
+- F2 和命令行可查看每个 Home 的账号套餐，如 Free、Plus、Pro。套餐随额度查询更新，无需额外请求。
 
 ### 改进
 
-- 多个窗口分别在各自中断时读取设置。准备过程中首选目标改变时，Auto 会在交接前重新核对。
-- F2 说明默认值与排序的生效时机。升级前打开的窗口需用新版 Auto 重新启动或恢复，才能使用新规则。
+- 各窗口在自己的额度中断时读取设置，交接前重新核对首选目标。F2 提示默认值与顺序的生效时机。
+- F1 在会话列表显示休眠及预计唤醒时间，突出 Persistent、Goal 续跑和恢复结果。顶部统计突出待处理与异常，空间允许时优先保留底部帮助入口。
+- F2 优化额度合计、浏览组与已选组提示。组选择器显示可用数量和额度，编辑成员时可查看套餐、5h 和周额度，以及成员顺序。
+- F2 将 Auto 配置按同步、轮换状态和本地程序分区，恢复策略改为带说明的独立开关，可在同一弹窗内连续调整。轮换记录突出成功、等待与失败。
+- F3 优化列表与详情间距、窄屏按钮、会话元数据和逐 Home 索引状态，便于定位缺失索引与旧路径。
+- F4 用标记区分可组合勾选与单项预览，突出维护结果、保留项与失败原因。共享配置把自动同步开关与保存偏好放在同一行。
+- 优化窄屏弹窗按钮布局、普通设置开关和主题状态配色。
 
 ### 修复
 
 - 修复旧窗口交接完成时可能覆盖用户刚保存的默认 Home 的问题。首选目标无法恢复会话时，保留用户选择。
 - 修复连续额度中断时重复尝试同一 Home 的问题。新连接有实际工作进展后，后续中断可再次选择已恢复额度的 Home。
+- 修复窄屏帮助入口可能消失、状态栏文字未及时更新，以及截断带格式的长文本时弹窗可能报错的问题。
+- F2 保存恢复策略失败时会撤回勾选并提示「未保存」。多个窗口修改相同开关时，按本次选择保存。
+- 修复 F4 切换类别或目标后，编辑器可能残留上一字段输入的问题。
+- F4 明确提示部分目标模型未确认支持 Persistent 的情况，并以脱敏说明展示能力检查失败原因。
 
 ### Added
 
 - Windows with automatic rotation enabled now pick up saved Home preferences and group order without interrupting running work.
 - On a main-thread quota interruption, Auto tries a different eligible default in the launch group first. Otherwise it starts with the next Home in the latest saved order.
+- F2 and the CLI show each Home’s account plan, such as Free, Plus or Pro. Plans update with quota readings and require no extra requests.
 
 ### Changed
 
-- Each window reads preferences at its own interruption. Auto rechecks the preferred target before handoff if settings change during preparation.
-- F2 explains when changes take effect. Launch or resume with the updated Auto to apply the new rules to windows opened before upgrading.
+- Each window reads preferences at its own interruption. Auto rechecks the preferred target before handoff. F2 explains when changes take effect.
+- F1 shows resting sessions with estimated wake times in the list and highlights Persistent, Goal continuation and recovery results. The header emphasizes pending items and issues, and the shortcut footer prioritizes Help when space permits.
+- F2 improves quota totals and indicators for viewed and selected groups. The group picker shows available Homes and quotas, while the editor shows plans, cached 5h and weekly readings, and member order.
+- F2 organizes Auto settings into sync, rotation and local program sections. Recovery preferences now have individual switches and descriptions, so several settings can be adjusted in one dialog. Rotation history highlights successes, waits and failures.
+- F3 improves list and detail spacing, narrow-screen buttons, session metadata and per-Home index status to help identify missing indexes and outdated paths.
+- F4 marks which steps support batch selection and which require individual previews. Results highlight retained items and failures. Shared Config places the automatic sync switch next to Save Prefs.
+- Dialog buttons adapt to narrow terminals, and settings switches and status colors are clearer across themes.
 
 ### Fixed
 
 - An older handoff could overwrite a newly saved default. Falling back from an unavailable default now preserves that preference.
 - Consecutive quota failures could retry the same Home. Once the new connection shows real progress, later interruptions can use recovered Homes again.
+- The footer now updates status text promptly and shows Help when space permits on narrow screens. Clipping long, styled text no longer breaks dialogs.
+- F2 rolls back a recovery switch if saving fails. When two windows edit the same switch, F2 saves the value you chose.
+- F4 clears the previous field’s input when a change of category or target selects another field.
+- F4 now explains when Persistent support is unverified for target models and reports capability-check failures with safe descriptions.
 
 ## 1.3.0
 
