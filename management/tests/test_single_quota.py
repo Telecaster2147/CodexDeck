@@ -32,7 +32,7 @@ def test_detail_refresh_only_probes_original_selection(auto_state, monkeypatch, 
         entered.set()
         assert release.wait(4)
         return "fixture", Snapshot(Window(0, None), Window(24, int(time.time()) + 86400),
-                                   False, False, True)
+                                   False, False, True, plan_type="plus")
 
     monkeypatch.setattr(cli, "resolve_real_codex", lambda *_: "/fixture")
     monkeypatch.setattr(quota, "probe_connection", connect)
@@ -64,7 +64,10 @@ def test_detail_refresh_only_probes_original_selection(auto_state, monkeypatch, 
             await wait_for(pilot, lambda: app.deck_task is None)
             assert not button.disabled and page._selected_name() == "west"
             assert f"{selected} · 额度已刷新" in rendered(page, "#quota-receipt")
-            assert "76%" in str(table.get_row_at(index)[3])
+            assert "76%" in str(table.get_cell(selected, "week"))
+            assert page._rows[selected].plan_type == "plus"
+            if size[0] >= 120:
+                assert str(table.get_cell(selected, "plan")) == "Plus"
 
     asyncio.run(run())
     assert len(calls) == 1 and calls[0].endswith("/" + selected)
@@ -81,6 +84,8 @@ def test_detail_refresh_only_probes_original_selection(auto_state, monkeypatch, 
 def test_single_failure_or_stop_keeps_previous_reading(auto_state, monkeypatch, reason):
     snapshot(auto_state, {"west": 20})
     saved = quota.load_snapshots(auto_state)
+    saved["west"]["status"]["plan_type"] = "pro"
+    quota.write_auto_config(auto_state / "home-wake.json", saved)
     monkeypatch.setattr(cli, "resolve_real_codex", lambda *_: "fixture")
     monkeypatch.setattr(quota, "_refresh_home",
                         lambda *a, **kw: quota.QuotaRefresh("可用", "可用", reason, False))
@@ -93,9 +98,12 @@ def test_single_failure_or_stop_keeps_previous_reading(auto_state, monkeypatch, 
             await wait_for(pilot, lambda: app.deck_task is None)
             if reason == "查询超时":
                 assert "west · 查询超时" in rendered(app.quota_page, "#quota-receipt")
+                assert "~Pro" in rendered(app.quota_page, "#quota-detail")
             else:
                 assert app.quota_page._receipt_state == ("west · 查询已停止", "")
-                assert app.quota_page.query_one(DataTable).get_row_at(0)[1].style == "dim"
+                table = app.quota_page.query_one(DataTable)
+                assert table.get_cell("west", "status").style == "dim"
+                assert str(table.get_cell("west", "plan")) == "Pro"
             assert quota.load_snapshots(auto_state) == saved
             assert not (auto_state / "quota-query.json").exists()
 

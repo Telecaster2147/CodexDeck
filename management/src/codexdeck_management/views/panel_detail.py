@@ -11,6 +11,7 @@ from textual.widgets import Button
 
 from codex_auto import quota
 from codex_auto.homes import DEFAULT_HOME
+from codex_auto.plans import plan_label
 
 from ..panel_data import (
     percent,
@@ -61,6 +62,28 @@ class QuotaDetailMixin:
     def _outside_group(self, row: quota.QuotaRow) -> bool:
         view = self._view
         return bool(view and view.group and not view.issue and not row.in_scope)
+
+    def _plan_text(self, row: quota.QuotaRow) -> Text:
+        plan = row.plan_type
+        progress = self._progress.get(row.name)
+        stale = row.stale or bool(progress and progress.label == "查询失败")
+        label = plan_label(plan, en=self._en())
+        if stale and plan:
+            label = "~" + label
+        style = ""
+        if not plan or plan == "unknown" or stale or self._outside_group(row):
+            style = "dim"
+        elif not (self.screen.has_class("monochrome") or self.app.no_color):
+            theme = self.app.current_theme
+            if plan in ("pro", "prolite", "promax"):
+                style = "magenta" if theme.ansi else ("#c4b5fd" if theme.dark else "#6d28d9")
+            elif plan in ("team", "business") or plan.startswith("self_serve_"):
+                style = "cyan" if theme.ansi else ("#5eead4" if theme.dark else "#0f766e")
+            elif plan == "free":
+                style = "dim"
+            else:
+                style = self._semantic_style("cyan")
+        return Text(label, style=style, overflow="ellipsis", no_wrap=True)
 
     def _cells(self, row: quota.QuotaRow) -> tuple[Text, ...]:
         lang = self._lang()
@@ -184,6 +207,9 @@ class QuotaDetailMixin:
         out = Text()
         out.append(safe(row.name) + " ", style="bold")
         out.append("· ", style="dim")
+        out.append("Plan " if en else "套餐 ", style="dim")
+        out.append_text(self._plan_text(row))
+        out.append(" · ", style="dim")
         out.append(safe(translate_status(row.status, lang)), style=s_style)
         if outside:
             label = "Outside current rotation group" if en else "未加入当前轮换组"

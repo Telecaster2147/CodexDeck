@@ -76,6 +76,7 @@ class QuotaQueryMixin:
                     self._batch_confirmed = self._batch_confirmed.union({name})
             self.refresh_page()
             if error:
+                self._display_progress(name, RowProgress("查询失败", error))
                 self._notice(f"{name} · {translate_status(error, self._lang())}", severity="warn")
             else:
                 label = "Quota refreshed" if self._en() else "额度已刷新"

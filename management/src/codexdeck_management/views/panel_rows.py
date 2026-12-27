@@ -85,6 +85,13 @@ class QuotaRows:
         page._track_width = track
         page._show_bars = show_bars
         remaining = max(12, budget - short - week)
+        # Use the table's share after the detail pane, row labels and meters.
+        # A pre-upgrade cache should not consume an entire empty column.
+        spare = remaining - (22 if show_groups else 16) - 2
+        plan = 0
+        if width >= 70 and spare >= 8 and any(row.plan_type for row in page._rows.values()):
+            plan = min(12, spare)
+            remaining -= plan + 2
         if show_groups:
             group_width = max(6, min(14, remaining // 4))
             rest = max(8, remaining - group_width)
@@ -111,12 +118,20 @@ class QuotaRows:
             ("short", short_label, short),
             ("week", week_label, week),
         )
+        if plan:
+            columns = (columns[0], ("plan", "Plan" if en else "套餐", plan), *columns[1:])
         if show_groups:
             columns += (("groups", "Groups" if en else "所属组", group_width),)
         return columns
 
     def _cells(self, row: QuotaRow) -> tuple[Text, ...]:
         cells = self.page._cells(row)
+        if self._columns[1][0] == "plan":
+            cells = (cells[0], self.page._plan_text(row), *cells[1:])
+        elif row.plan_type and self._layout_key and self._layout_key[0] >= 60:
+            badge = self.page._plan_text(row)
+            if cells[0].cell_len + 1 + badge.cell_len <= self._columns[0][2]:
+                cells[0].append(" ").append_text(badge)
         if self._columns and self._columns[-1][0] == "groups":
             names = ", ".join(self._memberships.get(row.name, ())) or "—"
             return (*cells, Text(names, overflow="ellipsis", no_wrap=True))
