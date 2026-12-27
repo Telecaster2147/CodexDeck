@@ -712,3 +712,72 @@ def test_unified_help_prepends_active_page_guide_on_all_pages(tmp_path, monkeypa
                     await pilot.pause()
 
     asyncio.run(exercise())
+
+
+def test_deck_count_highlights_active_pending_and_issues_only(tmp_path, monkeypatch):
+    from codexdeck.models import (
+        AttentionRequest,
+        AttentionState,
+        CodexPaths,
+        FailureInfo,
+        InstanceSnapshot,
+        ProcessInfo,
+        SessionHealth,
+    )
+    from codexdeck.preferences import CodexDeckPreferences
+    from codexdeck.presentation.tui.theme import STATE_COLORS
+    from rich.text import Text
+
+    _setup_sandbox(tmp_path, monkeypatch)
+    home = tmp_path / ".codex"
+    paths = CodexPaths(
+        home, home, home / "state_5.sqlite", home / "logs_1.sqlite",
+        home / "session_index.jsonl", home / "sessions",
+    )
+
+    def make_snap(with_alert: bool) -> MonitorSnapshot:
+        proc = ProcessInfo(
+            ProcessIdentity(101, 1), 1, "codex", 10, 0.0, "S", "futex", "codex",
+            "session", cwd=str(tmp_path), instance_id="i1", session_id="s1",
+        )
+        sess = SessionHealth(
+            "i1", "s1", proc,
+            attention_request=AttentionRequest(AttentionState.APPROVAL) if with_alert else None,
+            current_failure=FailureInfo("err", "fail") if with_alert else None,
+        )
+        inst = InstanceSnapshot(
+            instance_id="i1", paths=paths, display_codex_home="default",
+            display_sqlite_home="default", discovery_method="test",
+            processes=[proc], sessions=[sess],
+        )
+        return MonitorSnapshot("", 2.0, [inst])
+
+    async def exercise():
+        calm_app = dashboard.Dashboard(
+            Engine(), make_snap(False), sampling=False,
+            preferences=CodexDeckPreferences(language="zh", startup_animation=False),
+        )
+        async with calm_app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            calm_app._show_progress()
+            await pilot.pause()
+            content = calm_app.query_one("#deck-count", Static).content
+            assert isinstance(content, Text)
+            assert all("bold" not in str(s.style) for s in content.spans)
+
+        for lang, pend_tok, err_tok in (("zh", "待处理 1", "异常 1"), ("en", "Pending 1", "Issues 1")):
+            alert_app = dashboard.Dashboard(
+                Engine(), make_snap(True), sampling=False,
+                preferences=CodexDeckPreferences(language=lang, startup_animation=False),
+            )
+            async with alert_app.run_test(size=(120, 30)) as pilot:
+                await pilot.pause()
+                alert_app._show_progress()
+                await pilot.pause()
+                content = alert_app.query_one("#deck-count", Static).content
+                assert isinstance(content, Text)
+                styles = {content.plain[s.start : s.end]: str(s.style) for s in content.spans}
+                assert f"bold {STATE_COLORS['warning']}" in styles[pend_tok]
+                assert f"bold {STATE_COLORS['error']}" in styles[err_tok]
+
+    asyncio.run(exercise())

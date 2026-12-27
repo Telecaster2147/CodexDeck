@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,8 +21,10 @@ from codexdeck.presentation.tui.controls import (
     build_global_palette_commands,
 )
 from codexdeck.presentation.tui.textual_app import CodexDeckApp
-from codexdeck.presentation.tui.theme import ensure_wt_truecolor
+from codexdeck.presentation.tui.theme import ensure_wt_truecolor, state_colors
 from codexdeck.utils import operator_text
+from rich.cells import cell_len
+from rich.text import Text
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -86,6 +88,62 @@ def _extract_quota_badge(summary: str, lang: str) -> str:
     if quota:
         return f"{group[:12]} · {quota}"
     return SHELL[lang]["quota_na"]
+
+
+def _render_metrics_capsule(
+    lang: str,
+    width: int,
+    session_count: int,
+    pending: int,
+    issues: int,
+    quota_badge: str,
+    colors: Mapping[str, str],
+) -> Text:
+    muted = colors["muted"]
+    pending_style = f"bold {colors['warning']}" if pending > 0 else muted
+    issues_style = f"bold {colors['error']}" if issues > 0 else muted
+    text = Text(no_wrap=True, overflow="ellipsis")
+    if width >= 100:
+        if lang == "en":
+            text.append(f"Sessions {session_count}  ", style=muted)
+            text.append(f"Pending {pending}", style=pending_style)
+            text.append("  ", style=muted)
+            text.append(f"Issues {issues}", style=issues_style)
+        else:
+            text.append(f"会话 {session_count}  ", style=muted)
+            text.append(f"待处理 {pending}", style=pending_style)
+            text.append("  ", style=muted)
+            text.append(f"异常 {issues}", style=issues_style)
+        if quota_badge:
+            text.append(f" · {quota_badge}", style=muted)
+    elif width >= 74:
+        if quota_badge:
+            short_quota = quota_badge.rsplit(" · ", 1)[-1]
+            text.append(f"{short_quota} · ", style=muted)
+        if lang == "en":
+            text.append(f"Sess {session_count} · ", style=muted)
+            text.append(f"Pend {pending}", style=pending_style)
+            if not quota_badge:
+                text.append(" · ", style=muted)
+                text.append(f"Err {issues}", style=issues_style)
+        else:
+            text.append(f"会话 {session_count} · ", style=muted)
+            text.append(f"待 {pending}", style=pending_style)
+            if not quota_badge:
+                text.append(" · ", style=muted)
+                text.append(f"异常 {issues}", style=issues_style)
+    else:
+        if lang == "en":
+            text.append(f"S{session_count} ", style=muted)
+            text.append(f"P{pending}", style=pending_style)
+            text.append(" ", style=muted)
+            text.append(f"!{issues}", style=issues_style)
+        else:
+            text.append(f"会{session_count} ", style=muted)
+            text.append(f"待{pending}", style=pending_style)
+            text.append(" ", style=muted)
+            text.append(f"异{issues}", style=issues_style)
+    return text
 
 
 def _should_show_quota_badge() -> bool:
@@ -275,6 +333,7 @@ class Dashboard(CodexDeckApp):
 
         detail = []
         busy_notice = any(now < getattr(task, "notice_until", 0) for task in tasks)
+        capsule: str | Text
         if tasks:
             spinner = BRAILLE_SPINNER[self._spinner_frame % len(BRAILLE_SPINNER)]
             self._spinner_frame = (self._spinner_frame + 1) % len(BRAILLE_SPINNER)
@@ -298,23 +357,10 @@ class Dashboard(CodexDeckApp):
         else:
             session_count, _, pending, issues = self._session_counts(include_hidden=self.show_hidden)
             quota_badge = _extract_quota_badge(self._summary, lang) if self._show_quota else ""
-            width = self.size.width
-            if width >= 100:
-                metrics = strings["metrics_wide"].format(
-                    sessions=session_count, pending=pending, issues=issues
-                )
-                capsule = f"{metrics} · {quota_badge}" if quota_badge else metrics
-            elif width >= 74:
-                prefix = strings["metrics_quota"].format(sessions=session_count, pending=pending)
-                if quota_badge:
-                    capsule = f"{quota_badge.rsplit(' · ', 1)[-1]} · {prefix}"
-                else:
-                    err_label = "异常" if lang == "zh" else "Err"
-                    capsule = f"{prefix} · {err_label} {issues}"
-            else:
-                capsule = strings["metrics_narrow"].format(
-                    sessions=session_count, pending=pending, issues=issues
-                )
+            colors = state_colors(self.current_theme.dark, self.current_theme.name)
+            capsule = _render_metrics_capsule(
+                lang, self.size.width, session_count, pending, issues, quota_badge, colors,
+            )
 
         try:
             count_node = self.query_one("#deck-count", Static)
@@ -332,7 +378,15 @@ class Dashboard(CodexDeckApp):
         avail_count = count_node.content_size.width
         if avail_count <= 0 and count_node.size.width <= 0:
             avail_count = max(0, self.size.width // 2)
-        fitted_capsule = operator_text(capsule, max_cells=avail_count) if avail_count > 0 else ""
+        fitted_capsule: str | Text
+        if avail_count <= 0:
+            fitted_capsule = ""
+        elif isinstance(capsule, Text):
+            fitted_capsule = capsule.copy()
+            if cell_len(fitted_capsule.plain) > avail_count:
+                fitted_capsule.truncate(avail_count, overflow="ellipsis")
+        else:
+            fitted_capsule = operator_text(capsule, max_cells=avail_count)
         if count_node.content != fitted_capsule:
             count_node.update(fitted_capsule)
         fitted_detail = "\n".join(
