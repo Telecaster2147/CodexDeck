@@ -769,29 +769,35 @@ class MaintenancePage(Vertical):
 
     def _render_step_guide(self, selected_home: str | None, blocked: bool) -> None:
         strings = MAINT[self._lang]
+        colors = _theme_colors(self)
         op = self._active_tool
         self.query_one("#maintenance-step-guide-name", Static).update(op_label(op, self._lang))
 
-        lines: list[str] = []
+        body = Text()
         if op == "sync" and blocked:
-            lines.append(strings["sync_main"])
+            body.append(strings["sync_main"], style=colors["warning"])
+            body.append("\n")
         elif op == "restore-history" and not selected_home:
-            lines.append(strings["history_restore_scope"])
+            body.append(strings["history_restore_scope"], style=colors["warning"])
+            body.append("\n")
         elif op in PRUNE_TOOLS:
-            lines.append(prune_hint(self._lang, bool(selected_home)))
-        lines.append(op_description(op, self._lang))
+            body.append(prune_hint(self._lang, bool(selected_home)), style="dim")
+            body.append("\n")
+        body.append(op_description(op, self._lang))
 
         if op in _HISTORY_CACHE_TOOLS:
-            lines.append(strings["step_guide_safety_history"])
+            safety_key, safety_color = "step_guide_safety_history", colors["info"]
         elif op in PRUNE_TOOLS:
-            lines.append(strings["step_guide_safety_prune"])
+            safety_key, safety_color = "step_guide_safety_prune", colors["warning"]
         elif op in {"sync", "align"}:
-            lines.append(strings["step_guide_safety_sync"])
+            safety_key, safety_color = "step_guide_safety_sync", colors["warning"]
         elif op in {"clean", "vacuum"}:
-            lines.append(strings["step_guide_safety_combo"])
+            safety_key, safety_color = "step_guide_safety_combo", colors["info"]
         else:
-            lines.append(strings["step_guide_safety_default"])
-        self.query_one("#maintenance-step-guide-body", Static).update("\n".join(lines))
+            safety_key, safety_color = "step_guide_safety_default", colors["info"]
+        body.append("\n")
+        body.append(strings[safety_key], style=safety_color)
+        self.query_one("#maintenance-step-guide-body", Static).update(body)
 
         history_checked = self.query_one("#maint-full-history", Checkbox).value
         step: dict[str, object] = {"op": op, "home": selected_home}

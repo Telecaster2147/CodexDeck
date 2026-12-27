@@ -715,3 +715,59 @@ def test_full_history_suboption_only_active_with_sync_or_align(sandbox):
             assert history_cb.disabled is True and history_cb.value is False
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_f4_compact_hints_row_alignment_and_rich_status(lang):
+    from rich.text import Text
+
+    from codexdeck_management.views.maintenance_summary import status_renderable, status_text
+
+    async def check():
+        app = MaintenanceHarness()
+        app.language = lang
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            page = app.query_one(MaintenancePage)
+            # F4-1: #maintenance-combine fits in initial 120x30 viewport (including Dashboard chrome budget)
+            combine = page.query_one("#maintenance-combine", Button)
+            assert combine.region.bottom <= 27
+
+            # F4-2: Checkable rows and single-step-only rows align labels at identical column offset
+            clean_cb = page.query_one("#maintenance-step-clean")
+            prune_sel = page.query_one("#maint-prune-mode")
+            assert prune_sel.region.x - clean_cb.region.x == 3  # +1 SelectCurrent padding = 4
+            for op in ("dedup-installs", "prune-history", "recover", "restore-history"):
+                label_content = page.query_one(f"#maint-label-{op}", Static).content
+                assert isinstance(label_content, Text)
+                assert label_content.plain.startswith("·   ")
+            thread_inp = page.query_one("#maintenance-history-thread")
+            assert thread_inp.region.x - clean_cb.region.x == 4
+
+            # F4-3: Step guide body uses styled Rich Text without duplicating task title
+            guide_name = str(page.query_one("#maintenance-step-guide-name", Static).content)
+            guide_body = page.query_one("#maintenance-step-guide-body", Static).content
+            assert isinstance(guide_body, Text)
+            assert guide_body.spans
+            assert not guide_body.plain.startswith(guide_name)
+
+            # F4-3: status_renderable() preserves plain content semantics with ✓ / ⚠ / ✗ spans
+            rows = [
+                {"op": "clean", "state": "已完成", "result": {"deleted": 2, "retained": ["/tmp/keep"]}},
+                {"op": "sync", "state": "未执行"},
+                {"op": "vacuum", "state": "部分完成或失败", "error": "WAL busy"},
+            ]
+            plain = status_text(rows, lang=lang)
+            assert isinstance(plain, str)
+            rich_out = status_renderable(rows, lang=lang)
+            assert isinstance(rich_out, Text)
+            assert rich_out.spans
+            assert "✓ " in rich_out.plain
+            assert "⚠ " in rich_out.plain
+            assert "✗ " in rich_out.plain
+            page._record_rows(rows)
+            await pilot.pause()
+            status_content = page.query_one("#maintenance-status", Static).content
+            assert isinstance(status_content, Text) and status_content.spans
+
+    asyncio.run(check())
