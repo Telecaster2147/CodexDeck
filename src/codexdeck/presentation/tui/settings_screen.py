@@ -170,7 +170,7 @@ class SettingsScreen(ModalScreen[CodexDeckPreferences]):
         row.compose_add_child(
             Static(
                 t("settings.switch_on" if value else "settings.switch_off", language),
-                classes="switch-state",
+                classes="switch-state is-on" if value else "switch-state is-off",
             )
         )
         row.compose_add_child(Switch(value=value, id=switch_id))
@@ -206,9 +206,12 @@ class SettingsScreen(ModalScreen[CodexDeckPreferences]):
             return
         lang = normalize_language(str(self.query_one("#language-select", Select).value))
         if isinstance(event.switch.parent, Horizontal):
-            event.switch.parent.query_one(".switch-state", Static).update(
+            state_label = event.switch.parent.query_one(".switch-state", Static)
+            state_label.update(
                 t("settings.switch_on" if event.value else "settings.switch_off", lang)
             )
+            state_label.set_class(event.value, "is-on")
+            state_label.set_class(not event.value, "is-off")
         self._apply_live()
 
     def on_select_changed(self, event: Select.Changed) -> None:
@@ -238,9 +241,12 @@ class SettingsScreen(ModalScreen[CodexDeckPreferences]):
                 )
             for switch in self.query(Switch):
                 if isinstance(switch.parent, Horizontal):
-                    switch.parent.query_one(".switch-state", Static).update(
+                    state_label = switch.parent.query_one(".switch-state", Static)
+                    state_label.update(
                         t("settings.switch_on" if switch.value else "settings.switch_off", language)
                     )
+                    state_label.set_class(switch.value, "is-on")
+                    state_label.set_class(not switch.value, "is-off")
             theme_select = self.query_one("#theme-select", Select)
             current_theme = str(theme_select.value)
             theme_select.set_options(self._theme_options(language))

@@ -596,7 +596,22 @@ class ShortcutFooter(Horizontal):
             - (cell_len(quit_text) + 2)
             - reserved_status
         )
-        for key, description, trigger in hints:
+        help_index = next(
+            (i for i, (k, _, trig) in enumerate(hints) if k == "?" or trig == "question_mark"),
+            None,
+        )
+        help_reserved = False
+        if help_index is not None and self.width_budget >= 56:
+            hk, hd, _ = hints[help_index]
+            help_required = cell_len(f"{hk} {hd}") + 2
+            if help_required <= remaining:
+                help_reserved = True
+                remaining -= help_required
+        for idx, (key, description, trigger) in enumerate(hints):
+            if idx == help_index:
+                if help_reserved:
+                    yield ShortcutKey(key, description, trigger)
+                continue
             required = cell_len(f"{key} {description}") + 2
             if required <= remaining:
                 yield ShortcutKey(key, description, trigger)

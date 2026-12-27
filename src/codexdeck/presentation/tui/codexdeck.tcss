@@ -731,10 +731,17 @@ SettingsScreen {
 }
 
 .setting-section {
-    height: 2;
+    height: auto;
     padding-top: 1;
+    margin-top: 1;
+    border-top: solid $border;
     color: $primary;
     text-style: bold;
+}
+
+#settings-sec-language {
+    margin-top: 0;
+    border-top: none;
 }
 
 .setting-row {
@@ -782,9 +789,37 @@ SettingsScreen.monochrome .setting-row:focus-within .setting-label {
 .switch-state {
     width: 4;
     height: 1;
-    color: $text;
-    text-style: bold;
+    color: $text-muted;
+    text-style: none;
     content-align: right middle;
+}
+
+.switch-state.is-on {
+    color: $success;
+    text-style: bold;
+}
+
+.switch-state.is-off {
+    color: $text-muted;
+    text-style: none;
+}
+
+.-theme-terminal-ansi .switch-state.is-on {
+    color: ansi_green;
+    text-style: bold;
+}
+
+.-theme-terminal-ansi .switch-state.is-off {
+    color: ansi_bright_black;
+    text-style: none;
+}
+
+SettingsScreen.monochrome .switch-state.is-on {
+    text-style: bold underline;
+}
+
+SettingsScreen.monochrome .switch-state.is-off {
+    text-style: dim;
 }
 
 .setting-row Switch {
@@ -908,8 +943,14 @@ SettingsScreen.short #settings-subtitle {
 }
 
 SettingsScreen.short .setting-section {
-    height: 1;
+    height: auto;
     padding-top: 0;
+    margin-top: 0;
+    border-top: solid $border;
+}
+
+SettingsScreen.short #settings-sec-language {
+    border-top: none;
 }
 
 SettingsScreen.short .setting-row {

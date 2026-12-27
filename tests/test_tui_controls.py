@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from rich.cells import cell_len
 from textual.command import CommandPalette
-from textual.widgets import DataTable, Input, RichLog, Select, Static
+from textual.widgets import DataTable, Input, RichLog, Select, Static, Switch
 
 from codexdeck.models import (
     AttentionRequest,
@@ -528,4 +528,43 @@ class ControlsTests(unittest.IsolatedAsyncioTestCase):
                     titles = [str(w.render()) for w in app.screen.query(".control-section-title")]
                     self.assertEqual(titles[0], "Guide")
                     self.assertEqual(len(app.screen.query("#controls-readonly-note")), 1)
+                    await pilot.press("escape")
+                    await pilot.pause()
+
+    async def test_footer_keeps_help_visible_at_80x24_and_settings_switch_classes(self) -> None:
+        snapshot = make_snapshot(1)
+        for lang, expected_help in (("zh", "? 帮助"), ("en", "? Help")):
+            with self.subTest(lang=lang):
+                prefs = CodexDeckPreferences(
+                    language=lang, startup_animation=False, group_sessions=True,
+                )
+                app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False, preferences=prefs)
+                async with app.run_test(size=(80, 24)) as pilot:
+                    await pilot.pause()
+                    footer = app.query_one(ShortcutFooter)
+                    rendered = " ".join(str(item.render()) for item in footer.query(".shortcut-key"))
+                    self.assertIn(expected_help, rendered)
+
+                    await pilot.press("s")
+                    await pilot.pause()
+                    grouped_state = (
+                        app.screen.query_one("#group-sessions-switch")
+                        .parent.query_one(".switch-state", Static)  # type: ignore[union-attr]
+                    )
+                    startup_state = (
+                        app.screen.query_one("#startup-animation-switch")
+                        .parent.query_one(".switch-state", Static)  # type: ignore[union-attr]
+                    )
+                    self.assertTrue(grouped_state.has_class("is-on"))
+                    self.assertFalse(grouped_state.has_class("is-off"))
+                    self.assertTrue(startup_state.has_class("is-off"))
+                    self.assertFalse(startup_state.has_class("is-on"))
+                    app.screen.query_one("#startup-animation-switch", Switch).value = True
+                    await pilot.pause()
+                    self.assertTrue(startup_state.has_class("is-on"))
+                    self.assertFalse(startup_state.has_class("is-off"))
+                    app.screen.query_one("#language-select", Select).value = "en" if lang == "zh" else "zh"
+                    await pilot.pause()
+                    self.assertTrue(startup_state.has_class("is-on"))
+                    self.assertFalse(startup_state.has_class("is-off"))
                     await pilot.press("escape")
