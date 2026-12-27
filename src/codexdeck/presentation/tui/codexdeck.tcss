@@ -108,25 +108,21 @@ Screen.managed #app-header {
     padding: 0 1;
     margin-bottom: 0;
     background: transparent;
-    border-left: solid transparent;
 }
 
 #session-list > ListItem.-highlight {
     background: $panel;
-    border-left: solid $border;
     color: $text;
 }
 
 #session-list:focus > ListItem.-highlight {
     background: $primary 16%;
-    border-left: solid $primary;
     color: $text;
     text-style: bold;
 }
 
 .-theme-terminal-ansi #session-list:focus > ListItem.-highlight {
     background: ansi_default;
-    border-left: solid $primary;
     color: ansi_default;
     text-style: reverse bold;
 }
@@ -135,10 +131,18 @@ Screen.monochrome #session-list > ListItem.-highlight {
     text-style: reverse;
 }
 
+Screen.monochrome #session-list:focus > ListItem.-highlight {
+    text-style: reverse bold;
+}
+
 #session-list > .workspace-row {
     margin-top: 1;
     min-height: 2;
     color: $text;
+}
+
+#session-list > .workspace-row:first-child {
+    margin-top: 0;
 }
 
 #session-list > .session-row {
@@ -187,7 +191,6 @@ Screen.monochrome #session-list > ListItem.-highlight {
 #inspector-header {
     height: auto;
     background: $surface;
-    border-bottom: solid $border;
     padding: 0;
 }
 

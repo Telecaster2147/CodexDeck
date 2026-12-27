@@ -12,8 +12,9 @@ from codexdeck.codex.events import normalize_rollout_record
 from codexdeck.models import NetworkEvidence, ObservationPulse, SessionHealth, SilenceState
 from codexdeck.preferences import CodexDeckPreferences
 from codexdeck.presentation.privacy import public_value
-from codexdeck.presentation.tui.navigation import session_status
+from codexdeck.presentation.tui.navigation import NavigationItem, session_status
 from codexdeck.presentation.tui.textual_app import CodexDeckApp
+from codexdeck.presentation.tui.theme import STATE_COLORS
 from codexdeck.state_machine import SessionStateMachine
 from tests.test_core import process
 from tests.test_tui import FakeEngine, make_snapshot
@@ -116,5 +117,17 @@ class PersistentInspectorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 str(mode.render()), "Native daemon recovery · Persistent · Budget unknown · Restored"
             )
+            mode_text = mode.content
+            spans = {mode_text.plain[s.start : s.end]: str(s.style) for s in mode_text.spans}
+            self.assertIn("bold", spans.get("Native daemon recovery", ""))
+            self.assertIn("bold", spans.get("Persistent", ""))
+            self.assertIn(STATE_COLORS["muted"], spans.get("Budget unknown", ""))
+            self.assertIn(STATE_COLORS["success"], spans.get("Restored", ""))
             status = app.query_one("#health-strip", Static)
             self.assertIn("Resting · Wake in ~", str(status.render()))
+            await pilot.press("escape")
+            await pilot.pause()
+            row = next(item for item in app.query(NavigationItem) if item.kind == "session")
+            row_plain = row.query_one(Static).content.plain
+            self.assertIn("Resting · Wake in ~", row_plain)
+            self.assertNotIn("Idle", row_plain)

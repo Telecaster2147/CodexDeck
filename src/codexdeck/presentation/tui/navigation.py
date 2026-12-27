@@ -485,6 +485,20 @@ def _session_item(
             if session.silence.state == SilenceState.OBSERVER_BLIND
             else t("nav.silence_stall", language)
         )
+    is_resting = (
+        not hidden_label
+        and not session.attention_request
+        and not session.protocol_uncertain
+        and session.resting_until is not None
+        and session.resting_until > now
+        and session.silence.state == SilenceState.NORMAL
+    )
+    resting_label = (
+        f"{t('nav.status_resting', language)} · "
+        f"{t('inspector.wake_estimate', language, duration=format_duration(session.resting_until - now))}"
+        if is_resting and session.resting_until is not None
+        else ""
+    )
     status_label = session_status(session, language)
     category_label = hidden_label or {
         "attention": t("nav.cat_attention", language),
@@ -495,15 +509,19 @@ def _session_item(
         "compaction": t("nav.cat_compaction", language),
     }.get(category, status_label)
     badge = None if hidden_label else _session_badge(session, colors, language)
-    show_detail = bool(detail and detail not in {category_label, status_label})
+    show_detail = bool(detail and not is_resting and detail not in {category_label, status_label})
     second_line = Text(f"{indent}   ", style=colors["muted"])
     if badge is not None:
         badge_text, badge_color = badge
         second_line.append(f"{badge_text} ", style=f"bold {badge_color}")
-        if show_detail:
+        if is_resting:
+            second_line.append(resting_label, style=colors["muted"])
+        elif show_detail:
             second_line.append(operator_text(detail, max_cells=18), style=colors["muted"])
         elif status_label and status_label != badge_text:
             second_line.append(operator_text(status_label, max_cells=18), style=colors["muted"])
+    elif is_resting:
+        second_line.append(resting_label, style=colors["muted"])
     else:
         status = operator_text(category_label, max_cells=12 if show_detail else 16)
         text = f"{status} · {operator_text(detail, max_cells=16)}" if show_detail else status

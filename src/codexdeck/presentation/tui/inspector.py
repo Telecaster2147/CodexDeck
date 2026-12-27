@@ -227,32 +227,50 @@ class SessionInspector(Vertical):
             location_widget.tooltip = Text(compact_loc)
 
     def _refresh_session_mode(self, session: SessionHealth, language: str) -> None:
-        labels = []
+        colors = state_colors(self.app.current_theme.dark, self.app.current_theme.name)
+        segments: list[tuple[str, str]] = []
         if session.continuation_trigger in ("goal", "daemon_recovery"):
             key = (
                 "inspector.goal_continuation" if session.continuation_trigger == "goal"
                 else "inspector.daemon_recovery"
             )
-            labels.append(t(key, language))
+            segments.append((t(key, language), f"bold {colors['info']}"))
         if session.process.reasoning_effort.lower() == "persistent":
             identity = session.process.instance_identity
             budget = budget_label(identity.codex_home, session.process.model, language) if identity else ""
-            labels.append(budget or t("inspector.persistent", language))
-        elif session.process.reasoning_effort and not labels:
-            labels.append(t("inspector.ordinary", language))
+            raw_persistent = budget or t("inspector.persistent", language)
+            mode_part, sep, budget_part = raw_persistent.partition(" · ")
+            segments.append((mode_part, f"bold {colors['info']}"))
+            if sep and budget_part:
+                segments.append((budget_part, colors["muted"]))
+        elif session.process.reasoning_effort and not segments:
+            segments.append((t("inspector.ordinary", language), colors["muted"]))
         recovery_label = getattr(self.app, "recovery_label", None)
         if callable(recovery_label):
             receipt = recovery_label(session.session_id, language)
             if receipt:
-                labels.append(receipt)
-        text = Text(" · ".join(labels), overflow="fold")
+                folded = receipt.casefold()
+                is_warning = any(
+                    token in folded
+                    for token in (
+                        "未确认", "等待", "降级",
+                        "unverified", "manual", "awaiting", "fallback", "unconfirmed",
+                    )
+                )
+                receipt_style = colors["warning"] if is_warning else colors["success"]
+                segments.append((receipt, receipt_style))
+        text = Text(overflow="fold")
+        for index, (part, style) in enumerate(segments):
+            if index:
+                text.append(" · ", style=colors["muted"])
+            text.append(part, style=style)
         if text == self._mode_strip_value:
             return
         self._mode_strip_value = text
         mode_widget = self.query_one("#session-mode", Static)
         mode_widget.update(text)
-        mode_widget.display = bool(labels)
-        mode_widget.tooltip = text if labels else None
+        mode_widget.display = bool(segments)
+        mode_widget.tooltip = text if segments else None
 
     def _render_empty_onboarding(self, log: RichLog, language: str) -> None:
         dark = self.app.current_theme.dark
