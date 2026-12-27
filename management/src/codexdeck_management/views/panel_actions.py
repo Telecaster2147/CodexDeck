@@ -6,6 +6,8 @@ import os
 from collections.abc import Callable
 from dataclasses import replace
 
+from rich.text import Text
+
 from codex_auto import cli, recovery_policy, sync_settings
 from codex_auto.constants import config_directory
 from codex_auto.home_archive import archive_path
@@ -42,6 +44,7 @@ from ..homes import (
 from ..panel_common import (
     Choice,
     ChoiceDialog,
+    render_kv_sections,
     resolve_dialog_colors,
 )
 from ..panel_data import (
@@ -404,61 +407,132 @@ class HomeActionsMixin:
         state = RotationState(self.directory)
         lang = self._lang()
         en = lang == "en"
+        colors = resolve_dialog_colors(self)
+        primary = colors["primary"] or "bold"
+        success = colors["success"] or "bold"
+        warning = colors["warning"] or "bold"
+        error = colors["error"] or "bold"
+        muted = colors["muted"] or "dim"
         batch = "No probe yet" if en else "暂无记录"
+        batch_style = muted
         view = self._group_views.get(self._active_group)
         if view is not None and view.checked_at is not None:
             batch = timestamp_label(view.checked_at, lang)
+            batch_style = "bold"
             if view.batch_confirmed is not None and view.batch_total is not None:
                 lbl = "confirmed" if en else "已确认"
                 batch += f" · {lbl} {view.batch_confirmed}/{view.batch_total}"
             if view.batch_interrupted:
                 batch += " · interrupted" if en else " · 已中断"
+                batch_style = warning
         group = view.group if view else None
         order = " → ".join(state.groups.get(group, ())) or ("Not set" if en else "未设置")
         options, _, _ = cli.parse_wrapper_args([], directory=self.directory)
+        binary_ok = True
         try:
             binary = cli.resolve_real_codex(options["codex_bin"])
         except (OSError, ValueError):
             binary = "Executable not found" if en else "未找到可执行程序"
-        if en:
-            body = (
-                f"Default Home · {config.default}\n"
-                f"Env launch Home · {config.launch_home or 'unmanaged'}\n"
-                f"Saved group · {config.selected or 'None'}\n"
-                f"Effective group · {group or 'None'}\n"
-                f"Rotation order · {order}\n"
-                f"Saved auto-rotate · {'On' if config.saved_switch else 'Off'}\n"
-                f"Effective auto-rotate · {'On' if config.switch_enabled else 'Off'}\n"
-                f"Status · {translate_blocker(config.blocker, lang) if config.blocker else 'Ready (local interactive session)'}\n"
-                f"Env overrides · {', '.join(config.overrides) or 'None'}\n"
-                f"Last probe · {batch}\n"
-                f"Config dir · {config_directory(self.directory)}\n"
-                f"State dir · {self.directory}\n"
-                f"Native Codex · {binary}"
-            )
-            title = "Auto Info"
-        else:
-            body = (
-                f"默认 Home · {config.default}\n环境启动 Home · {config.launch_home or '未管理'}\n"
-                f"保存选组 · {config.selected or '未选择'}\n"
-                f"有效轮换组 · {group or '未选择'}\n轮换顺序 · {order}\n"
-                f"保存自动轮换 · {'开' if config.saved_switch else '关'}\n"
-                f"有效自动轮换 · {'开' if config.switch_enabled else '关'}\n"
-                f"运行条件 · {config.blocker or '就绪（本地交互会话）'}\n"
-                f"环境覆盖 · {'、'.join(config.overrides) or '无'}\n"
-                f"最近查询 · {batch}\n配置目录 · {config_directory(self.directory)}\n"
-                f"状态目录 · {self.directory}\n原生 Codex · {binary}"
-            )
-            title = "环境与对齐"
+            binary_ok = False
+
         enabled = cli.align_new_home(self.directory)
+        sync_active = sync_settings.enabled(self.directory)
+        sync_line = sync_settings.status_label(self.directory, en=en)
         if en:
+            title = "Auto Info"
             label = "Auto-align new Homes: On" if enabled else "Auto-align new Homes: Off"
-            explanation = "Automatically copies main Home session indexes when creating a new Home (if off, align later in F4)."
-            line = f"Auto-align new Homes · {'On' if enabled else 'Off (manual)'}\n{explanation}"
+            align_value = Text("On" if enabled else "Off (manual)", style=success if enabled else muted)
+            explanation = (
+                "Automatically copies main Home session indexes when creating a new Home "
+                "(if off, align later in F4)."
+            )
+            sync_label = "Auto session sync"
+            sync_toggle = "Toggle session sync"
+            status_text = (
+                Text(translate_blocker(config.blocker, lang), style=warning)
+                if config.blocker
+                else Text("Ready (local interactive session)", style=success)
+            )
+            sections = (
+                ("Sync & Alignment", (
+                    (sync_label, Text(sync_line, style=success if sync_active else muted)),
+                    ("", Text(sync_settings.visibility_notice(en=True), style=muted)),
+                    ("Auto-align new Homes", align_value),
+                    ("", Text(explanation, style=muted)),
+                )),
+                ("Rotation Status", (
+                    ("Default Home", config.default),
+                    ("Env launch Home", Text(config.launch_home or "unmanaged",
+                                             style="bold" if config.launch_home else muted)),
+                    ("Saved group", Text(config.selected or "None",
+                                         style="bold" if config.selected else muted)),
+                    ("Effective group", Text(group or "None",
+                                             style=f"bold {primary}" if group else muted)),
+                    ("Rotation order", Text(order, style="" if state.groups.get(group) else muted)),
+                    ("Saved auto-rotate", Text("On" if config.saved_switch else "Off",
+                                               style=success if config.saved_switch else muted)),
+                    ("Effective auto-rotate", Text(
+                        "On" if config.switch_enabled else "Off",
+                        style=success if config.switch_enabled else (warning if config.saved_switch else muted),
+                    )),
+                    ("Status", status_text),
+                    ("Env overrides", Text(", ".join(config.overrides) or "None",
+                                           style=warning if config.overrides else muted)),
+                    ("Last probe", Text(batch, style=batch_style)),
+                )),
+                ("Local Paths & Binary", (
+                    ("Config dir", Text(str(config_directory(self.directory)), style=muted)),
+                    ("State dir", Text(str(self.directory), style=muted)),
+                    ("Native Codex", Text(str(binary), style=muted if binary_ok else error)),
+                )),
+            )
         else:
+            title = "环境与对齐"
             label = "新建 Home 自动补索引：开" if enabled else "新建 Home 自动补索引：关"
-            explanation = "新建 Home 时自动从主 Home 复制历史会话索引（关闭时仅新建空目录，可在 F4 补齐）。"
-            line = f"新建 Home 自动补索引 · {'开' if enabled else '关（手动）'}\n{explanation}"
+            align_value = Text("开" if enabled else "关（手动）", style=success if enabled else muted)
+            explanation = (
+                "新建 Home 时自动从主 Home 复制历史会话索引（关闭时仅新建空目录，可在 F4 补齐）。"
+            )
+            sync_label = "自动会话同步"
+            sync_toggle = "切换会话同步"
+            status_text = (
+                Text(config.blocker, style=warning)
+                if config.blocker
+                else Text("就绪（本地交互会话）", style=success)
+            )
+            sections = (
+                ("同步与对齐开关", (
+                    (sync_label, Text(sync_line, style=success if sync_active else muted)),
+                    ("", Text(sync_settings.visibility_notice(en=False), style=muted)),
+                    ("新建 Home 自动补索引", align_value),
+                    ("", Text(explanation, style=muted)),
+                )),
+                ("当前轮换状态", (
+                    ("默认 Home", config.default),
+                    ("环境启动 Home", Text(config.launch_home or "未管理",
+                                           style="bold" if config.launch_home else muted)),
+                    ("保存选组", Text(config.selected or "未选择",
+                                      style="bold" if config.selected else muted)),
+                    ("有效轮换组", Text(group or "未选择",
+                                        style=f"bold {primary}" if group else muted)),
+                    ("轮换顺序", Text(order, style="" if state.groups.get(group) else muted)),
+                    ("保存自动轮换", Text("开" if config.saved_switch else "关",
+                                          style=success if config.saved_switch else muted)),
+                    ("有效自动轮换", Text(
+                        "开" if config.switch_enabled else "关",
+                        style=success if config.switch_enabled else (warning if config.saved_switch else muted),
+                    )),
+                    ("运行条件", status_text),
+                    ("环境覆盖", Text("、".join(config.overrides) or "无",
+                                      style=warning if config.overrides else muted)),
+                    ("最近查询", Text(batch, style=batch_style)),
+                )),
+                ("本地路径与程序", (
+                    ("配置目录", Text(str(config_directory(self.directory)), style=muted)),
+                    ("状态目录", Text(str(self.directory), style=muted)),
+                    ("原生 Codex", Text(str(binary), style=muted if binary_ok else error)),
+                )),
+            )
 
         def toggle(choice: str | None) -> None:
             if choice == "quota-recovery-policy":
@@ -471,8 +545,8 @@ class HomeActionsMixin:
                         return "Auto session sync enabled" if active else "Auto session sync disabled"
                     return "已开启自动会话同步" if active else "已关闭自动会话同步"
 
-                title = "Auto session sync" if en else "自动会话同步"
-                self._run(title, save_sync, lane="config")
+                sync_title = "Auto session sync" if en else "自动会话同步"
+                self._run(sync_title, save_sync, lane="config")
                 return
             if choice != "quota-toggle-align":
                 return
@@ -485,12 +559,9 @@ class HomeActionsMixin:
 
             self._run("Auto-align new Homes" if en else "新建 Home 自动补索引", save, lane="config")
 
-        sync_line = sync_settings.status_label(self.directory, en=en)
-        sync_label = "Auto session sync" if en else "自动会话同步"
-        sync_toggle = "Toggle session sync" if en else "切换会话同步"
         self.app.push_screen(ChoiceDialog(
             title,
-            f"{sync_label} · {sync_line}\n{sync_settings.visibility_notice(en=en)}\n{line}\n{body}",
+            render_kv_sections(sections, colors),
             (
                 Choice("quota-toggle-align", label, "primary"),
                 Choice("quota-toggle-session-sync", sync_toggle),
