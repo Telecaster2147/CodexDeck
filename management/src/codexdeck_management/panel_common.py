@@ -76,43 +76,23 @@ def resolve_dialog_colors(widget: Widget) -> dict[str, str]:
 
 
 def _sanitize_text_line(line: Text, *, max_cells: int) -> Text:
-    """Redact sensitive data and strip control chars while keeping Rich spans intact."""
+    """Keep inline spans only when their source offsets are unchanged."""
     raw = line.plain
-    redacted = redact_sensitive(raw)
-    cleaned = operator_text(redacted, max_cells=max_cells)
+    cleaned = operator_text(raw, max_cells=max_cells)
     if cleaned == raw:
         return line.copy()
-    if redacted != raw:
-        # Never preserve offsets that could straddle a redacted secret.
-        return Text(cleaned, style=line.style)
-    if not line.spans:
-        return Text(cleaned, style=line.style)
-    boundaries = sorted({0, len(raw), *(s.start for s in line.spans), *(s.end for s in line.spans)})
-    out = Text(style=line.style)
-    used_cells = 0
-    for start, end in zip(boundaries, boundaries[1:]):
-        if start >= end:
-            continue
-        remaining = max_cells - used_cells
-        if remaining <= 0:
-            break
-        chunk = operator_text(raw[start:end], max_cells=remaining)
-        if not chunk:
-            continue
-        style = line.get_style_at_offset(None, start)
-        out.append(chunk, style=style)
-        used_cells += cell_width(chunk)
-    return out
+    return Text(cleaned, style=line.style)
 
 
 def sanitize_rich_text(value: str | Text, *, max_cells: int = 512) -> Text:
     """Return a sanitized Rich Text copy preserving safe inline styling."""
-    if isinstance(value, str):
+    raw = value if isinstance(value, str) else value.plain
+    redacted = redact_sensitive(raw)
+    if isinstance(value, str) or raw != redacted:
         safe = "\n".join(
-            operator_text(redact_sensitive(line), max_cells=max_cells)
-            for line in value.split("\n")
+            operator_text(line, max_cells=max_cells) for line in redacted.split("\n")
         )
-        return Text(safe)
+        return Text(safe, style=value.style if isinstance(value, Text) else "")
     lines = value.split("\n", include_separator=False, allow_blank=True)
     out = Text(style=value.style)
     for index, line in enumerate(lines):
