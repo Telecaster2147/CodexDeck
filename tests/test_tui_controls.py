@@ -447,6 +447,14 @@ class ControlsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(str(status.render()), "")
             self.assertLessEqual(status.region.right, quit_btn.region.x)
 
+            footer.show_custom_context("F2", (("?", "Help", "question_mark"),), width=50)
+            await pilot.pause()
+            self.assertIn("?", [button.key for button in footer.query(ShortcutKey)])
+            footer.show_context("navigation", width=140, back_available=False, status_text="First")
+            await pilot.pause()
+            footer.show_context("navigation", width=140, back_available=False, status_text="Updated")
+            self.assertEqual(str(footer.query_one("#shortcut-status", Static).render()), "Updated")
+
             # Clicking Quit while #search Input is focused must exit instead of typing 'q'
             await pilot.press("slash")
             await pilot.pause()

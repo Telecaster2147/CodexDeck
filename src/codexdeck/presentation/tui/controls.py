@@ -608,9 +608,8 @@ class ShortcutFooter(Horizontal):
                 help_reserved = True
                 remaining -= help_required
         for idx, (key, description, trigger) in enumerate(hints):
-            if idx == help_index:
-                if help_reserved:
-                    yield ShortcutKey(key, description, trigger)
+            if idx == help_index and help_reserved:
+                yield ShortcutKey(key, description, trigger)
                 continue
             required = cell_len(f"{key} {description}") + 2
             if required <= remaining:
@@ -676,8 +675,6 @@ class ShortcutFooter(Horizontal):
         )
         self._is_custom = False
         self._language = lang
-        if status_text:
-            self._status_text = status_text
         if need_recompose:
             self._status_text = status_text
             self.context = context
