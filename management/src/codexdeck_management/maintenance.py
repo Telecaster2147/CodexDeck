@@ -613,7 +613,7 @@ class MaintenancePage(Vertical):
             self._status_raw = message
             rendered = message
         try:
-            self.query_one("#maintenance-status", Static).update(Text(rendered))
+            self._render_status()
         except NoMatches:
             pass
         if (

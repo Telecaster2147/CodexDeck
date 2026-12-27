@@ -721,6 +721,7 @@ def test_full_history_suboption_only_active_with_sync_or_align(sandbox):
 def test_f4_compact_hints_row_alignment_and_rich_status(lang):
     from rich.text import Text
 
+    from codexdeck_management.i18n import MAINT
     from codexdeck_management.views.maintenance_summary import status_renderable, status_text
 
     async def check():
@@ -769,5 +770,9 @@ def test_f4_compact_hints_row_alignment_and_rich_status(lang):
             await pilot.pause()
             status_content = page.query_one("#maintenance-status", Static).content
             assert isinstance(status_content, Text) and status_content.spans
+            page._status(MAINT[lang]["preview_ready"])
+            preview = page.query_one("#maintenance-status", Static).content
+            assert isinstance(preview, Text) and preview.style
+            assert preview.plain == MAINT[lang]["preview_ready"]
 
     asyncio.run(check())
