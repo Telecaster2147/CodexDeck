@@ -279,7 +279,7 @@ def percent(value: int | None, *, stale: bool = False) -> str:
     return f"~{value}%" if stale else f"{value}%"
 
 
-def _window_total(label: str, total: QuotaTotal, counts: bool, lang: str = "zh") -> str:
+def window_total(label: str, total: QuotaTotal, counts: bool, lang: str = "zh") -> str:
     en = norm_lang(lang) == "en"
     unknown = "unknown" if en else "未知"
     applicable = total.total - total.not_applicable
@@ -377,8 +377,8 @@ def quota_summary(view: QuotaView, *, counts: bool = True, lang: str = "zh") -> 
     return " · ".join((
         group,
         avail,
-        _window_total("5h", view.short, counts, lang),
-        _window_total(week_label, view.week, counts, lang),
+        window_total("5h", view.short, counts, lang),
+        window_total(week_label, view.week, counts, lang),
         age(view.checked_at, lang),
     ))
 

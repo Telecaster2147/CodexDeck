@@ -76,13 +76,16 @@ def test_group_picker_browsing_and_explicit_enable(state, language, override):
             "work", None, (), QuotaTotal(80, 1, 2), QuotaTotal(145, 2, 2),
             None, None, None, None, False, True, 1,
         )
-        screen = GroupPicker(state, override, summaries={"work": summary})
+        weekly = replace(summary, short=QuotaTotal(None, 0, 1, not_applicable=1))
+        screen = GroupPicker(state, override, summaries={"work": summary, "backup": weekly})
         async with app.run_test(size=(50, 20)) as pilot:
             app.push_screen(screen, results.append)
             await pilot.pause()
             options = screen.query_one(OptionList)
             work = str(options.get_option_at_index(2).prompt)
             assert "5h 80%" in work and "145%" in work
+            backup = str(options.get_option_at_index(1).prompt)
+            assert ("5h N/A" if language == "en" else "5h 不适用") in backup
             current = str(options.get_option_at_index(1 if override else 2).prompt)
             assert ("Current" if override else "当前") in current
             assert all(button.region.right <= 50 for button in screen.query(Button))

@@ -17,12 +17,13 @@ from textual.widgets.option_list import Option, OptionDoesNotExist
 
 from codex_auto.group_sort import sort_members
 from codex_auto.homes import HOME_NAME, list_homes
+from codex_auto.plans import plan_label
 from codex_auto.quota_view import QuotaRow, QuotaView, read_quota
 from codex_auto.rotation import RotationState
 
 from .homes import HomeRef, home_ref, verify_home
 from .panel_common import MarkedCheckbox, QuotaDialog, resolve_dialog_colors
-from .panel_data import percent, quota_style
+from .panel_data import percent, quota_style, window_total
 
 
 @dataclass(frozen=True)
@@ -226,12 +227,12 @@ class GroupPicker(QuotaDialog):
             )
             prompt.append(" · ", style="dim")
             prompt.append(
-                f"5h {percent(summary.short.remaining)}",
+                window_total("5h", summary.short, False, "en" if en else "zh"),
                 style=self._quota_token_style(colors, quota_style(summary.short.remaining)),
             )
             prompt.append(" · ", style="dim")
             prompt.append(
-                f"{'Week' if en else '周'} {percent(summary.week.remaining)}",
+                window_total("Week" if en else "周", summary.week, False, "en" if en else "zh"),
                 style=self._quota_token_style(colors, quota_style(summary.week.remaining)),
             )
         elif name is not None:
@@ -571,8 +572,12 @@ class GroupEditor(QuotaDialog):
             return
         short = row.previous_short if row.stale and row.short is None else row.short
         week = row.previous_week if row.stale and row.week is None else row.week
-        if short is None and week is None:
+        if row.plan_type:
+            plan = ("~" if row.stale else "") + plan_label(row.plan_type, en=en)
+            text.append("  " + plan, style="dim")
+        if short is None and week is None and False not in (row.short_applicable, row.week_applicable):
             return
+        absent = "N/A" if en else "不适用"
         short_stale = row.short is None
         week_stale = row.week is None
         style_map = {
@@ -583,12 +588,12 @@ class GroupEditor(QuotaDialog):
         }
         text.append("  ", style="dim")
         text.append(
-            f"5h {percent(short, stale=short_stale)}",
+            "5h " + (absent if row.short_applicable is False else percent(short, stale=short_stale)),
             style=style_map.get(quota_style(short, stale=short_stale), "dim"),
         )
         text.append(" · ", style="dim")
         text.append(
-            f"{'W' if en else '周'} {percent(week, stale=week_stale)}",
+            ("W " if en else "周 ") + (absent if row.week_applicable is False else percent(week, stale=week_stale)),
             style=style_map.get(quota_style(week, stale=week_stale), "dim"),
         )
 

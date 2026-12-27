@@ -2,12 +2,15 @@ import asyncio
 from dataclasses import replace
 
 import pytest
+from rich.text import Text
 from test_panel import Harness, rendered, snapshot
 from test_panel import auto_state as auto_state
 from textual.widgets import DataTable
 
 from codex_auto import quota
 from codex_auto.storage import write_auto_config
+from codexdeck_management.groups import GroupEditor
+from codexdeck_management.panel_common import resolve_dialog_colors
 from codexdeck_management.views.panel_query import RowProgress
 
 
@@ -61,3 +64,17 @@ def test_plan_follows_home_across_widths_scopes_and_updates(auto_state, monkeypa
 
     asyncio.run(check())
     assert path.read_bytes() == original
+
+
+def test_group_member_plan_distinguishes_unknown_from_unavailable(auto_state):
+    snapshot(auto_state, {"west": 25})
+    editor = GroupEditor("work", quota.RotationState(auto_state))
+    editor._quota_rows["west"] = replace(
+        editor._quota_rows["west"], short=None, week=None, stale=True, previous_week=None,
+        short_applicable=False, week_applicable=None, plan_type="free",
+    )
+    for en in (False, True):
+        hint = Text("west")
+        editor._append_quota_hint(hint, "west", en=en, colors=resolve_dialog_colors(editor))
+        assert "~Free" in hint.plain
+        assert ("5h N/A · W —" if en else "5h 不适用 · 周 —") in hint.plain
