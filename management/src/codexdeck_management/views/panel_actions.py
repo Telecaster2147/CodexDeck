@@ -39,8 +39,17 @@ from ..homes import (
     remove_managed_home,
     set_default,
 )
-from ..panel_common import Choice, ChoiceDialog
-from ..panel_data import SWITCH, recent_rotation_events, timestamp_label, translate_blocker
+from ..panel_common import (
+    Choice,
+    ChoiceDialog,
+    resolve_dialog_colors,
+)
+from ..panel_data import (
+    SWITCH,
+    recent_rotation_events_text,
+    timestamp_label,
+    translate_blocker,
+)
 from ..tasks import Task
 
 
@@ -381,8 +390,10 @@ class HomeActionsMixin:
     def _history(self) -> None:
         lang = self._lang()
         title = "Rotation History" if lang == "en" else "轮换记录"
+        colors = resolve_dialog_colors(self)
         self.app.push_screen(ChoiceDialog(
-            title, recent_rotation_events(self.directory, self._selected_name(), lang=lang),
+            title,
+            recent_rotation_events_text(self.directory, self._selected_name(), lang=lang, colors=colors),
         ))
 
     def _settings(self) -> None:

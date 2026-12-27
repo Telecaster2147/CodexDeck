@@ -466,10 +466,40 @@ _SAFE_EVENT_DETAILS = (
 )
 
 
-def recent_rotation_events(directory: Path, home_name: str | None, lang: str = "zh") -> str:
+_EVENT_STYLE: dict[str, tuple[str, str]] = {
+    "Home 额度耗尽": ("⚠", "yellow"),
+    "自动续接窗口已启动": ("✓", "green"),
+    "自动续接窗口未打开原会话": ("✗", "red"),
+    "自动续接已打开原会话": ("✓", "green"),
+    "自动续接发出 turn/start": ("✓", "green"),
+    "自动续接发出 turn/steer": ("✓", "green"),
+    "恢复前未能完成会话对齐": ("⚠", "yellow"),
+    "会话恢复准备失败": ("✗", "red"),
+    "会话恢复准备超时": ("✗", "red"),
+    "正在对齐会话索引": ("↻", "yellow"),
+    "额度刷新后已唤醒 Home": ("✓", "green"),
+    "额度刷新后唤醒未完成": ("⚠", "yellow"),
+    "无法保存自动切换后的默认 Home": ("✗", "red"),
+    "到期额度复查 · 已确认可用": ("✓", "green"),
+    "到期额度复查 · 仍受限": ("⚠", "yellow"),
+    "到期额度复查 · 待核": ("↻", "yellow"),
+    "跳过轮换目标 · 原会话不可恢复": ("⚠", "yellow"),
+    "未找到可轮换 Home": ("✗", "red"),
+    "无法启动到期额度复查": ("✗", "red"),
+    "未继续轮换": ("⚠", "yellow"),
+    "没有可继续轮换": ("✗", "red"),
+    "跳过候选": ("⚠", "yellow"),
+    "当前 Home": ("·", "dim"),
+    "候选不可用": ("⚠", "yellow"),
+}
+
+
+def _collect_rotation_events(
+    directory: Path, home_name: str | None, lang: str = "zh",
+) -> tuple[str, list[tuple[str, str, str]]]:
     en = norm_lang(lang) == "en"
     if home_name is None:
-        return "Select a Home to view rotation history." if en else "选择 Home 查看最近轮换记录。"
+        return ("Select a Home to view rotation history." if en else "选择 Home 查看最近轮换记录。", [])
     home = home_path(home_name)
     prefix = f" profile={home} "
     group_prefix = f" profile={directory} 未找到可轮换 Home"
@@ -481,8 +511,8 @@ def recent_rotation_events(directory: Path, home_name: str | None, lang: str = "
             stream.seek(max(0, length - 65536))
             lines = stream.read(65536).decode("utf-8", errors="replace").splitlines()
     except FileNotFoundError:
-        return empty
-    events = []
+        return (empty, [])
+    events: list[tuple[str, str, str]] = []
     cutoff = time.time() - 3 * 24 * 3600
     for line in reversed(lines):
         if len(line) < 21:
@@ -504,7 +534,45 @@ def recent_rotation_events(directory: Path, home_name: str | None, lang: str = "
         )
         if supported:
             label = _EVENT_EN.get(supported, supported) if en else supported
-            events.append(f"{line[6:17]}  {label}")
+            events.append((line[6:17], supported, label))
             if len(events) == 30:
                 break
-    return "\n".join(events) if events else empty
+    return ("" if events else empty, events)
+
+
+def recent_rotation_events(directory: Path, home_name: str | None, lang: str = "zh") -> str:
+    empty, events = _collect_rotation_events(directory, home_name, lang)
+    if not events:
+        return empty
+    return "\n".join(f"{stamp}  {label}" for stamp, _, label in events)
+
+
+def recent_rotation_events_text(
+    directory: Path,
+    home_name: str | None,
+    *,
+    lang: str = "zh",
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    en = norm_lang(lang) == "en"
+    empty, events = _collect_rotation_events(directory, home_name, lang)
+    out = Text()
+    if home_name is not None:
+        out.append(home_name, style="bold")
+        out.append("  ", style="dim")
+        count_label = f"Last 3 days · {len(events)} events" if en else f"最近 3 天 · {len(events)} 条"
+        out.append(count_label, style="dim")
+    if not events:
+        if home_name is not None:
+            out.append("\n")
+        out.append(empty, style="dim")
+        return out
+    for stamp, raw_key, label in events:
+        icon, token = _EVENT_STYLE.get(raw_key, ("·", "dim"))
+        style = _resolve_color(colors, token)
+        out.append("\n")
+        out.append(stamp, style="dim")
+        out.append("  ", style="dim")
+        out.append(f"{icon} ", style=style or "bold")
+        out.append(label, style=style)
+    return out
