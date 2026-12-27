@@ -860,3 +860,122 @@ def test_library_ux_redesign_focus_scope_labels_and_empty_dedup(tmp_path, monkey
             assert page.query_one("#library-table", DataTable).region.height >= 4
 
     asyncio.run(check())
+
+
+def test_f3_visual_polish_gutter_buttons_and_rich_detail(tmp_path, monkeypatch):
+    from rich.text import Text
+    from textual.color import Color
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(tasks, "AUTO_DIR", tmp_path / "auto")
+    (root,) = library(tmp_path, 1)
+
+    async def check():
+        app = LibraryHarness()
+        async with app.run_test(size=(120, 34)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(library_data.read_library())
+            await pilot.pause(0.25)
+
+            # F3-1: 1-column gutter between #library-list and #library-inspector in wide mode.
+            list_box = page.query_one("#library-list")
+            insp_box = page.query_one("#library-inspector")
+            assert insp_box.region.x - list_box.region.right == 1
+
+            # F3-3: padding: 0 1 in normal/wide mode, padding: 0 below 64 cols.
+            refresh_btn = page.query_one("#library-refresh", Button)
+            assert refresh_btn.styles.padding.left == 1
+            assert refresh_btn.styles.padding.right == 1
+
+            # F3-2: status line hidden when idle, visible on message / error.
+            status = page.query_one("#library-status", Static)
+            assert not status.display
+            page._status("boom", error=True)
+            await pilot.pause(0.05)
+            assert status.display and status.has_class("is-error")
+            page._status("")
+            await pilot.pause(0.05)
+            assert not status.display and not status.has_class("is-error")
+
+            # F3-4: rich metadata styling, health icons & muted paths, resume box styling.
+            summary = "\n".join([
+                "Demo session",
+                MAIN,
+                "alt · 旧索引路径 /old/path/rollout.jsonl, 归档状态不一致",
+                "bad · 缺失 SQLite 索引",
+                "",
+                "正文 /live/rollout.jsonl · 1.2 MB",
+                "父会话 无",
+                "Goal .codex · complete · ship it",
+                "索引一致 Home 1 个",
+            ])
+            colors = page._table_colors()
+            detail_text = page._format_detail(summary, "建议：预览可见性对齐")
+            assert isinstance(detail_text, Text)
+            plain = detail_text.plain
+            assert "正文 /live/rollout.jsonl · 1.2 MB" in plain
+
+            def has_span(text_obj: Text, style: str, needle: str) -> bool:
+                return any(
+                    span.style == style and text_obj.plain[span.start : span.end] == needle
+                    for span in text_obj.spans
+                )
+
+            assert has_span(detail_text, colors["muted"], "正文 ")
+            assert has_span(detail_text, colors["muted"], "无")
+            assert has_span(detail_text, colors["muted"], "/old/path/rollout.jsonl")
+            assert has_span(detail_text, colors["success"], "complete")
+            assert has_span(detail_text, f"bold {colors['success']}", "1")
+
+            health_text = page._format_health(".codex\n", summary)
+            hplain = health_text.plain
+            assert "✓ .codex" in hplain
+            assert "⚠ alt · 旧索引路径 /old/path/rollout.jsonl" in hplain
+            assert "✗ bad · 缺失 SQLite 索引" in hplain
+            assert has_span(health_text, f"bold {colors['success']}", "✓ ")
+            assert has_span(health_text, f"bold {colors['warning']}", "⚠ ")
+            assert has_span(health_text, f"bold {colors['error']}", "✗ ")
+            assert has_span(health_text, colors["muted"], "/old/path/rollout.jsonl")
+
+            # Health toggle enabled when only drifted/missing Homes exist (no healthy Homes).
+            page._detail_summary = summary
+            page._detail_healthy = ""
+            page._render_detail_body()
+            assert not page.query_one("#library-health-toggle", Button).disabled
+
+            # Resume snippet box styling.
+            resume_node = page.query_one("#library-resume", Static)
+            resume_node.update(Text("codex-auto resume " + MAIN))
+            resume_node.display = True
+            await pilot.pause(0.05)
+            css_vars = app.get_css_variables()
+            assert resume_node.styles.padding.left == 1
+            assert resume_node.styles.padding.right == 1
+            assert resume_node.styles.background == Color.parse(css_vars["panel"])
+            assert resume_node.styles.color == Color.parse(css_vars["primary"])
+
+            # Compact & ultra-narrow button padding fallback (< 64 cols).
+            await pilot.resize_terminal(80, 24)
+            await pilot.pause(0.05)
+            assert page.has_class("library-compact")
+            assert not page.has_class("library-ultra-narrow")
+            assert list_box.styles.margin.right == 0
+            assert refresh_btn.styles.padding.left == 1
+
+            await pilot.resize_terminal(50, 20)
+            await pilot.pause(0.05)
+            assert page.has_class("library-ultra-narrow")
+            assert refresh_btn.styles.padding.left == 0
+            assert refresh_btn.styles.padding.right == 0
+
+            # Also verify 64 cols keeps padding: 0 1 cleanly without clipping.
+            await pilot.resize_terminal(64, 24)
+            await pilot.pause(0.05)
+            assert not page.has_class("library-ultra-narrow")
+            assert refresh_btn.styles.padding.left == 1
+            for w in page.query("Button, Input, Select, Checkbox"):
+                if w.display and w.region.width > 0 and w.region.height > 0:
+                    assert w.region.right <= 64, f"{w.id} clipped at 64x24"
+
+    asyncio.run(check())

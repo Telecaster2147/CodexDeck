@@ -347,6 +347,9 @@ class LibraryDetailMixin:
         self.query_one("#library-detail", Static).update(
             self._format_detail(self._detail_summary, self._detail_suggestion)
         )
+        health_text = self._format_health(self._detail_healthy, self._detail_summary)
+        self.query_one("#library-health", Static).update(health_text)
+        self.query_one("#library-health-toggle", Button).disabled = not health_text.plain
 
     def _apply_detail(
         self,
@@ -370,13 +373,12 @@ class LibraryDetailMixin:
         self._details_lang = lang
         self._command, suggestion = resume.split("\n", 1)
         self._detail_summary = summary
+        self._detail_healthy = healthy
         self._detail_suggestion = suggestion
         self._render_detail_body()
         health = self.query_one("#library-health", Static)
-        health.update(Text(healthy))
         health.display = False
         self._update_health_toggle_label()
-        self.query_one("#library-health-toggle", Button).disabled = not healthy
         resume_node = self.query_one("#library-resume", Static)
         resume_node.update(Text(self._command))
         resume_node.display = bool(self._command)
