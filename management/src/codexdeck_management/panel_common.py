@@ -204,11 +204,23 @@ class QuotaDialog(ModalScreen):
         self.dismiss(None)
 
 
+def _dialog_button(
+    label: str,
+    *,
+    id: str,
+    variant: str = "default",
+    disabled: bool = False,
+) -> Button:
+    button = Button(label, id=id, variant=variant, disabled=disabled)
+    button.styles.line_pad = 0
+    return button
+
+
 class ChoiceDialog(QuotaDialog):
     def __init__(
         self,
         title: str,
-        explanation: str,
+        explanation: str | Text,
         choices: tuple[Choice, ...] = (),
         *,
         confirm_name: str | None = None,
@@ -224,47 +236,88 @@ class ChoiceDialog(QuotaDialog):
         if tone in {"warning", "error"}:
             self.add_class(f"tone-{tone}")
 
+    def _button_labels(self) -> list[str]:
+        en = self._lang() == "en"
+        back_label = "Back Esc" if en else "返回 Esc"
+        copy_label = "Copy" if en else "复制"
+        labels = [choice.label for choice in self.choices]
+        if self.copy_text:
+            labels.append(copy_label)
+        labels.append(back_label)
+        return labels
+
+    def _available_action_width(self) -> int:
+        width = self.size.width
+        if width <= 0:
+            try:
+                width = self.app.size.width
+            except Exception:
+                width = 80
+        if width < 65 or (0 < self.size.height < 26):
+            # .quota-dialog.narrow: width 96%, padding 0 1, round border (2)
+            return max(20, (width * 96) // 100 - 4)
+        # .quota-dialog-card: width 88%, max-width 84, padding 1 2, round border (2)
+        return max(20, min((width * 88) // 100, 84) - 6)
+
+    def _sync_actions_layout(self) -> None:
+        if not self.is_mounted:
+            return
+        actions = self.query_one(".quota-dialog-actions", Horizontal)
+        labels = self._button_labels()
+        narrow = self.has_class("narrow")
+        # Textual Button adds 1 cell padding per side inside its label unless compact,
+        # plus CSS padding 0 (narrow) or 0 1 (wide), plus margin-right 1 between buttons.
+        pad = 2 if narrow else 4
+        avail = self._available_action_width()
+        total = sum(cell_width(lbl) + pad for lbl in labels) + max(0, len(labels) - 1)
+        fits_row = total <= avail
+        col_width = (avail - 1) // 2
+        fits_grid = (
+            not fits_row
+            and len(labels) >= 3
+            and avail >= 36
+            and all(cell_width(lbl) + pad <= col_width for lbl in labels)
+        )
+        actions.set_class(fits_grid, "grid-actions")
+        actions.set_class(not fits_row and not fits_grid, "stack-actions")
+
     def compose(self) -> ComposeResult:
         en = self._lang() == "en"
         back_label = "Back Esc" if en else "返回 Esc"
         copy_label = "Copy" if en else "复制"
-        button_labels = [choice.label for choice in self.choices]
-        if self.copy_text:
-            button_labels.append(copy_label)
-        button_labels.append(back_label)
-        stack_narrow = sum(cell_width(lbl) + 2 for lbl in button_labels) > 42
-        action_classes = "quota-dialog-actions stack-narrow" if stack_narrow else "quota-dialog-actions"
         title = operator_text(redact_sensitive(self.title_text))
-        detail = "\n".join(
-            operator_text(redact_sensitive(line), max_cells=512)
-            for line in self.explanation.split("\n")
-        )
+        detail = sanitize_rich_text(self.explanation, max_cells=512)
         with Vertical(classes="quota-dialog-card"):
             yield Static(Text(title), classes="quota-dialog-title")
             with VerticalScroll(classes="quota-dialog-body"):
-                yield Static(Text(detail), classes="quota-dialog-detail")
+                yield Static(detail, classes="quota-dialog-detail")
             with Vertical(classes="quota-dialog-footer"):
                 if self.confirm_name:
                     prompt = f"Type {self.confirm_name}" if en else f"输入 {self.confirm_name}"
                     yield Input(placeholder=prompt, compact=True, id="quota-confirm-input")
                     yield Static("", id="quota-confirm-error")
-                with Horizontal(classes=action_classes):
+                with Horizontal(classes="quota-dialog-actions"):
                     for choice in self.choices:
-                        yield Button(
+                        yield _dialog_button(
                             choice.label,
                             id=choice.key,
                             variant=choice.variant,
                             disabled=self.confirm_name is not None,
                         )
                     if self.copy_text:
-                        yield Button(copy_label, id="quota-copy")
-                    yield Button(back_label, id="quota-cancel")
+                        yield _dialog_button(copy_label, id="quota-copy")
+                    yield _dialog_button(back_label, id="quota-cancel")
 
     def on_mount(self) -> None:
         super().on_mount()
+        self._sync_actions_layout()
         if not self.confirm_name:
             body = self.query_one(".quota-dialog-body", VerticalScroll)
             self.call_after_refresh(body.scroll_home, animate=False)
+
+    def on_resize(self, event: events.Resize) -> None:
+        super().on_resize(event)
+        self._sync_actions_layout()
 
     def on_input_changed(self, event: Input.Changed) -> None:
         for choice in self.choices:

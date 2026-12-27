@@ -82,7 +82,7 @@ def test_quota_layout_keeps_actions_and_receipt_visible(tmp_path, monkeypatch, l
                     if width >= 80 and height >= 24:
                         assert page.query_one("#quota-detail-title").display
                     assert page.query_one("#quota-delete").region.bottom == receipt.region.y - (
-                        1 if width >= 100 else 0
+                        1 if width >= 100 or height >= 24 else 0
                     )
 
     asyncio.run(run())

@@ -86,13 +86,17 @@ class QuotaRows:
         page._show_bars = show_bars
         remaining = max(12, budget - short - week)
         if show_groups:
-            group_width = max(6, min(16, remaining // 3))
+            group_width = max(6, min(14, remaining // 4))
             rest = max(8, remaining - group_width)
-            name = max(6, min(20, rest // 2))
+            status_cap = 10 if rest < 26 else (12 if en else 10)
+            status = max(6, min(status_cap, rest // 2))
+            name = max(6, min(22, rest - status))
             status = max(6, rest - name)
         else:
             group_width = 0
-            name = max(6, min(22, (remaining * 45) // 100))
+            status_cap = 10 if remaining < 30 else (13 if en else 11)
+            status = max(6, min(status_cap, remaining // 2))
+            name = max(6, min(26, remaining - status))
             status = max(6, remaining - name)
 
         short_label = "5h" if short < 7 else ("5h Left" if en else "5h 剩余")

@@ -111,7 +111,7 @@ class QuotaQueryMixin:
             detail = (
                 "唤醒会向符合条件的 Home 发送一条 hi 消息，以提前开启新的 5h 额度窗口，"
                 "这可能会消耗少量额度。\n\n"
-                "若只需查看剩余额度，请使用「只查额度」(r)。"
+                "若只需查看剩余额度，请使用「查本组额度 / 查全部额度」(r)。"
             )
             label = "确认唤醒"
         expected = _view_scope(self._view)
