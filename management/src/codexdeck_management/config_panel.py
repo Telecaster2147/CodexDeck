@@ -117,8 +117,15 @@ class ConfigPanel(ConfigFieldsMixin, ConfigActionsMixin, Vertical):
                     variant="warning",
                     disabled=True,
                 )
-                yield Button(self._text("save"), id="config-save")
                 yield Static(self._text("cli_hint"), id="config-cli-hint", markup=False)
+            with Horizontal(id="config-auto-row"):
+                yield MarkedCheckbox(
+                    self._text("auto"),
+                    self._enabled,
+                    compact=True,
+                    id="config-auto",
+                )
+                yield Button(self._text("save"), id="config-save")
             yield Static(self._text("ready"), id="config-status", markup=False)
 
         with VerticalScroll(id="config-scroll-shell"):
@@ -131,12 +138,6 @@ class ConfigPanel(ConfigFieldsMixin, ConfigActionsMixin, Vertical):
                             compact=True,
                             id=f"config-group-{group}",
                         )
-                    yield MarkedCheckbox(
-                        self._text("auto"),
-                        self._enabled,
-                        compact=True,
-                        id="config-auto",
-                    )
 
             with Horizontal(id="config-workspace"):
                 with Vertical(id="config-left-pane"):

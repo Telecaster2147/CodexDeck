@@ -635,3 +635,28 @@ def test_persistent_effort_available_only_for_supported_targets(config_homes):
             await wait_status(panel, pilot, "Review single-field diff")
 
     asyncio.run(run())
+
+
+def test_config_auto_decoupled_and_narrow_height_polish(config_homes):
+    async def run():
+        app = ConfigHarness("en")
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.click("#maint-tab-config")
+            await pilot.pause()
+            panel = app.query_one("#maintenance-config-panel", ConfigPanel)
+            cat_row = panel.query_one("#config-cat-row")
+            auto_row = panel.query_one("#config-auto-row")
+            assert len(list(cat_row.query(Checkbox))) == 5
+            assert not cat_row.query("#config-auto")
+            assert auto_row.query("#config-auto") and auto_row.query("#config-save")
+            for cb in cat_row.query(Checkbox):
+                assert cb.region.right <= 100
+
+            await pilot.resize_terminal(80, 24)
+            await pilot.pause()
+            left = panel.query_one("#config-left-pane")
+            right = panel.query_one("#config-right-pane")
+            assert left.region.height <= 7
+            assert right.region.y <= 14
+
+    asyncio.run(run())

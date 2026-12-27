@@ -39,12 +39,48 @@ ConfigPanel.config-very-narrow {
     height: 2;
 }
 
+ConfigPanel.config-wide #config-cat-row {
+    layout: horizontal;
+    height: 1;
+}
+
+ConfigPanel.config-wide #config-cat-row MarkedCheckbox {
+    width: auto;
+    margin-right: 1;
+}
+
 ConfigPanel.config-very-narrow #config-cat-row {
     layout: grid;
     grid-size: 2 3;
     grid-rows: 1 1 1;
     grid-gutter: 0 1;
     height: 3;
+}
+
+#config-auto-row {
+    layout: horizontal;
+    height: 1;
+    margin-top: 0;
+    align-vertical: middle;
+}
+
+#config-auto-row #config-auto {
+    width: auto;
+    margin-right: 2;
+}
+
+#config-auto-row #config-save {
+    margin-right: 0;
+}
+
+ConfigPanel.config-very-narrow #config-auto-row #config-auto {
+    width: 1fr;
+    margin-right: 1;
+}
+
+ConfigPanel.config-very-narrow #config-auto-row #config-save {
+    width: auto;
+    padding: 0 1;
 }
 
 ConfigPanel MarkedCheckbox {
@@ -181,13 +217,13 @@ ConfigPanel.config-wide #config-right-pane {
 
 ConfigPanel.config-narrow #config-left-pane {
     width: 1fr;
-    height: 9;
+    height: 7;
     margin-bottom: 0;
 }
 
 ConfigPanel.config-very-narrow #config-left-pane {
     width: 1fr;
-    height: 7;
+    height: 6;
     padding: 0;
 }
 
