@@ -113,6 +113,8 @@ F2 totals and batch actions use the displayed tab. All Homes counts each managed
 - **Totals**: The `5h` total sums available Homes only; the weekly total includes all valid readings in scope. Combined percentages can exceed `100%`, and multiple Homes logged into the same account share upstream quota. Timeouts or missing readings do not equal zero.
 - **Display**: F2 highlights Homes outside the selected rotation group in yellow. Unavailable statuses and low quotas stay red. Stale readings stay gray. Valid 5h and weekly reset times are shown when available and omitted when missing or expired.
 
+- F2 shows each Home’s **account plan**, such as Free, Plus or Pro. Look for the Plan column, an inline label when space permits, or the Home details on narrow screens. `codex-a list`, `codex-a show` and `codex-a quota` show plan information too. No extra request is needed. After upgrading, press `r` to check the current list or `R` to check one Home. Missing plans appear as `—` in F2 details and are omitted from the CLI. Unrecognized plans appear as Unknown. Stale readings are marked. Actual quota and status determine rotation and wake eligibility. The plan cannot tell you how much quota remains.
+
 | Goal | Action | Network probe? | Sends messages? |
 | --- | --- | --- | --- |
 | Read cached values | Default F2 view / `codex-a list` | No | No |
@@ -138,6 +140,8 @@ Normal monitoring, launch rechecks, and exhausted-group rechecks never send `hi`
 ## Rotation Groups & Sorting
 
 Press `g` on F2 and click **Edit**, or enter item `3` in `codex-a` (`-ac`), to edit members and sort the current draft by cached local quota:
+
+The F2 group picker shows cached available-Home counts, 5h and weekly totals, with the selected group's members and auto-join setting. The editor also shows cached plans and quota for individual Homes.
 
 To move one Home in F2, select it, choose **Move to**, and enter the desired position. Enter `1` for the first slot. With no selection, F2 uses the highlighted row. Selecting multiple Homes disables this action. You can undo the move before saving.
 

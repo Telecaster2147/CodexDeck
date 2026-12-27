@@ -50,11 +50,11 @@ codexdeck auto resume
 
 - Subcommands & configuration:
   - `use`: interactive Home picker (create, select, or remove Homes).
-  - `list`: reads local cache for all Homes and quota status (offline).
-  - `quota`: refreshes quota across existing Homes and wakes eligible Homes in the background (`hi`).
+  - `list`: reads local cache for all Homes, account plans and quota status (offline).
+  - `quota`: refreshes quota and returned account plans across existing Homes and wakes eligible Homes in the background (`hi`).
   - `dedup-installs` previews by default. Use `--dry-run` for an explicit preview or `-e` / `--execute` to apply. Other options include `--home PATH`, `--expect SIG`, and `--json`.
   - `home-path`: prints the resolved active Home absolute path.
-  - `show`: prints active Home, config/state directories, native binary, rotation status, group, and env overrides.
+  - `show`: prints active Home, config/state directories, native binary, rotation status, group, cached plans and quota, and env overrides.
   - `--auto-config` / `-ac`: interactive configuration menu (`1` toggle rotation, `2` pick group, `3` edit & sort group, `4` clear quota markers, `5` show config, `6` manage Homes, `7` toggle new-Home auto-alignment).
   - `--watch` / `-w`: stream recent local Auto events.
 - Wrapper flags (placed before native `codex` args, or separated with `--`):
@@ -63,6 +63,8 @@ codexdeck auto resume
   - `--auto-codex-bin PATH`: explicit path to native `codex`.
   - `--auto-account-switch` / `--auto-no-account-switch`: enable or disable rotation for one run.
   - `--auto-help` / `--auto-codex-help`.
+
+Plans reuse existing quota responses. Older caches update after the next successful query. The CLI omits missing plans and F2 details show `—`. Unrecognized plans appear as Unknown. Stale readings are marked. Actual quota still determines rotation and wake eligibility.
 
 Rotation stays within the launch group. Saving a default or reordering members leaves running windows in place. At a main-thread quota interruption, Auto tries a different eligible in-group default first, then cycles from the current Home’s successor in the latest saved order. See [Live rotation](homes-and-rotation.en.md#live-rotation).
 

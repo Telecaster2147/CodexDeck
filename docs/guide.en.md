@@ -24,7 +24,7 @@ The Full edition opens on F1 Monitor. See [Homes & Rotation](homes-and-rotation.
 - **Concurrent tasks**: During quota checks or wakes, change defaults, groups and toggles, browse F3, rescan F4 or individually preview deletion, cleanup, deduplication, vacuum and history statistics. Sync, alignment, combined previews, additional probes, clearing markers, Home creation/removal and maintenance writes must wait.
 - **Progress and cancellation**: Switching pages keeps tasks running. `Ctrl+K` stops only a cancellable task on this page. Committed changes remain. On exit, wait for all tasks or cancel eligible tasks and wait for the rest.
 - **Wake confirmed**: Each Home returns to its local quota status after two minutes. New restrictions take priority. Batch scope is fixed at launch. Group-only wakes recheck membership in the original group before sending.
-- **Narrow screens**: press `Enter` to open session details and `Esc` to return to the list.
+- **Narrow screens**: press `Enter` to open session details and `Esc` to return to the list. Dialog buttons wrap to fit the screen. Press `?` for help.
 
 ## Basic terminology
 
@@ -102,9 +102,10 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 | Control or message | What it does |
 | --- | --- |
 | Refresh r / Refresh and wake W | The first checks quota. The second may send a real hi to eligible Homes and consume quota. |
+| Plan | A dedicated column on wide screens, an inline label when space permits, or the selected Home's details on narrow screens. Plans update with quota queries. Missing plans appear as `—`, unrecognized plans as Unknown, and stale values are marked as old. |
 | Tabs, …, comma and period | Browse a group or All Homes. Numbers show available/total. The dot marks the selected rotation group. Batch actions use the tab you are viewing. Stop keeps saved results. |
 | + / Activate / Edit group | Create a group, select the displayed group for Auto, or edit its members. The rotation switch is separate. |
-| Manage g | Select, rename, duplicate or delete groups. Duplicating copies the order and auto-join setting. Deleting a group keeps its Homes. |
+| Manage g | Select, rename, duplicate or delete groups. The group picker shows cached available-Home counts, 5h and weekly totals. Duplicating copies the order and auto-join setting. Deleting a group keeps its Homes. |
 | Outside o | Show or hide nonmembers without changing the query scope. Row numbers show configured order. |
 | Refresh R / Wake w | Check only the highlighted row. Wake asks before sending hi to an eligible Home. Neither changes the batch timestamp. |
 | Membership / + / Copy path | Click a group to browse it. Append the Home to a group or confirm removal. Removing the last member deletes the empty group. Copy path sends the directory to your clipboard. |
@@ -113,7 +114,7 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 | Rotation t / Groups g | Enable rotation and select, create or edit a group. Launch via Auto with the current Home in that group. |
 | Add / Remove / Move to | Check one group member or highlight a row with no members checked. Choose **Move to**, enter a position starting at 1 and press Enter. Other members retain their relative order. Save to apply. Remove only takes the Home out of the group. |
 | 5h / Weekly / Weekly reset | Sort cached percentages either way or order reset times nearest or farthest first. Missing data comes last. Undo reverts edits, Save applies, Back discards. Delete group retains Homes. |
-| History h / Auto settings i | Review switches or change launch settings. Alignment on creation applies to future Homes only. |
+| History h / Auto settings i | Review switches or change launch settings. Recovery preferences have individual descriptions and save when toggled, so you can adjust several in one dialog. Alignment on creation applies to future Homes only. |
 
 ### F3 · Library
 
@@ -125,7 +126,7 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 | Workspace / Home | Filter by directory and choose a library. Review all affected Homes, including shared copies. |
 | Expand E / Refresh r | Toggle all branches. Click an arrow or press e for one branch. Refresh reloads the list. |
 | Space / All A / Clear u | Toggle a row. Lowercase a adds visible rows, uppercase A selects all matches including collapsed children. Clear deselects. |
-| Enter / Index Status / Back Esc | Inspect a session, show or hide the Homes with consistent indexes (Idx on narrow screens), or return to the list. |
+| Enter / Index Status / Back Esc | Inspect a session and per-Home index issues, show or hide the Homes with consistent indexes (Idx on narrow screens), or return to the list. |
 | Copy ID y / Resume Y | Copy a thread ID or resume command. Review and run it in a work terminal. |
 | Opts o / Preview p | On narrow screens open Opts for checkboxes. Preview shows scope. Apply commits changes. |
 
@@ -156,7 +157,7 @@ Press `c` to switch between **Maintenance Tools** and **Shared Config**. The too
 | Categories / Refresh | Filter the fields and batch preview. When values exist, the table hides unset fields by default and puts conflicts first. Refresh reloads local files. |
 | Show body / Hide body | Reveal a preset only when needed. Hide it before sharing the screen. |
 | Source / Target / Preview Sync Field | For presets and key bindings, select a source and copy one field to a specific Home or all Homes. Review the preview before Apply Edit. |
-| Direct Edit / Clear | Choose a target, enter a supported value or clear the field. Preview Edit, then Apply Edit. |
+| Direct Edit / Clear | Choose a target, enter a supported value or clear the field. Persistent requires verified model support for targets, with an explanation when support is unverified. Preview Edit, then Apply Edit. |
 | Preview Sync / Confirm Sync | Batch sync spans all managed Homes. Resolve conflicting fields by selecting a source and previewing again. Unresolved conflicts are skipped. |
 | Auto-sync on launch / Save Prefs | Save categories and the automatic switch separately from applying a preview. See [Home settings](homes-and-rotation.en.md). |
 
@@ -174,7 +175,7 @@ Press `c` to switch between **Maintenance Tools** and **Shared Config**. The too
 | Pagination Stats / Remove duplicate history | Inspect storage or prune verified cold copies, keeping the main Home and a complete source. |
 | Restore Pagination / UUID | Select a target Home and paste the full ID copied with y on F3 to restore missing history from a complete copy. |
 | Finalize Interrupted Deletions | Review pending deletions and finish index cleanup. Deleted files cannot be restored here. |
-| Maintenance Task List / Preview Selected p | Run checked steps in order (stop, merge, align, vacuum). Default prune is excluded. A failure stops later steps. Earlier changes remain. |
+| Maintenance Task List / Preview Selected p | `[ ]` marks batch steps and `·` marks individual previews. Run checked steps in order (stop, merge, align, vacuum). Default prune is excluded. A failure stops later steps. Earlier changes remain. |
 | Full subagent history | Adds time and storage costs to merge and alignment in either mode. |
 | Last Run Summary / Environment | See recent results and detected editor integrations. |
 

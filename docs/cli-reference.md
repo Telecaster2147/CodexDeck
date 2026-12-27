@@ -50,11 +50,11 @@ codexdeck auto resume
 
 - 常用子命令与菜单入口：
   - `use`：交互式选择、新建或移除 Home。
-  - `list`：读取并列出全部 Home 与本地缓存额度状态（不联网）。
-  - `quota`：刷新所有存在 Home 的额度，并在后台向符合条件的 Home 发送 `hi` 唤醒。
+  - `list`：读取并列出全部 Home、本地缓存套餐与额度状态（不联网）。
+  - `quota`：刷新所有存在 Home 的额度及返回的套餐，并在后台向符合条件的 Home 发送 `hi` 唤醒。
   - `dedup-installs`：默认预览，可显式加 `--dry-run`，加 `-e` / `--execute` 执行。其他参数有 `--home PATH`（限定目标 Home）、`--expect SIG`（校验预览签名）、`--json`。
   - `home-path`：输出当前解析出的 Home 绝对路径。
-  - `show`：显示当前 Home、目录路径、原生 Codex 路径、轮换状态、组与环境覆盖。
+  - `show`：显示当前 Home、目录路径、原生 Codex 路径、轮换状态、组、套餐与额度缓存以及环境覆盖。
   - `--auto-config` / `-ac`：交互配置菜单（`1` 开关自动轮换、`2` 选组、`3` 编辑组与按额度排序、`4` 清除额度标记、`5` 查看配置、`6` 管理 Home、`7` 切换新建 Home 自动对齐）。
   - `--watch` / `-w`：持续查看 Auto 近期本地事件。
 - 启动封装选项（在传给原生 `codex` 的参数之前，或用 `--` 分隔）：
@@ -63,6 +63,8 @@ codexdeck auto resume
   - `--auto-codex-bin PATH`：显式指定原生 Codex 可执行文件。
   - `--auto-account-switch` / `--auto-no-account-switch`：覆盖本次自动轮换开关。
   - `--auto-help` / `--auto-codex-help`。
+
+套餐信息复用现有额度响应，旧缓存下次成功查询后更新。未返回套餐时命令行省略该字段，F2 详情显示 `—`。未识别的套餐显示「未知」，过期记录标为旧值。实际额度仍决定轮换与唤醒。
 
 自动轮换窗口绑定启动组。修改默认 Home 或保存组内顺序不会迁移运行中的窗口。主会话额度中断时，优先尝试该组内可用且不同于当前的默认 Home，再按最新保存的顺序从当前 Home 的下一位循环查找。见[热切换](homes-and-rotation.md#热切换)。
 
