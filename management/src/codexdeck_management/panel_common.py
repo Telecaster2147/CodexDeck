@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from codexdeck.presentation.tui.theme import state_colors
 from codexdeck.utils import operator_text, redact_sensitive
 from rich.text import Text
 from textual import events
@@ -12,6 +14,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import ModalScreen
+from textual.widget import Widget
 from textual.widgets import Button, Checkbox, Input, Static
 
 from codex_auto.config_ui import cell_width
@@ -24,6 +27,138 @@ class Choice:
     key: str
     label: str
     variant: str = "default"
+
+
+@dataclass(frozen=True)
+class ToggleOption:
+    key: str
+    label: str
+    description: str = ""
+    value: bool = False
+
+
+def resolve_dialog_colors(widget: Widget) -> dict[str, str]:
+    """Return semantic style tokens adapted to the active theme and monochrome mode."""
+    try:
+        screen = widget.app.default_screen
+        mono = screen.has_class("monochrome") or bool(
+            getattr(widget.app, "no_color", False)
+            or getattr(widget.app, "_strip_color", None) is not None
+        )
+        if mono:
+            return {
+                "primary": "bold",
+                "success": "",
+                "warning": "",
+                "error": "",
+                "muted": "dim",
+                "text": "",
+            }
+        theme = widget.app.current_theme
+        colors = state_colors(theme.dark, theme.name)
+        return {
+            "primary": colors["info"],
+            "success": colors["success"],
+            "warning": colors["warning"],
+            "error": colors["error"],
+            "muted": "dim" if theme.ansi else colors["muted"],
+            "text": "" if theme.ansi else colors["text"],
+        }
+    except Exception:
+        return {
+            "primary": "cyan",
+            "success": "green",
+            "warning": "yellow",
+            "error": "red",
+            "muted": "dim",
+            "text": "",
+        }
+
+
+def _sanitize_text_line(line: Text, *, max_cells: int) -> Text:
+    """Redact sensitive data and strip control chars while keeping Rich spans intact."""
+    raw = line.plain
+    redacted = redact_sensitive(raw)
+    cleaned = operator_text(redacted, max_cells=max_cells)
+    if cleaned == raw:
+        return line.copy()
+    if redacted != raw:
+        # Never preserve offsets that could straddle a redacted secret.
+        return Text(cleaned, style=line.style)
+    if not line.spans:
+        return Text(cleaned, style=line.style)
+    boundaries = sorted({0, len(raw), *(s.start for s in line.spans), *(s.end for s in line.spans)})
+    out = Text(style=line.style)
+    used_cells = 0
+    for start, end in zip(boundaries, boundaries[1:]):
+        if start >= end:
+            continue
+        remaining = max_cells - used_cells
+        if remaining <= 0:
+            break
+        chunk = operator_text(raw[start:end], max_cells=remaining)
+        if not chunk:
+            continue
+        style = line.get_style_at_offset(None, start)
+        out.append(chunk, style=style)
+        used_cells += cell_width(chunk)
+    return out
+
+
+def sanitize_rich_text(value: str | Text, *, max_cells: int = 512) -> Text:
+    """Return a sanitized Rich Text copy preserving safe inline styling."""
+    if isinstance(value, str):
+        safe = "\n".join(
+            operator_text(redact_sensitive(line), max_cells=max_cells)
+            for line in value.split("\n")
+        )
+        return Text(safe)
+    lines = value.split("\n", include_separator=False, allow_blank=True)
+    out = Text(style=value.style)
+    for index, line in enumerate(lines):
+        if index:
+            out.append("\n")
+        out.append_text(_sanitize_text_line(line, max_cells=max_cells))
+    return out
+
+
+def render_kv_sections(
+    sections: Sequence[tuple[str, Sequence[tuple[str, str | Text]]]],
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    """Format grouped key-value metadata with styled headings and muted labels."""
+    palette = colors or {
+        "primary": "cyan",
+        "success": "green",
+        "warning": "yellow",
+        "error": "red",
+        "muted": "dim",
+        "text": "",
+    }
+    heading_style = f"bold {palette['primary']}" if palette.get("primary") and palette["primary"] != "bold" else "bold"
+    muted_style = palette.get("muted") or "dim"
+    out = Text()
+    for section_index, (heading, rows) in enumerate(sections):
+        if section_index:
+            out.append("\n\n")
+        out.append(heading, style=heading_style)
+        key_width = max((cell_width(key) for key, _ in rows if key), default=0)
+        for key, value in rows:
+            out.append("\n")
+            if not key:
+                if isinstance(value, Text):
+                    out.append_text(value)
+                else:
+                    out.append(value, style=muted_style)
+                continue
+            pad = max(0, key_width - cell_width(key))
+            out.append(f"{key}{' ' * pad}", style=muted_style)
+            out.append(" · ", style="dim")
+            if isinstance(value, Text):
+                out.append_text(value)
+            else:
+                out.append(value, style="bold")
+    return out
 
 
 class MarkedCheckbox(Checkbox):
