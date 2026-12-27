@@ -14,6 +14,7 @@ from .cli import parse_wrapper_args
 from .constants import AUTO_DIR
 from .home_wake import load_snapshots
 from .homes import home_path, list_homes
+from .plans import normalize_plan
 from .rotation import RotationState
 
 _MAX_RESET = 253402214400
@@ -67,6 +68,7 @@ class QuotaRow:
     short_applicable: bool | None = None
     week_applicable: bool | None = None
     other_windows: tuple[OtherQuotaWindow, ...] = ()
+    plan_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -185,6 +187,7 @@ def quota_row(
         short_applicable=applicable("short", previous_short),
         week_applicable=applicable("week", previous_week),
         other_windows=tuple(other_windows),
+        plan_type=normalize_plan(windows.get("plan_type")) if exists else None,
     )
 
 

@@ -22,6 +22,7 @@ def test_refresh_receipt_is_committed_and_redacted(tmp_path, monkeypatch):
         def snapshot(self, *, timeout):
             return identity, Snapshot(
                 Window(50, now + 1800), Window(80, now + 3000), False, False, True,
+                plan_type="promax",
             )
 
     @contextmanager
@@ -37,6 +38,7 @@ def test_refresh_receipt_is_committed_and_redacted(tmp_path, monkeypatch):
     assert receipt.revision == RotationState(tmp_path).quota_version(".codex")[0]
     assert receipt.revision == quota.load_snapshots(tmp_path)[".codex"]["quota_revision"]
     assert receipt.row.short == 50 and receipt.row.week == 20
+    assert receipt.row.plan_type == "promax"
     assert identity not in repr(receipt)
     assert receipt.wake_skip == "本轮 5h 已有用量"
 
@@ -48,7 +50,7 @@ def test_refresh_receipt_is_committed_and_redacted(tmp_path, monkeypatch):
 
     monkeypatch.setattr(quota, "load_snapshots", unexpected_load)
     output = quota._format_refresh(state, ".codex", *results[".codex"][:3], receipt)
-    assert "5h 剩 50%" in output
+    assert "5h 剩 50%" in output and "套餐 Pro Max" in output
 
 
 def test_write_failure_does_not_publish_receipt(tmp_path, monkeypatch):

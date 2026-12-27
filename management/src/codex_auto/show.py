@@ -14,6 +14,7 @@ from .cli import align_new_home, load_settings, parse_wrapper_args, resolve_real
 from .constants import AUTO_DIR, config_directory
 from .home_wake import load_snapshots
 from .homes import DEFAULT_HOME, active_home, home_label, home_path
+from .plans import plan_label
 from .quota_view import QuotaRow, QuotaView, quota_batch, quota_row, read_quota
 from .rotation import ROTATION_OVERRIDES, RotationState, rotation_blocker
 from .sync_settings import status_label
@@ -115,7 +116,9 @@ def format_quota_row(
             parts.append(f"{window.label} 剩 {remaining}%")
         else:
             parts.append(f"{window.label} 未知")
-    if not confirmed and row.checked_at is not None:
+    if row.plan_type is not None:
+        parts.append(f"套餐 {plan_label(row.plan_type)}")
+    if (not confirmed or (row.plan_type is not None and row.stale)) and row.checked_at is not None:
         stamp = datetime.fromtimestamp(row.checked_at).astimezone().strftime("%m-%d %H:%M %Z")
         parts.append(f"旧值 · {stamp}")
     if row.duplicate_account:

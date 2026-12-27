@@ -23,6 +23,7 @@ from websockets.sync.client import ClientConnection
 
 from .homes import home_path, list_homes
 from .local_server import probe_connection
+from .plans import normalize_plan
 from .processes import codex_home_in_use
 from .quota_events import _workspace_hard_stop, read_exit_quota
 from .rotation import ROTATION_OVERRIDES, RotationState
@@ -64,6 +65,7 @@ class Snapshot:
     denied: bool = False
     workspace_credits_depleted: bool = False
     spend_reset: int | None = None
+    plan_type: str | None = None
 
     def windows(self) -> list[Window]:
         return [window for window in (self.short, self.week, *self.other) if window is not None]
@@ -172,6 +174,7 @@ def parse_snapshot(result: dict) -> Snapshot:
             "workspace_member_credits_depleted",
         ),
         spend_reset=spend_reset,
+        plan_type=normalize_plan(status.get("planType")),
     )
 
 

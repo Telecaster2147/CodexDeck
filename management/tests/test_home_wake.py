@@ -76,7 +76,9 @@ for line in sys.stdin:
         week = {"windowDurationMins": 10080, "usedPercent": 5, "resetsAt": now + 86400}
         if name == "c":
             week["usedPercent"] = 100
-        result = {"accountId": name, "rateLimits": {"primary": primary, "secondary": week}}
+        result = {"accountId": name, "rateLimits": {
+            "primary": primary, "secondary": week, "planType": "prolite" if woken else "plus",
+        }}
         if name == "f":
             result["rateLimits"]["rateLimitReachedType"] = "workspace_owner_credits_depleted"
     elif method == "thread/start":
@@ -118,6 +120,7 @@ for line in sys.stdin:
         assert saved["running_until"] >= now + 18000
         assert saved["woken_window"] == saved["running_until"]
     assert "wake_window" not in saved
+    assert saved["status"]["plan_type"] == ("plus" if lost_ack else "prolite")
     for name in names[1:]:
         trace = tmp_path / ".multicodex" / name / "trace.jsonl"
         methods = [json.loads(line)["method"] for line in trace.read_text().splitlines()]

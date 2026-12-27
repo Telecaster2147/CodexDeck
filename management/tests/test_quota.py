@@ -73,6 +73,7 @@ def test_quota_refresh_reports_only_changed_markers(tmp_path, monkeypatch, capsy
         tmp_path / "home-wake.json",
         {
             "clear": {"checked_at": now, "running_until": now + 1800},
+            "broken": {"checked_at": now, "status": {"plan_type": "promax"}},
             "green": {
                 "identity": sha256(b"green").hexdigest(),
                 "status": {"short": {"used": 27, "reset": now - 60}},
@@ -109,7 +110,7 @@ for line in sys.stdin:
             primary.update(usedPercent=100, resetsAt=now + 7200)
         if home.name == "denied":
             primary.update(usedPercent=20, resetsAt=now + 1800)
-        limits = {"primary": primary, "secondary": None}
+        limits = {"primary": primary, "secondary": None, "planType": "plus"}
         if home.name == "green":
             primary["resetsAt"] = now + 18000
         if home.name in (".codex", "green"):
@@ -150,6 +151,8 @@ for line in sys.stdin:
     rows = {line.split()[1 if line.startswith("变更") else 0]: line
             for line in panel.splitlines() if "  [" in line}
     assert list(rows) == [".codex", "fresh", *sorted(set(names) - {"fresh"})]
+    assert "套餐 Plus" in rows["clear"]
+    assert "套餐 Pro Max" in rows["broken"] and "旧值" in rows["broken"]
     snapshots = quota.load_snapshots(tmp_path)
     for name in set(rows) - {"broken"}:
         assert snapshots[name]["identity"] == sha256(name.encode()).hexdigest()
@@ -177,6 +180,9 @@ for line in sys.stdin:
     assert listing.count("上次额度查询") == 1
     assert "全部 Home · 已确认 8/9" in listing
     assert "5h 剩 100% · 周 剩 80%" in listing
+    assert "套餐 Plus" in listing and "套餐 Pro Max" in listing
+    assert runner.main(["show"]) == 0
+    assert "套餐 Plus" in capsys.readouterr().out
     assert "周刷新 " in next(line for line in listing.splitlines() if "green [" in line)
 
 
