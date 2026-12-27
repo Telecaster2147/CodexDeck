@@ -2,12 +2,157 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from rich.text import Text
 from textual.widgets import Button, Select, Static
 
 from ..library_data import Entry
+
+_ANOMALY_SEVERE_MARKERS = (
+    "不同物理正文",
+    "distinct physical rollout",
+    "正文缺失",
+    "Rollout body missing",
+)
+_HEALTH_ERROR_MARKERS = (
+    "缺失 SQLite 索引",
+    "Missing SQLite index",
+    *_ANOMALY_SEVERE_MARKERS,
+)
+_STALE_PATH_MARKERS = (
+    "旧索引路径 ",
+    "Stale index path ",
+)
+_NONE_VALUES = frozenset({"none", "无", "无记录"})
+_META_PREFIXES = (
+    "Body ",
+    "正文 ",
+    "Parent ",
+    "父会话 ",
+    "Forked from ",
+    "Fork 来源 ",
+    "Alias ",
+    "别名 ",
+    "Goal ",
+    "Healthy indexes: ",
+    "索引一致 Home ",
+)
+_GENERIC_META_KEYS = frozenset({
+    "Home",
+    "路径",
+    "创建时间",
+    "大小",
+    "子代理",
+    "Path",
+    "Created",
+    "Size",
+    "Subagents",
+})
+_GOAL_DONE_MARKERS = frozenset({"complete", "completed", "done", "完成", "已完成"})
+_GOAL_WARN_MARKERS = frozenset({"paused", "pending", "暂停", "待处理"})
+_GOAL_ERR_MARKERS = frozenset({"unreadable", "无法读取", "error", "failed", "失败"})
+
+
+def _append_anomaly_detail(out: Text, detail: str, tone: str, muted: str) -> None:
+    """Append anomaly flag detail, dimming embedded filesystem paths."""
+    sep = ", " if ", " in detail else "，"
+    parts = detail.split(sep) if sep in detail else [detail]
+    for idx, part in enumerate(parts):
+        if idx > 0:
+            out.append(sep, style=muted)
+        matched = next((m for m in _STALE_PATH_MARKERS if part.startswith(m)), None)
+        if matched is not None:
+            out.append(matched, style=tone)
+            out.append(part[len(matched) :], style=muted)
+        else:
+            out.append(part, style=tone)
+
+
+def _split_meta_line(line: str) -> tuple[str, str, str] | None:
+    """Split a detail metadata line into (key, separator, value)."""
+    for prefix in _META_PREFIXES:
+        if line.startswith(prefix):
+            stripped = prefix.rstrip(" ")
+            return stripped, prefix[len(stripped) :], line[len(prefix) :]
+    for sep in ("：", ": ", " · "):
+        if sep in line:
+            key, val = line.split(sep, 1)
+            if key in _GENERIC_META_KEYS:
+                return key, sep, val
+    return None
+
+
+def _append_meta_line(out: Text, line: str, colors: Mapping[str, str]) -> None:
+    """Style a single metadata line with muted keys and clear semantic values."""
+    muted = colors["muted"]
+    text = colors["text"]
+    if line.startswith(("仅初始化元数据", "Initialization metadata only")):
+        out.append(line, style=muted)
+        return
+    split = _split_meta_line(line)
+    if split is None:
+        out.append(line, style=text)
+        return
+    key, sep, val = split
+    out.append(key + sep, style=muted)
+    if key in {"Body", "正文"} and " · " in val:
+        path_part, size_part = val.rsplit(" · ", 1)
+        out.append(path_part, style=muted if path_part in _NONE_VALUES else text)
+        out.append(" · ", style=muted)
+        out.append(size_part, style=f"bold {text}")
+        return
+    if key in {"Healthy indexes:", "索引一致 Home"}:
+        tokens = val.split(" ", 1)
+        count = tokens[0]
+        count_tone = colors["success"] if count.isdigit() and int(count) > 0 else muted
+        out.append(count, style=f"bold {count_tone}" if count_tone != muted else muted)
+        if len(tokens) > 1:
+            out.append(" " + tokens[1], style=muted)
+        return
+    if key == "Goal":
+        if val in _NONE_VALUES:
+            out.append(val, style=muted)
+            return
+        gsep = "; " if "; " in val else "；"
+        items = val.split(gsep)
+        for i, item in enumerate(items):
+            if i > 0:
+                out.append(gsep, style=muted)
+            fields = item.split(" · ")
+            if len(fields) >= 2:
+                out.append(fields[0], style=text)
+                out.append(" · ", style=muted)
+                status = fields[1]
+                low = status.casefold()
+                if low in _GOAL_DONE_MARKERS:
+                    status_tone = colors["success"]
+                elif low in _GOAL_WARN_MARKERS:
+                    status_tone = colors["warning"]
+                elif low in _GOAL_ERR_MARKERS:
+                    status_tone = colors["error"]
+                else:
+                    status_tone = colors["info"]
+                out.append(status, style=status_tone)
+                for extra in fields[2:]:
+                    out.append(" · ", style=muted)
+                    out.append(extra, style=text)
+            else:
+                out.append(item, style=text)
+        return
+    out.append(val, style=muted if val in _NONE_VALUES else text)
+
+
+def _extract_anomaly_lines(summary: str) -> list[str]:
+    """Return anomaly lines between the thread UUID line and the blank divider."""
+    lines = summary.splitlines()
+    out: list[str] = []
+    for line in lines[2:]:
+        if line == "":
+            break
+        out.append(line)
+    return out
 
 
 class LibraryDetailMixin:

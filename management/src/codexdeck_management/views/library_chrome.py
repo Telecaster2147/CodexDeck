@@ -113,7 +113,7 @@ class LibraryChromeMixin:
             return max(30, table.size.width - 1)
         width = self._layout_width()
         if width >= 100:
-            return max(30, ((width - 2) * 3 // 5) - 3)
+            return max(30, ((width - 3) * 3 // 5) - 3)
         return max(30, width - 5)
 
     def _table_col_spec(self) -> tuple[tuple[str, str, int], ...]:
@@ -173,6 +173,7 @@ class LibraryChromeMixin:
         self.set_class(width < 100, "library-compact")
         self.set_class(width < 96, "library-narrow-bar")
         self.set_class(width < 72, "library-tight")
+        self.set_class(width < 64, "library-ultra-narrow")
 
     def _set_button_label(self, selector: str, label: str) -> None:
         button = self.query_one(selector, Button)
