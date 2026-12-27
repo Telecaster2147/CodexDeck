@@ -41,7 +41,24 @@ from .views.maintenance_summary import _result_homes as _result_homes
 from .views.maintenance_summary import _theme_colors as _theme_colors
 from .views.maintenance_summary import _zero_target_plan as _zero_target_plan
 from .views.maintenance_summary import describe as describe
+from .views.maintenance_summary import status_renderable as status_renderable
 from .views.maintenance_summary import status_text as status_text
+
+_COMPACT_SCOPE_HINT = {
+    "zh": "r 重扫 · o 预览当前 · p 预览勾选",
+    "en": "r Rescan · o Focused · p Selected",
+}
+_COMPACT_COMBO_HINT = {
+    "zh": "[ ] 可批量勾选 · · 仅单步预览",
+    "en": "[ ] Batch · · Single-step only",
+}
+
+
+def _single_task_label(op: str, lang: str) -> Text:
+    label = Text()
+    label.append("·   ", style="dim")
+    label.append(op_label(op, lang))
+    return label
 
 LABELS = OP_LABELS["zh"]
 PRUNE_TOOLS = ("prune", "prune-reviews", "prune-sidechats", "prune-archived", "prune-ghosts")
@@ -255,7 +272,7 @@ class MaintenancePage(Vertical):
                 with Vertical(id="maintenance-left"):
                     with Vertical(id="maintenance-scope-card", classes="maintenance-card"):
                         yield Static(strings["scope_title"], id="maintenance-scope-title", classes="card-title")
-                        yield Static(strings["scope_hint"], id="maintenance-scope-hint", classes="card-hint")
+                        yield Static(_COMPACT_SCOPE_HINT[self._lang], id="maintenance-scope-hint", classes="card-hint")
                         with Horizontal(classes="maintenance-controls"):
                             yield Select(
                                 [(strings["all_homes"], "")],
@@ -267,7 +284,7 @@ class MaintenancePage(Vertical):
                             yield Button(strings["rescan"], id="maintenance-rescan")
                     with Vertical(id="maintenance-tasks-card", classes="maintenance-card"):
                         yield Static(strings["tasks_title"], id="maintenance-combo-title", classes="card-title")
-                        yield Static(strings["combo_hint"], id="maintenance-combo-hint", classes="card-hint")
+                        yield Static(_COMPACT_COMBO_HINT[self._lang], id="maintenance-combo-hint", classes="card-hint")
 
                         # Group 1: Cleanup & Space
                         yield Static(strings["group_cleanup"], id="maint-group-cleanup", classes="maint-group-title")
@@ -279,6 +296,7 @@ class MaintenancePage(Vertical):
                             )
                             yield Button(preview_btn, id="maint-preview-clean", classes="maint-row-preview")
                         with Horizontal(classes="maint-task-row maint-prune-row"):
+                            yield Static("·  ", classes="maint-single-marker", markup=False)
                             yield Select(
                                 [(op_label(name, self._lang), name) for name in PRUNE_TOOLS],
                                 value="prune",
@@ -296,16 +314,18 @@ class MaintenancePage(Vertical):
                             yield Button(preview_btn, id="maint-preview-vacuum", classes="maint-row-preview")
                         with Horizontal(classes="maint-task-row"):
                             yield Static(
-                                op_label("dedup-installs", self._lang),
+                                _single_task_label("dedup-installs", self._lang),
                                 id="maint-label-dedup-installs",
                                 classes="maint-task-label",
+                                markup=False,
                             )
                             yield Button(preview_btn, id="maint-preview-dedup-installs", classes="maint-row-preview")
                         with Horizontal(classes="maint-task-row maint-history-row"):
                             yield Static(
-                                op_label("prune-history", self._lang),
+                                _single_task_label("prune-history", self._lang),
                                 id="maint-label-prune-history",
                                 classes="maint-task-label",
+                                markup=False,
                             )
                             yield Button(
                                 strings["history_stats_btn"],
@@ -346,16 +366,18 @@ class MaintenancePage(Vertical):
                         yield Static(strings["group_recovery"], id="maint-group-recovery", classes="maint-group-title")
                         with Horizontal(classes="maint-task-row"):
                             yield Static(
-                                op_label("recover", self._lang),
+                                _single_task_label("recover", self._lang),
                                 id="maint-label-recover",
                                 classes="maint-task-label",
+                                markup=False,
                             )
                             yield Button(preview_btn, id="maint-preview-recover", classes="maint-row-preview")
                         with Vertical(classes="maint-restore-block"):
                             yield Static(
-                                op_label("restore-history", self._lang),
+                                _single_task_label("restore-history", self._lang),
                                 id="maint-label-restore-history",
                                 classes="maint-task-label",
+                                markup=False,
                             )
                             with Horizontal(classes="maint-task-row maint-restore-row"):
                                 yield Input(
@@ -476,10 +498,10 @@ class MaintenancePage(Vertical):
         self.query_one("#maint-tab-tools", Button).label = strings["tab_tools"]
         self.query_one("#maint-tab-config", Button).label = strings["tab_config"]
         self.query_one("#maintenance-scope-title", Static).update(strings["scope_title"])
-        self.query_one("#maintenance-scope-hint", Static).update(strings["scope_hint"])
+        self.query_one("#maintenance-scope-hint", Static).update(_COMPACT_SCOPE_HINT[self._lang])
         self.query_one("#maintenance-rescan", Button).label = strings["rescan"]
         self.query_one("#maintenance-combo-title", Static).update(strings["tasks_title"])
-        self.query_one("#maintenance-combo-hint", Static).update(strings["combo_hint"])
+        self.query_one("#maintenance-combo-hint", Static).update(_COMPACT_COMBO_HINT[self._lang])
         self.query_one("#maint-group-cleanup", Static).update(strings["group_cleanup"])
         self.query_one("#maint-group-sync", Static).update(strings["group_sync"])
         self.query_one("#maint-group-recovery", Static).update(strings["group_recovery"])
@@ -492,7 +514,7 @@ class MaintenancePage(Vertical):
         self.query_one("#maintenance-summary-title", Static).update(strings["summary_title"])
 
         for op in ("dedup-installs", "prune-history", "recover", "restore-history"):
-            self.query_one(f"#maint-label-{op}", Static).update(op_label(op, self._lang))
+            self.query_one(f"#maint-label-{op}", Static).update(_single_task_label(op, self._lang))
         for btn_id in (
             "#maint-preview-clean",
             "#maint-preview-prune",
@@ -613,24 +635,33 @@ class MaintenancePage(Vertical):
 
     def _render_status(self) -> None:
         strings = MAINT[self._lang]
+        colors = _theme_colors(self)
+        target = self.query_one("#maintenance-status", Static)
         if self._status_key is not None:
-            self.query_one("#maintenance-status", Static).update(Text(strings[self._status_key]))
+            style = (
+                colors["warning"]
+                if self._status_key in _WARN_STATUS_KEYS
+                else colors["info"]
+                if self._status_key in {"previewing", "preview_ready", "preview_readonly", "preview_noop"}
+                else ""
+            )
+            target.update(Text(strings[self._status_key], style=style))
             return
         if self._status_raw is not None:
-            self.query_one("#maintenance-status", Static).update(Text(self._status_raw))
+            target.update(Text(self._status_raw))
             return
         if self._last_rows is not None:
-            self.query_one("#maintenance-status", Static).update(
-                Text(status_text(self._last_rows, lang=self._lang))
-            )
+            target.update(status_renderable(self._last_rows, lang=self._lang, colors=colors))
             return
         if self._last_previous and self._last_previous.get("steps"):
-            text = strings["last_run_heading"] + "\n" + status_text(
-                self._last_previous["steps"], lang=self._lang
+            heading = Text(strings["last_run_heading"], style=f"bold {colors['info']}")
+            heading.append("\n")
+            heading.append_text(
+                status_renderable(self._last_previous["steps"], lang=self._lang, colors=colors)
             )
-            self.query_one("#maintenance-status", Static).update(Text(text))
+            target.update(heading)
             return
-        self.query_one("#maintenance-status", Static).update(Text(strings["summary_empty"]))
+        target.update(Text(strings["summary_empty"], style="dim"))
 
     def _load_homes(self) -> None:
         lang = _app_lang(self)

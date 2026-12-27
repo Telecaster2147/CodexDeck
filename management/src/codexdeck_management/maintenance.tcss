@@ -138,6 +138,14 @@ MaintenancePage.very-narrow .maint-prune-row Select {
     margin-bottom: 0;
 }
 
+MaintenancePage.very-narrow .maint-single-marker {
+    display: none;
+}
+
+MaintenancePage.very-narrow .maint-restore-row {
+    padding-left: 0;
+}
+
 MaintenancePage.very-narrow .maintenance-card-actions {
     layout: vertical;
     height: auto;
@@ -153,7 +161,7 @@ MaintenancePage.very-narrow .maintenance-card-actions Button {
     border: round $border;
     background: $surface;
     padding: 0 1;
-    margin-bottom: 1;
+    margin-bottom: 0;
 }
 
 .maintenance-card:focus-within {
@@ -239,7 +247,7 @@ Screen.monochrome #maintenance-layout Select:focus > SelectCurrent {
 
 .maint-group-title {
     height: 1;
-    margin-top: 1;
+    margin-top: 0;
     color: $primary;
     text-style: bold;
 }
@@ -249,6 +257,12 @@ Screen.monochrome #maintenance-layout Select:focus > SelectCurrent {
     height: auto;
     align-vertical: middle;
     margin-bottom: 0;
+}
+
+.maint-single-marker {
+    width: 3;
+    height: 1;
+    color: $text-muted;
 }
 
 .maint-sub-row {
@@ -262,11 +276,15 @@ Screen.monochrome #maintenance-layout Select:focus > SelectCurrent {
     margin-top: 0;
 }
 
+.maint-restore-row {
+    padding-left: 4;
+}
+
 .maint-task-label {
     width: 1fr;
     height: auto;
     color: $text;
-    padding-left: 1;
+    padding-left: 0;
 }
 
 .maint-task-row MarkedCheckbox {
@@ -334,7 +352,7 @@ Screen.monochrome .maint-sub-row MarkedCheckbox:focus > .toggle--label {
 
 .step-desc {
     height: auto;
-    color: $text-muted;
+    color: $text;
     padding-left: 0;
 }
 

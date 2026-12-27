@@ -105,6 +105,91 @@ def status_text(rows: list[dict], lang: str = "zh") -> str:
     return "\n".join(lines)
 
 
+def status_renderable(
+    rows: list[dict],
+    lang: str = "zh",
+    colors: Mapping[str, str] | None = None,
+) -> Text:
+    """Rich-styled maintenance result summary matching status_text() content."""
+    norm = normalize_lang(lang)
+    strings = MAINT[norm]
+    palette = colors or state_colors(True)
+    text = Text()
+    for row_idx, row in enumerate(rows):
+        if row_idx:
+            text.append("\n")
+        state = row["state"]
+        has_error = bool(row.get("error"))
+        if state == "已完成" and not has_error:
+            icon, state_style = "✓ ", f"bold {palette['success']}"
+        elif state in {"未执行", "执行中"} and not has_error:
+            icon, state_style = "⚠ ", f"bold {palette['warning']}"
+        else:
+            icon, state_style = "✗ ", f"bold {palette['error']}"
+        text.append(icon, style=state_style)
+        text.append(op_label(row["op"], norm), style="bold")
+        text.append(" · ", style="dim")
+        text.append(state_label(state, norm), style=state_style)
+        if has_error:
+            text.append("\n  ✗ ", style=f"bold {palette['error']}")
+            text.append(str(row["error"]), style=palette["error"])
+        result = row.get("result")
+        if isinstance(result, dict):
+            for key, label in (
+                ("deleted", strings["result_deleted"]),
+                ("saved", strings["result_saved"]),
+            ):
+                if key in result:
+                    value = result[key]
+                    if key == "saved":
+                        sign = "-" if value < 0 else ""
+                        value = f"{sign}{fmt_size(abs(value))}"
+                    text.append("\n  ")
+                    text.append(f"{label}: ", style="dim")
+                    text.append(str(value), style="bold")
+            for path in result.get("retained", []):
+                text.append("\n  ⚠ ", style=palette["warning"])
+                text.append(f"{strings['result_retained']} ", style=palette["warning"])
+                text.append(str(path), style="dim")
+            if row["op"] == "vacuum":
+                for item in result.get("targets", []):
+                    if item.get("error"):
+                        text.append("\n  ✗ ", style=f"bold {palette['error']}")
+                        text.append(f"{item['path']} · {item['error']}", style=palette["error"])
+            else:
+                for item in result.get("failed", []):
+                    tid = item.get("id", strings["session_fallback"])
+                    err = item.get("error", strings["failed_fallback"])
+                    text.append("\n  ✗ ", style=f"bold {palette['error']}")
+                    text.append(f"{tid} · {err}", style=palette["error"])
+            if row["op"] in HISTORY_TOOLS:
+                for line in history_lines(row["op"], result, norm):
+                    text.append(f"\n  {line}", style="dim")
+            elif row["op"] == RECOVERY_TOOL:
+                for line in recovery_lines(result, norm):
+                    text.append(f"\n  {line}", style="dim")
+            else:
+                for line in _result_homes(result.get("homes", []), strings["checked_ok"]):
+                    text.append(f"\n{line}", style="dim")
+            remaining = result.get("remaining_candidates")
+            if remaining:
+                text.append("\n  ⚠ ", style=palette["warning"])
+                text.append(
+                    f"{strings['remaining_candidates']} {remaining['target_count']}",
+                    style=palette["warning"],
+                )
+            for tid in result.get("remaining_confirmed_targets", []):
+                text.append("\n  ⚠ ", style=palette["warning"])
+                text.append(
+                    f"{strings['remaining_confirmed']} {tid}",
+                    style=palette["warning"],
+                )
+        elif isinstance(result, list):
+            for line in _result_homes(result, strings["checked_ok"]):
+                text.append(f"\n{line}", style="dim")
+    return text
+
+
 def describe(plan: dict, lang: str = "zh") -> str:
     norm = normalize_lang(lang)
     strings = MAINT[norm]
