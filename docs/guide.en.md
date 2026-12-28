@@ -150,6 +150,8 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 
 ### F4 · Maintenance
 
+Press **d** for [Storage](sessions-and-maintenance.en.md#storage-analysis), then **r** to scan all managed Homes. **Ctrl+K** stops the scan. Select an eligible log database and press **Enter** to preview. **Esc** returns to Tools.
+
 Press `c` to switch between **Maintenance Tools** and **Shared Config**. The tools’ scope selector does not limit configuration sync.
 
 | Shared Config | What it does |

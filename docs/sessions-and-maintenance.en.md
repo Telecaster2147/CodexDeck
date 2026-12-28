@@ -112,6 +112,27 @@ codexdeck auto dedup-installs -e
 - The launcher also checks install signatures automatically when installations change.
 - Never edit hardlinked files in place—replace them whole on update. Git worktrees, indexes, locks, plugin identities, and SQLite DBs remain separate per Home, and older app-server versions remain available for rollback.
 
+## Storage analysis
+
+In F4, press `d`, then `r`. The scan covers the local main Home and managed sub-Homes, independent of the Tools selection and rotation group. External or symlinked Homes are excluded. Press `Ctrl+K` to cancel. Opening F4, launching Codex and switching Homes never start this scan.
+
+- Usage counts allocated file blocks once per device and inode. Shared sessions and hard links count once. Skipped paths can make totals incomplete.
+- Only eligible log databases contribute to the free-page estimate. Install deduplication has its own estimate. Cold history is the logical size of candidate records under the default policy. Do not add these figures together. A dash means the estimate was unavailable.
+- Analysis keeps plugin worktrees, images and history in place. It does not apply maintenance or delete records.
+
+### Compact one log database
+
+Keep the target idle until completion. Select an eligible row and press `Enter`, then review the Home and estimate before confirming. Alternatively, replace `work` below with a managed name or `.codex` for the main Home.
+
+```bash
+codex-s storage
+codex-s vacuum-logs --home work --json
+```
+
+Only a `ready` preview supplies a `token`. To proceed, replace `TOKEN` in `codex-s vacuum-logs --home work -e --expect TOKEN`. A changed file requires a new preview. These commands do not accept a global `--codex-home` override.
+
+Only a recognized `logs_2.sqlite` with at least **32 MiB** and **25%** free pages qualifies. Keep at least three times the database size available. Active clients, unexplained occupancy, linked files, sidecars (even empty ones) or an unfamiliar schema block compaction. Leave sidecars intact. The operation checks integrity, records and sequence numbers before and after rewriting. Actual net savings may differ from the estimate. Regular `vacuum` and batch maintenance exclude logs.
+
 ## F4 Maintenance, Recovery & Vacuum
 
 Press `c` in F4 for [Shared Config](guide.en.md#f4--maintenance). Its batch sync covers all managed Homes.

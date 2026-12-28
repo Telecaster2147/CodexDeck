@@ -122,6 +122,8 @@ Put the global options `--codex-home PATH` and `--codex-bin PATH` after `session
 | `recover-deletions` | `--all`, `-e`/`--execute`, `--json` | Inspects and finalizes interrupted shared deletions. |
 | `repair-spawn-index [thread_id]` | `--all`, `-e`/`--execute`, `--json` | Backfills local subagent indexes, spawn edges, and paged history. |
 | `vacuum` | `--all-homes`, `-e`/`--execute`, `--json` | Compacts `state_*.sqlite` and `thread_history_*.sqlite` when clients are idle. |
+| `storage` | `--json` | Analyze all local managed Homes. [Storage analysis](sessions-and-maintenance.en.md#storage-analysis) explains the estimates. |
+| `vacuum-logs` | `--home NAME`, `--json`, `-e --expect TOKEN` | Preview one idle log database. Execution requires the token from a matching preview. Use `.codex` for the main Home. |
 | `history-stats` | `--thread FULL_UUID`, `--json` | Read-only stats for paged history DB size, free pages, and embedded images. |
 | `prune-history` | `--thread FULL_UUID`, `--min-mib N` (default 32), `--hours N` (default 24), `-e`/`--execute`, `--expected-history SIG`, `--json` | Prunes verified cold paged-history copies while keeping main Home and latest complete copy. |
 | `restore-history` | `--thread FULL_UUID` (required, plus `--codex-home`), `-e`/`--execute`, `--expected-history SIG`, `--json` | Restores blank paged history from a complete peer copy. |
@@ -142,7 +144,8 @@ codex-r --version
 
 | Mode | Commands |
 | --- | --- |
-| **Read-only** | `codexdeck monitor/doctor/export`, `codex-a list/show/home-path`, `codex-s list/history-stats`, `codex-clean --dry-run` |
+| **Read-only** | `codexdeck monitor/doctor/export`, `codex-a list/show/home-path`, `codex-s list/history-stats/storage`, `codex-clean --dry-run` |
+| **Requires a matching preview** | `codex-s vacuum-logs --home NAME -e --expect TOKEN` |
 | **Preview by default (`-e` / `--execute` to apply)** | `codexdeck clean`, `codex-a config-sync`, `codexdeck auto dedup-installs`, and the `codexdeck sessions` actions `sync`, `sync-homes`, `align`, `prune*`, `delete`, `recover-deletions`, `repair-spawn-index`, `vacuum`, `prune-history`, `restore-history` |
 | **Executes by default** | `codex-s preserve-home`, `codex-s sync-goal`, `codex-a quota` (queues background wakes for eligible Homes) |
 

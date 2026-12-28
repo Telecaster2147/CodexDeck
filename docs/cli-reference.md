@@ -122,6 +122,8 @@ codex-a config-sync --auto off -e
 | `recover-deletions` | `--all`、`-e`/`--execute`、`--json` | 核对并收尾已中断的共享会话删除。 |
 | `repair-spawn-index [thread_id]` | `--all`、`-e`/`--execute`、`--json` | 补齐本地子代理索引、父子关系与分页历史。 |
 | `vacuum` | `--all-homes`、`-e`/`--execute`、`--json` | 在相关客户端退出后压缩 `state_*.sqlite` 与 `thread_history_*.sqlite`。 |
+| `storage` | `--json` | 只读分析全部本地受管 Home，详见[存储分析](sessions-and-maintenance.md#存储分析)。 |
+| `vacuum-logs` | `--home NAME`、`--json`、`-e --expect TOKEN` | 预览一个空闲 Home 的日志库。执行时须附上匹配的预览令牌，主 Home 名为 `.codex`。 |
 | `history-stats` | `--thread FULL_UUID`、`--json` | 只读统计分页历史库大小、空闲页与内嵌图片记录大小。 |
 | `prune-history` | `--thread FULL_UUID`、`--min-mib N`（默认 32）、`--hours N`（默认 24）、`-e`/`--execute`、`--expected-history SIG`、`--json` | 清理已验证的冷分页副本，保留主 Home 与最新完整副本。 |
 | `restore-history` | `--thread FULL_UUID`（必填，需配合 `--codex-home`）、`-e`/`--execute`、`--expected-history SIG`、`--json` | 从完整副本恢复空白分页历史。 |
@@ -142,7 +144,8 @@ codex-r --version
 
 | 模式 | 涉及命令 |
 | --- | --- |
-| **只读** | `codexdeck monitor/doctor/export`、`codex-a list/show/home-path`、`codex-s list/history-stats`、`codex-clean --dry-run` |
+| **只读** | `codexdeck monitor/doctor/export`、`codex-a list/show/home-path`、`codex-s list/history-stats/storage`、`codex-clean --dry-run` |
+| **需要匹配的预览令牌** | `codex-s vacuum-logs --home NAME -e --expect TOKEN` |
 | **默认仅预览，加 `-e` / `--execute` 执行** | `codexdeck clean`、`codex-a config-sync`、`codexdeck auto dedup-installs`、`codexdeck sessions` 下 `sync`、`sync-homes`、`align`、`prune*`、`delete`、`recover-deletions`、`repair-spawn-index`、`vacuum`、`prune-history`、`restore-history` |
 | **默认直接执行** | `codex-s preserve-home`、`codex-s sync-goal`、`codex-a quota`（查完后后台唤醒符合条件 Home） |
 
