@@ -80,7 +80,7 @@ PAGE_GUIDES = {
         "zh": (
             "F4 · 系统维护与共享配置快速上手（3 步）",
             (
-                ("1. 选范围与任务", "先选目标 Home 或全部 Home；在统一任务清单勾选多项或单步预览（仅同步/补索引激活全量补历史）。"),
+                ("1. 选范围与任务", "选 Home 后勾选步骤或单步预览。按 d 打开独立的存储分析，再按 r 统计全部受管 Home。"),
                 ("2. 先预览再做", "所有写操作先预览受影响 Home、阻塞项与等价 CLI 命令；核对无误后再确认执行。"),
                 ("3. 共享配置 c", "按 c 切到共享配置：默认只显示已设/冲突/部分项；冲突先选来源 Home 并预览，再确认写入全部 Home。"),
             ),
@@ -88,7 +88,7 @@ PAGE_GUIDES = {
         "en": (
             "F4 · Maintenance & Shared Config Quick Guide (3 Steps)",
             (
-                ("1. Scope & Tasks", "Pick a Home or All Homes; check steps in the unified task list or preview one step (full history applies to Sync/Align)."),
+                ("1. Scope & Tasks", "Pick Homes and preview steps. Press d for Storage, then r to analyze all managed Homes."),
                 ("2. Preview First", "Every mutation previews affected Homes, blockers, and equivalent CLI commands before applying."),
                 ("3. Config Sync", "Press c for Shared Config: shows set/conflict/partial fields by default; pick conflict source, preview, then apply."),
             ),
@@ -222,11 +222,13 @@ def show_page_help(page, operations, categories=None):
             "1. Select a Home or all Homes. Rescan with r.",
             "2. Pick steps in the unified task list: preview a single step or press p to preview checked steps in order (full history only applies to Sync/Align).",
             "3. Press c for Shared Config: focuses set, conflict, and partial fields by default; pick a conflict source Home, preview, then apply.",
+            "Storage (d) · Press r to scan all managed Homes. Enter reviews one eligible log DB. Esc returns to Tools.",
             "Review shared Homes and blockers before applying.",
         ] if en else [
             "1. 先选目标 Home 或全部 Home。按 r 重扫。",
             "2. 在统一维护清单勾选步骤或单步预览，按 p 顺序预览勾选项（全量补历史仅对同步与补索引生效）。",
             "3. 按 c 切到共享配置：默认聚焦已设/冲突/部分项；冲突先选来源 Home 并预览，再确认写入全部 Home。",
+            "存储分析 d · 按 r 分析全部受管 Home，Enter 预览一个符合条件的日志库，Esc 返回工具。",
             "执行前检查共享范围、阻塞项与等价 CLI 命令。",
         ]
     lines.extend(["", "Actions" if en else "操作下拉框 · 选中后先预览"])

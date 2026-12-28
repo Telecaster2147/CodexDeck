@@ -31,6 +31,7 @@ def _summary(data):
     for key, name in (("dedup", "安装文件预计回收"), ("history", "冷分页候选记录体积")):
         size = data[key]
         print(name, fmt_size(size) if size is not None else "无法确认")
+    print(f"满足压缩条件的日志库 {data['eligible_logs']} 个 · 空闲页约 {fmt_size(data['log_estimate'])}")
     for row in data["logs"]:
         _row(row)
 

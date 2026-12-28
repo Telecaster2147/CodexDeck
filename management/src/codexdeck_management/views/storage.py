@@ -44,7 +44,7 @@ def overview(data: dict, en: bool) -> Text:
     heading = f"{count} Homes · {size(total)}" if en else f"{count} 个 Home · {size(total)}"
     out = Text(heading, style="bold")
     if warnings:
-        out.append(f" · Warnings {warnings}" if en else f" · {warnings} 项警告", "reverse")
+        out.append(f" · Skipped {warnings}" if en else f" · {warnings} 项跳过", "reverse")
     return out
 
 
@@ -57,7 +57,11 @@ def breakdown(data: dict, en: bool) -> Text:
         out.append_text(label)
         out.append("━" * blocks + "·" * (10 - blocks), "bold")
         out.append(f"{size(value):>12}\n")
-    out.append("Potential savings" if en else "候选估算", "bold")
+    out.append("Estimates" if en else "候选估算", "bold")
+    if "eligible_logs" in data:
+        count = data["eligible_logs"]
+        title = f"Eligible logs ({count})" if en else f"可压缩日志库（{count} 个）"
+        out.append(f"\n{title}  {size(data['log_estimate'])}")
     for key, zh, english in (
         ("dedup", "安装去重", "Install deduplication"),
         ("history", "冷历史记录", "Cold history records"),
@@ -77,10 +81,10 @@ def prompt(row: dict, en: bool) -> Text:
     if en:
         return Text(
             f"Home · {name}\nLog database · {actual}\nEstimated free pages · {estimate}\n"
-            "Rewrite this log database only. Log records are retained. "
+            "Rewrite this log database only. Log records are retained. Keep this Home idle. "
             "The actual space reclaimed may differ."
         )
     return Text(
         f"Home · {name}\n日志库 · {actual}\n空闲页估算 · {estimate}\n"
-        "仅重写此日志库，保留日志记录。净回收空间可能与估算不同。"
+        "仅重写此日志库，保留日志记录。压缩期间请保持此 Home 空闲。净回收空间可能与估算不同。"
     )

@@ -40,6 +40,7 @@ def test_storage_cli_only_compacts_explicit_approved_target(tmp_path, monkeypatc
     args = ["vacuum-logs", "--json", "--home", "west"]
     assert sessions.main(args) == 0
     row = json.loads(capsys.readouterr().out)
+    assert summary["eligible_logs"] == 1 and summary["log_estimate"] == row["estimated_reclaim"]
     assert row["status"] == "ready" and row["home"] == "west"
     assert sessions.main([*args, "-e", "--expect", "0"*64]) == 2
     assert json.loads(capsys.readouterr().out)["error"] == "changed"
@@ -51,4 +52,5 @@ def test_storage_cli_only_compacts_explicit_approved_target(tmp_path, monkeypatc
     assert sessions.main([*args, "-e", "--expect", row["token"]]) == 2
     assert json.loads(capsys.readouterr().out)["error"] == "small"
     assert sessions.main(["storage"]) == 0
-    assert "未达压缩阈值" in capsys.readouterr().out
+    text = capsys.readouterr().out
+    assert "未达压缩阈值" in text and "满足压缩条件的日志库 0 个" in text

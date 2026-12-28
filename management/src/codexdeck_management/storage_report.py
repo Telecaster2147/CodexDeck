@@ -56,4 +56,9 @@ def analyze(*, stop=None) -> dict:
         raise RuntimeError("changed")
     for name, row in zip(homes, rows, strict=True):
         row["home"] = name
-    return dict(**data, logs=rows, homes=len(paths), dedup=dedup, history=history)
+    eligible = [row for row in rows if row["status"] == "ready"]
+    return dict(
+        **data, logs=rows, homes=len(paths), dedup=dedup, history=history,
+        eligible_logs=len(eligible),
+        log_estimate=sum(row["estimated_reclaim"] for row in eligible),
+    )
