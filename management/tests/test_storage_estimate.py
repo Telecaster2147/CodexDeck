@@ -40,3 +40,24 @@ def test_failed_estimates_are_not_reported_as_zero(tmp_path, monkeypatch):
         storage_estimate.estimates({}, {}, stop)
     with pytest.raises(InterruptedError):
         storage_report.analyze(stop=stop)
+
+
+def test_idle_wal_history_scan_creates_no_sidecars(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    homes = [tmp_path / ".codex", tmp_path / ".multicodex" / "west"]
+    for home in homes:
+        home.mkdir(parents=True)
+        path = home / "thread_history_1.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE data(value TEXT)")
+    # Unknown layouts are protected even when other estimates succeed.
+    before = set(tmp_path.rglob("*"))
+    for stop in (None, threading.Event()):
+        assert storage_report.analyze(stop=stop)["history"] is None
+        assert set(tmp_path.rglob("*")) == before
+    (homes[1] / "sessions").symlink_to(tmp_path)
+    assert storage_report.analyze()["history"] is None

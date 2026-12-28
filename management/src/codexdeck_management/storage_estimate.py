@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import codexdeck
 
@@ -17,6 +18,21 @@ from . import sessions
 _FAILURES = (OSError, ValueError, RuntimeError, sqlite3.Error, LookupError, TypeError)
 
 
+def _snapshot(path):
+    # A normal read-only SQLite connection can create WAL sidecars on an idle DB.
+    wal = path.with_name(path.name + "-wal")
+    shm = path.with_name(path.name + "-shm")
+    if path.with_name(path.name + "-journal").exists():
+        raise ValueError
+    if wal.exists() and wal.stat().st_size:
+        if not shm.exists():
+            raise ValueError
+        return sessions.open_sqlite_ro(path)
+    db = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=0)
+    db.row_factory = sqlite3.Row
+    return db
+
+
 def _history(paths):
     for home in paths:
         for folder in ("sessions", "archived_sessions"):
@@ -25,8 +41,11 @@ def _history(paths):
                 main = Path.home() / DEFAULT_HOME / folder
                 if main.resolve() != main or root.resolve(strict=True) != main:
                     raise ValueError
-    records, _ = history_space.inventory(sessions, paths)
-    plans, _ = history_plan.plan(sessions, paths, records)
+    api = SimpleNamespace(**vars(sessions))
+    api.open_sqlite_ro = _snapshot
+    api.read_goals = lambda home: sessions.read_goals(home, opener=_snapshot)
+    records, _ = history_space.inventory(api, paths)
+    plans, _ = history_plan.plan(api, paths, records)
     return sum(item[0].size for item in plans)
 
 

@@ -34,13 +34,13 @@ GOAL_FIELDS = (
 )
 
 
-def read_goals(home: Path) -> dict[str, tuple[tuple, bool]]:
+def read_goals(home: Path, *, opener=None) -> dict[str, tuple[tuple, bool]]:
     db = home / "goals_1.sqlite"
     if not db.exists():
         return {}
     if db.is_symlink():
         raise ValueError(f"Goal 数据库必须是 Home 的本地文件：{db}")
-    with closing(open_sqlite_ro(db)) as conn:
+    with closing((opener or open_sqlite_ro)(db)) as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
         if "thread_goals" not in tables:
             return {}
