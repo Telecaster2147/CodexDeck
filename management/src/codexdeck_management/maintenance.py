@@ -26,6 +26,7 @@ from .i18n import (
 )
 from .page_help import GuideDialog
 from .panel_common import MarkedCheckbox
+from .storage_panel import StoragePanel
 from .tasks import busy, submit
 from .views.maintenance_confirm import PlanScreen as PlanScreen
 from .views.maintenance_guidance import next_steps, result_heading
@@ -230,19 +231,20 @@ class MaintenancePage(Vertical):
         Binding("r", "rescan", "Rescan", show=False),
         Binding("p", "preview_combo", "Preview Combo", show=False),
         Binding("o", "preview_single", "Preview Single", show=False),
+        Binding("d", "storage", "Storage", show=False),
         Binding("c", "toggle_config_tab", "Shared Config", show=False),
         Binding("escape", "return_tools", "Maintenance Tools", show=False),
     ]
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in {"rescan", "preview_combo", "preview_single", "toggle_config_tab", "open_config_sync"} and isinstance(
+        if action in {"storage", "rescan", "preview_combo", "preview_single", "toggle_config_tab", "open_config_sync"} and isinstance(
             self.app.focused, Input
         ):
             return False
         if action in {"preview_combo", "preview_single"} and self._active_tab != "tools":
             return False
         if action == "return_tools":
-            return self._active_tab == "config"
+            return self._active_tab != "tools"
         return True
 
     def __init__(self) -> None:
@@ -267,6 +269,7 @@ class MaintenancePage(Vertical):
         with Horizontal(id="maintenance-subtabs"):
             yield Button(strings["tab_tools"], id="maint-tab-tools", classes="maint-subtab active")
             yield Button(strings["tab_config"], id="maint-tab-config", classes="maint-subtab")
+            yield Button("Storage", id="maint-tab-storage", classes="maint-subtab")
         with VerticalScroll(id="maintenance-layout"):
             with Horizontal(id="maintenance-columns"):
                 with Vertical(id="maintenance-left"):
@@ -411,11 +414,13 @@ class MaintenancePage(Vertical):
                     with Vertical(id="maintenance-summary-card", classes="maintenance-card"):
                         yield Static(strings["summary_title"], id="maintenance-summary-title", classes="card-title")
                         yield Static(strings["summary_empty"], id="maintenance-status")
+        yield StoragePanel(id="maintenance-storage")
         yield ConfigPanel(lang=self._lang, id="maintenance-config-panel")
 
     def on_mount(self) -> None:
         self._lang = _app_lang(self)
-        self.query_one("#maintenance-config-panel", ConfigPanel).display = False
+        self.query_one(StoragePanel).display = False
+        self.query_one(ConfigPanel).display = False
         self._update_size_class(self.app.size.width, self.app.size.height)
         self.apply_language(self._lang)
 
@@ -443,15 +448,16 @@ class MaintenancePage(Vertical):
                 pass
 
     def switch_tab(self, tab: str, *, focus: bool = True) -> None:
-        if tab not in {"tools", "config"}:
+        if tab not in {"tools", "config", "storage"}:
             return
         self._active_tab = tab
         if not self.is_mounted:
             return
         is_config = tab == "config"
-        self.query_one("#maint-tab-tools", Button).set_class(not is_config, "active")
-        self.query_one("#maint-tab-config", Button).set_class(is_config, "active")
-        self.query_one("#maintenance-layout").display = not is_config
+        for name in ("tools", "config", "storage"):
+            self.query_one(f"#maint-tab-{name}", Button).set_class(tab == name, "active")
+        self.query_one(StoragePanel).display = tab == "storage"
+        self.query_one("#maintenance-layout").display = tab == "tools"
         panel = self.query_one("#maintenance-config-panel", ConfigPanel)
         panel.display = is_config
         if is_config:
@@ -462,7 +468,9 @@ class MaintenancePage(Vertical):
         if callable(update_footer):
             update_footer()
         if focus:
-            if is_config:
+            if tab == "storage":
+                self.call_after_refresh(self.query_one("#storage-scan").focus)
+            elif is_config:
                 self.call_after_refresh(self._focus_config_panel)
             else:
                 self.call_after_refresh(self._focus_tools_panel)
@@ -497,6 +505,8 @@ class MaintenancePage(Vertical):
         preview_btn = strings["preview_step_btn"]
         self.query_one("#maint-tab-tools", Button).label = strings["tab_tools"]
         self.query_one("#maint-tab-config", Button).label = strings["tab_config"]
+        self.query_one("#maint-tab-storage", Button).label = "Storage" if self._lang == "en" else "存储分析"
+        self.query_one(StoragePanel).apply_language(self._lang)
         self.query_one("#maintenance-scope-title", Static).update(strings["scope_title"])
         self.query_one("#maintenance-scope-hint", Static).update(_COMPACT_SCOPE_HINT[self._lang])
         self.query_one("#maintenance-rescan", Button).label = strings["rescan"]
@@ -561,7 +571,9 @@ class MaintenancePage(Vertical):
         norm = normalize_lang(lang)
         if self._active_tab == "config":
             return tuple(MAINT[norm]["config_footer_hints"])
-        return tuple(MAINT[norm]["footer_hints"])
+        if self._active_tab == "storage":
+            return (("r", "Scan" if norm == "en" else "分析", "r"), ("Esc", "Back" if norm == "en" else "返回", "escape"))
+        return tuple(MAINT[norm]["footer_hints"]) + (("d", "Storage" if norm == "en" else "存储分析", "d"),)
 
     def palette_commands(self, lang: str) -> list[tuple[str, str, Callable[[], object]]]:
         norm = normalize_lang(lang)
@@ -698,7 +710,12 @@ class MaintenancePage(Vertical):
         if not submit(self, strings["task_scan"], scan, ready, failed=self._status, lane="read"):
             self._status(strings["task_busy"])
 
+    def action_storage(self) -> None:
+        self.switch_tab("storage")
+
     def action_rescan(self) -> None:
+        if self._active_tab == "storage":
+            return self.query_one(StoragePanel).scan()
         if self._active_tab == "config":
             try:
                 self.query_one("#maintenance-config-panel", ConfigPanel).refresh_snapshot()
@@ -723,8 +740,7 @@ class MaintenancePage(Vertical):
         self.switch_tab("config")
 
     def action_return_tools(self) -> None:
-        if self._active_tab == "config":
-            self.switch_tab("tools")
+        self.switch_tab("tools")
 
     def _selected_home(self) -> str | None:
         home = self.query_one("#maintenance-home", Select).value
@@ -899,13 +915,9 @@ class MaintenancePage(Vertical):
     @on(Button.Pressed)
     def choose(self, event: Button.Pressed) -> None:
         name = event.button.id or ""
-        if name == "maint-tab-tools":
+        if name.startswith("maint-tab-"):
             event.stop()
-            self.switch_tab("tools")
-            return
-        if name == "maint-tab-config":
-            event.stop()
-            self.switch_tab("config")
+            self.switch_tab(name.removeprefix("maint-tab-"))
             return
         if name == "maintenance-rescan":
             self.action_rescan()

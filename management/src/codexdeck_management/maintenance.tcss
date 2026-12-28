@@ -818,3 +818,7 @@ PlanScreen.monochrome #plan-phrase:focus {
     height: auto;
     margin-top: 1;
 }
+
+MaintenancePage.very-narrow #maintenance-subtabs .maint-subtab {
+    margin-right: 0;
+}

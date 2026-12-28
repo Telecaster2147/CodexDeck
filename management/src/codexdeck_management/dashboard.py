@@ -564,7 +564,7 @@ class Dashboard(CodexDeckApp):
     async def action_back(self):
         if self.page == 4:
             page = self.pages.get(4)
-            if page is not None and getattr(page, "active_tab", "tools") == "config":
+            if page is not None and getattr(page, "active_tab", "tools") in {"config", "storage"}:
                 page.switch_tab("tools")
                 return
         if self.page != 1:
