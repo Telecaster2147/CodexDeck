@@ -106,7 +106,7 @@ def test_library_initial_scan_during_quota(sandbox):
             try:
                 page = app.query_one(LibraryPage)
                 page.refresh_page()
-                await pilot.pause(.15)
+                await wait_for(pilot, lambda: page._library is not None)
                 assert page._library.homes == list(sandbox)
                 assert tasks.current(owner) is not None
             finally:
