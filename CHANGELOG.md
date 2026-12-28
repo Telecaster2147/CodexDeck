@@ -10,6 +10,11 @@ See the [documentation index](docs/README.md#版本说明--releases) for release
 - 新增 `codex-s storage` 和 `codex-s vacuum-logs`。可以预览并手动压缩单个空闲 Home 的原生日志库。
 - 分开展示日志空闲页、安装文件去重预计收益和冷分页候选记录大小。分析不会执行清理。
 
+### 修复
+
+- 修复 Persistent 会话因额度中断后，短暂的模型目录超时导致所有可用 Home 被跳过的问题。Auto 可用目标 Home 的近期缓存尝试原模式恢复，必要时对尚未尝试恢复的目标再探测一次。
+- 恢复后若模型、推理强度或已知权限发生变化，停止自动续跑。默认仍禁止降级。
+
 ### 安全与兼容
 
 - 日志压缩需明确确认，执行前重新检查占用、库结构、文件身份和磁盘余量。现有数据库压缩与组合维护范围保持不变。
@@ -20,6 +25,11 @@ See the [documentation index](docs/README.md#版本说明--releases) for release
 - F4 has a dedicated storage view. Shared sessions and hard links count once across managed Homes.
 - Use `codex-s storage` to analyze usage and `codex-s vacuum-logs` to preview or explicitly compact a single idle Home’s native log database.
 - Log free pages, estimated installation savings and cold history record sizes are reported separately.
+
+### Fixed
+
+- Temporary model catalog timeouts could skip every available Home after a Persistent quota interruption. Auto can now try the original mode using a recent catalog from the destination and recheck inconclusive probes once before giving up.
+- Auto stops continuation if the verified model, effort or known permissions change. Downgrades remain off by default.
 
 ### Safety and compatibility
 

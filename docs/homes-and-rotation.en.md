@@ -203,6 +203,10 @@ Auto checks the main thread for a quota interruption. Persistent recovery also c
 
 Windows sharing an Auto state directory claim each interrupted thread and turn once. The destination must be idle with the same latest turn. Native recovery and user interruption prevent another start. Check the thread before retrying if a receipt is missing.
 
+If a model lookup times out or the connection fails, Auto can try the original model and Persistent effort using the destination Home’s own native catalog from the last 24 hours. Custom providers and custom catalogs do not qualify. A negative response takes precedence. Cached support alone cannot start a turn. Auto still verifies the settings reported by the resumed session.
+
+If the lookup remains inconclusive, Auto tries other eligible Homes first. It then rechecks the deferred catalogs once in the latest saved order. It never repeats an actual resume attempt for this reason. If verification still fails, check your connection and model before resuming manually.
+
 Auto resumes an eligible Goal first. Completed Goals stay complete. If you start a new task in the same conversation, both ordinary and Persistent modes can continue that later task after a quota interruption. Auto checks the Goal records in both Homes, user input in the latest turn and when that turn started. Timestamps have one-second resolution. If completion and the next turn fall in the same second, or evidence is missing, check the thread and continue manually.
 
 ### Tab queue during automatic reconnection
