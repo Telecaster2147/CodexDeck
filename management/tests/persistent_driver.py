@@ -18,6 +18,34 @@ def trace(*values):
     with open("events", "a") as stream:
         print(*values, file=stream, flush=True)
 
+if sys.argv[4] == "1":
+    from contextlib import contextmanager
+
+    original_probe = local_server.probe_session
+    timed_out = False
+
+    @contextmanager
+    def probe(binary, env, timeout, *, quiet=False):
+        with original_probe(binary, env, timeout, quiet=quiet) as request:
+            if not quiet or request is None or Path(env["CODEX_HOME"]).name != "b":
+                yield request
+                return
+
+            def query(number, method, params):
+                global timed_out
+                if method == "model/list" and not timed_out:
+                    timed_out = True
+                    trace("catalog timeout")
+                    raise TimeoutError()
+                result = request(number, method, params)
+                if method == "model/list" and result.get("data"):
+                    trace("catalog recovered")
+                return result
+
+            yield query
+
+    local_server.probe_session = probe
+
 original = local_server.LocalServer.forward
 
 def forward(self, connection, receive, send, finish):

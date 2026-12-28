@@ -21,8 +21,11 @@ from persistent_driver import DRIVER
 NATIVE = os.environ.get("CODEXDECK_TEST_TUI")
 
 @pytest.mark.skipif(not NATIVE, reason="set CODEXDECK_TEST_TUI to a native Codex binary")
-@pytest.mark.parametrize("previous_goal,hot", [(False, False), (True, False), (True, True)])
-def test_native_persistent_handoff(tmp_path, previous_goal, hot):
+@pytest.mark.parametrize("previous_goal,hot,catalog_timeout", [
+    (False, False, False), (True, False, False), (True, True, False),
+    pytest.param(True, False, True, id="catalog-timeout"),
+])
+def test_native_persistent_handoff(tmp_path, previous_goal, hot, catalog_timeout):
     first, release, resumed, finish = (threading.Event() for _ in range(4))
     requests = []
     screen = bytearray()
@@ -113,7 +116,8 @@ env_key="FIXTURE_KEY"
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 140, 0, 0))
     proc = subprocess.Popen(
-        [sys.executable, "-c", DRIVER, NATIVE, str(int(previous_goal)), str(int(hot))],
+        [sys.executable, "-c", DRIVER, NATIVE, str(int(previous_goal)), str(int(hot)),
+         str(int(catalog_timeout))],
         cwd=tmp_path, env=env, stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
     )
     os.close(slave)
@@ -184,6 +188,8 @@ env_key="FIXTURE_KEY"
         wait_for(lambda: events().count(" completed") == 2)
         pump(1)
         lines = events().splitlines()
+        if catalog_timeout:
+            assert lines.count("catalog timeout") == 1 and "catalog recovered" in lines, lines
         failed = [line for line in lines if line.startswith("failed ")]
         assert len(failed) == 1 and failed[0].endswith("gpt-5.4 persistent"), lines
         thread = failed[0].split()[1]

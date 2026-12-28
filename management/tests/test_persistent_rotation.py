@@ -6,6 +6,7 @@ from test_rotation import THREAD, shared_rollout
 from test_rotation import rotation as rotation
 
 from codex_auto import runner
+from codex_auto.model_probe import Support
 from codex_auto.quota_events import QuotaFailure
 from codex_auto.recovery_policy import RecoveryPolicy
 
@@ -34,8 +35,12 @@ def test_rotation_checks_candidates_before_preparing(rotation, monkeypatch, cond
     monkeypatch.setattr(runner, "load_policy", lambda *_: RecoveryPolicy(
         resume_persistent=condition != "disabled", review_children=False,
     ))
-    monkeypatch.setattr(runner, "supports_resume_model", lambda _, env, *args:
-                        condition == "later" and Path(env["CODEX_HOME"]).name == "c")
+    def probe(_, env, *args):
+        if condition == "later" and Path(env["CODEX_HOME"]).name == "c":
+            return Support.YES
+        return Support.NO
+
+    monkeypatch.setattr(runner, "resume_model_support", probe)
     result = runner.run_rotation("/fixture", [], ".codex", "work")
     if condition == "later":
         assert calls == [".codex", "c"] and result == 0

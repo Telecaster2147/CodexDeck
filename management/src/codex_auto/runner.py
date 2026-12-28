@@ -14,6 +14,7 @@ import time
 import uuid
 from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -45,8 +46,10 @@ from .local_server import (
     ensure_local_daemon,
     native_server,
     read_status_reset,
+    resume_model_support,
     supports_resume_model,
 )
+from .model_probe import Support
 from .processes import restore_terminal, terminate_process_tree
 from .project_trust import (
     carry_project_trust,
@@ -632,6 +635,9 @@ def _rotate_sessions(real_codex, args, current, group, window, prepared: ExitSta
     default = load_default_home(state.path.parent)
     tried: set[str] = set()
     resume_failures: set[str] = set()
+    deferred: set[str] = set()
+    rechecked: set[str] = set()
+    catalog_unconfirmed = False
     trust_source = None
     target = current if state.available(current, time.time()) else state.next_home(members, current, tried)
     if target is not None:
@@ -737,6 +743,9 @@ def _rotate_sessions(real_codex, args, current, group, window, prepared: ExitSta
             if quota_failure.progressed:
                 tried = {current}
                 resume_failures.clear()
+                deferred.clear()
+                rechecked.clear()
+                catalog_unconfirmed = False
                 refreshed = False
             replans = 0
             interrupted_turn = quota_failure.interrupted_turn
@@ -773,6 +782,14 @@ def _rotate_sessions(real_codex, args, current, group, window, prepared: ExitSta
                 return EXHAUSTED
             default = load_default_home(state.path.parent)
             target = state.next_home(members, origin, tried, preferred=default.name)
+            if target is None and deferred:
+                # Only probes that never reached preparation get a second pass.
+                # Release no attempt that could have opened or started a turn.
+                tried.difference_update(deferred)
+                rechecked.update(deferred)
+                deferred.clear()
+                time.sleep(0.5)
+                continue
             if target is None and not refreshed:
                 refreshed = True
                 order = rotation_order(members, origin, default.name)
@@ -785,6 +802,13 @@ def _rotate_sessions(real_codex, args, current, group, window, prepared: ExitSta
             if target is None:
                 if window is not None:
                     window.close()
+                if resume_failures and catalog_unconfirmed:
+                    from .recovery_receipts import record
+
+                    record(failure.thread_id, "unverified")
+                    print(f"[codex-auto] 未能恢复，部分 Home 的 Persistent 能力未确认。"
+                          f"请核对连接和模型后手动恢复 {failure.thread_id}。", file=sys.stderr)
+                    return RESUME_FAILED
                 if resume_failures:
                     print("[codex-auto] 可用 Home 均无法恢复该会话。", file=sys.stderr)
                     return RESUME_FAILED
@@ -805,16 +829,32 @@ def _rotate_sessions(real_codex, args, current, group, window, prepared: ExitSta
             coordinator = None
             chosen = None
             if persistent:
-                if failure.model and supports_resume_model(
+                from .resume_catalog import cached_persistent
+
+                support = resume_model_support(
                     real_codex, _child_env(destination), failure.model, "persistent"
-                ):
+                ) if failure.model else Support.INCOMPLETE
+                if support is Support.YES:
                     chosen = (failure.model, "persistent")
-                elif not policy.allow_downgrade:
-                    log_note(destination, "无法确认目标支持原模型的 Persistent，跳过")
+                elif (support in (Support.TIMEOUT, Support.TRANSPORT)
+                      and cached_persistent(destination, failure.model)):
+                    log_note(destination, f"Persistent {support.value}，按目标缓存尝试原模式并复核")
+                    chosen = (failure.model, "persistent")
+                elif (failure.model and support not in (Support.NO, Support.UNVERIFIED)
+                      and target not in rechecked):
+                    log_note(destination, f"Persistent {support.value}，稍后复查模型目录")
+                    deferred.add(target)
+                    continue
+                elif not policy.allow_downgrade or support is Support.UNVERIFIED:
+                    catalog_unconfirmed |= support is not Support.NO
+                    log_note(destination, f"Persistent {support.value}，跳过")
                     resume_failures.add(target)
                     continue
+                else:
+                    log_note(destination, f"Persistent {support.value}，按已启用的降级策略尝试恢复")
                 coordinator = ResumeCoordinator(
-                    failure.thread_id, interrupted_turn, failure.model, policy,
+                    failure.thread_id, interrupted_turn, failure.model,
+                    replace(policy, allow_downgrade=False) if chosen else policy,
                     sleeping=failure.sleeping, root=failure.root_turn_id,
                     cwd=failure.cwd, permissions=permissions,
                 )
