@@ -2,6 +2,30 @@
 
 See the [documentation index](docs/README.md#版本说明--releases) for release notes.
 
+## 1.3.2
+
+### 新增
+
+- F4 新增独立的存储分析页面，按实际分配空间汇总受管 Home，硬链接和共享会话只统计一次。
+- 新增 `codex-s storage` 和 `codex-s vacuum-logs`。可以预览并手动压缩单个空闲 Home 的原生日志库。
+- 分开展示日志空闲页、安装文件去重预计收益和冷分页候选记录大小。分析不会执行清理。
+
+### 安全与兼容
+
+- 日志压缩需明确确认，执行前重新检查占用、库结构、文件身份和磁盘余量。现有数据库压缩与组合维护范围保持不变。
+- 插件工作树、分页历史和生成图片保持原位。启动、自动轮换和会话恢复均不触发存储分析或日志压缩。
+
+### Added
+
+- F4 has a dedicated storage view. Shared sessions and hard links count once across managed Homes.
+- Use `codex-s storage` to analyze usage and `codex-s vacuum-logs` to preview or explicitly compact a single idle Home’s native log database.
+- Log free pages, estimated installation savings and cold history record sizes are reported separately.
+
+### Safety and compatibility
+
+- Log compaction rechecks usage, schema, file identity and disk capacity. Existing vacuum and batch maintenance scopes stay unchanged.
+- Plugin working trees, paginated history and generated images stay in place. Launching, rotating and resuming sessions do not trigger analysis or log compaction.
+
 ## 1.3.1
 
 ### 新增
