@@ -163,3 +163,18 @@ def test_alternative_settings_notification_cancels_recovery(key):
     gate.goal.server({"method": "thread/settings/updated", "params": {
         "threadId": "main", "threadSettings": {key: "high"}}})
     assert not prepare(gate)
+
+
+@pytest.mark.parametrize("settings", [{"effort": "low"}, {"model": "changed"}])
+def test_opted_in_fallback_must_still_match_verified_mode(settings):
+    gate = resume("high", downgrade=True)
+    gate.goal.server({"method": "thread/settings/updated", "params": {
+        "threadId": "main", "threadSettings": settings}})
+    assert not prepare(gate)
+
+
+def test_unverified_readback_cannot_inherit_a_previous_confirmation():
+    gate = resume().goal.coordinator
+    assert gate.verified
+    assert not gate.confirm({"thread": {"id": "wrong"}})
+    assert not gate.authorize({"id": "old", "status": "failed"})

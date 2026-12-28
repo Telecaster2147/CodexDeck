@@ -25,9 +25,12 @@ class ResumeCoordinator:
         self.refused = False
         self.claimed = False
         self.persistent = False
+        self.confirmed_mode = None
         self.goal_seen = False
 
     def confirm(self, result):
+        self.verified = False
+        self.confirmed_mode = None
         thread = result.get("thread")
         if not isinstance(thread, dict) or thread.get("id") != self.thread:
             return False
@@ -44,13 +47,15 @@ class ResumeCoordinator:
         if any(result.get(key) != value for key, value in self.permissions.items()):
             record(self.thread, "unverified")
             return False
-        self.persistent = (result.get("model") == self.model
-                           and result.get("reasoningEffort") == "persistent")
+        model, effort = result.get("model"), result.get("reasoningEffort")
+        self.persistent = bool(model) and model == self.model and effort == "persistent"
         self.verified = self.persistent or (
-            self.policy.allow_downgrade and bool(result.get("model"))
-            and result.get("reasoningEffort") in {"none", "minimal", "low", "medium", "high",
-                                                  "xhigh", "max"}
+            self.policy.allow_downgrade and isinstance(model, str) and bool(model)
+            and isinstance(effort, str)
+            and effort in {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
         )
+        if self.verified:
+            self.confirmed_mode = (model, effort)
         record(self.thread, "verified" if self.persistent else
                "fallback" if self.verified else "unverified")
         return self.verified
@@ -69,9 +74,9 @@ class ResumeCoordinator:
                 key in settings and settings[key] != value for key, value in self.permissions.items()
             ):
                 self.refused = True
-            if self.persistent and (
-                effective.get("effort", "persistent") != "persistent"
-                or effective.get("model", self.model) != self.model
+            if self.confirmed_mode and (
+                effective.get("model", self.confirmed_mode[0]) != self.confirmed_mode[0]
+                or effective.get("effort", self.confirmed_mode[1]) != self.confirmed_mode[1]
             ):
                 self.verified = False
                 record(self.thread, "unverified")
