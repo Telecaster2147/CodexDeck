@@ -159,8 +159,8 @@ def _install_version(relative: Path) -> str:
     return "git-packs"
 
 
-def _scan_installs(stack: ExitStack, target: Path | None):
-    homes = _managed_homes()
+def _scan_installs(stack: ExitStack, target: Path | None, *, observe: list[Path] | None = None):
+    homes = _managed_homes() if observe is None else observe
     if target is not None and target not in homes:
         raise ValueError(f"不受管理的 Home：{target}")
     files = {}
@@ -175,6 +175,9 @@ def _scan_installs(stack: ExitStack, target: Path | None):
                 if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
                     raise OSError("install.lock must be a regular file")
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if observe is not None:
+                    # Estimates are advisory. Never hold up native updates during hashing.
+                    lock.close()
                 locked = True
             except OSError:
                 if _local_directory(home, PACKAGE / "releases"):
@@ -285,6 +288,15 @@ def _reclaim_by_version(links: list[InstallLink]) -> list[dict]:
         if remaining == 0:
             group["estimated_reclaim"] += info.st_blocks * 512
     return [{"version": version, **versions[version]} for version in sorted(versions)]
+
+
+def estimate_installs(homes: list[Path]) -> int | None:
+    """Report an estimate only. No approval signature or executable plan is returned."""
+    with ExitStack() as stack:
+        _, blockers, links = _scan_installs(stack, None, observe=homes)
+        if blockers:
+            return None
+        return sum(group["estimated_reclaim"] for group in _reclaim_by_version(links))
 
 
 def inspect_installs(target: Path | None = None, *, expected: str | None = None) -> dict:

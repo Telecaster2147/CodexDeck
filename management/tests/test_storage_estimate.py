@@ -30,7 +30,7 @@ def test_failed_estimates_are_not_reported_as_zero(tmp_path, monkeypatch):
     (root / "packages").mkdir(parents=True)
     (root / "packages/asset").write_bytes(b"asset")
     (root / "thread_history_1.sqlite").write_bytes(b"invalid")
-    monkeypatch.setattr(space, "inspect_installs", lambda: {"blockers": ["sensitive"]})
+    monkeypatch.setattr(space, "estimate_installs", lambda homes: None)
     data = storage_report.analyze()
     assert data["history"] is data["dedup"] is None
     assert "sensitive" not in str(data)
@@ -61,3 +61,36 @@ def test_idle_wal_history_scan_creates_no_sidecars(tmp_path, monkeypatch):
         assert set(tmp_path.rglob("*")) == before
     (homes[1] / "sessions").symlink_to(tmp_path)
     assert storage_report.analyze()["history"] is None
+
+
+def test_analysis_releases_installer_lock_before_hashing(tmp_path, monkeypatch):
+    import fcntl
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    locks = []
+    for name in (".codex", ".multicodex/second"):
+        base = tmp_path / name / space.PACKAGE
+        release = base / "releases/1.0.0"
+        (release / "bin").mkdir(parents=True)
+        (release / "codex-package.json").write_text("{}")
+        (release / "bin/program").write_bytes(b"same")
+        lock = base / "install.lock"
+        lock.touch()
+        locks.append(lock)
+
+    original = space.hashlib.file_digest
+    checked = []
+
+    def probe(stream, algorithm):
+        for path in locks:
+            with path.open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        checked.append(stream.name)
+        return original(stream, algorithm)
+
+    monkeypatch.setattr(space.hashlib, "file_digest", probe)
+    assert storage_report.analyze()["dedup"] > 0
+    assert len(checked) == 2
+    with locks[0].open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert storage_report.analyze()["dedup"] is None

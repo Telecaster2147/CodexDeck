@@ -53,11 +53,7 @@ def _collect(homes, categories):
     dedup = history = 0
     if any(categories[k] for k in ("installs", "plugins", "plugin_tree")):
         try:
-            main = Path.home() / DEFAULT_HOME
-            if main.is_symlink():
-                raise ValueError
-            info = space.inspect_installs()
-            dedup = None if info["blockers"] else info["estimated_reclaim"]
+            dedup = space.estimate_installs(list(homes.values()))
         except _FAILURES:
             dedup = None
     if categories["history"]:
