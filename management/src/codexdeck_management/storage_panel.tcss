@@ -1,0 +1,27 @@
+StoragePanel { padding: 0 1; }
+#storage-controls { height: 1; }
+#storage-controls Button {
+    width: auto;
+    min-width: 0;
+    margin-right: 1;
+    padding: 0 1;
+    border: none;
+    height: 1;
+}
+#storage-controls Button:focus { text-style: bold reverse; }
+#storage-status { color: $text-muted; }
+#storage-total, #storage-title { text-style: bold; color: $primary; }
+StoragePanel.wide #storage-body { layout: horizontal; }
+#storage-usage, #storage-logs {
+    height: 1fr;
+    width: 1fr;
+    padding: 0 1;
+    border-top: solid $border;
+    scrollbar-size: 1 1;
+}
+#storage-usage:focus, #storage-logs:focus-within { border-top: solid $primary; }
+#storage-options {
+    padding: 0;
+    border: none;
+    scrollbar-size: 1 1;
+}
