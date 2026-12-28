@@ -36,6 +36,7 @@ from .constants import SESSIONS_MODULE
 from .goal_handoff import RunningGoal
 from .handoff import Handoff
 from .lifecycle import SessionLifecycle
+from .model_probe import Support, inspect_model
 from .quota_events import (
     QuotaFailure,
     QuotaLogReader,
@@ -941,34 +942,14 @@ def can_resume(binary: str, env: dict[str, str], failure: QuotaFailure) -> bool:
     return False
 
 
+def resume_model_support(binary: str, env: dict[str, str], model: str, effort: str | None) -> Support:
+    return inspect_model(probe_session, binary, env, model, effort)
+
+
 def supports_resume_model(binary: str, env: dict[str, str], model: str, effort: str | None) -> bool:
     """Persistent needs positive evidence. Other efforts retain native fallback."""
-    unknown = effort != "persistent"
-    try:
-        with probe_session(binary, env, 5, quiet=True) as request:
-            if request is None:
-                return unknown
-            params: dict = {"limit": 100, "includeHidden": True}
-            for number in range(2, 12):
-                result = request(number, "model/list", params)
-                catalog = result.get("data")
-                if not isinstance(catalog, list) or not catalog:
-                    return unknown
-                for item in catalog:
-                    if not isinstance(item, dict) or item.get("model") != model:
-                        continue
-                    efforts = item.get("supportedReasoningEfforts")
-                    return effort is None or (unknown and not isinstance(efforts, list)) or any(
-                        isinstance(option, dict) and option.get("reasoningEffort") == effort
-                        for option in (efforts if isinstance(efforts, list) else [])
-                    )
-                cursor = result.get("nextCursor")
-                if not cursor:
-                    return False
-                params["cursor"] = cursor
-    except (OSError, WebSocketException):
-        pass
-    return unknown
+    status = resume_model_support(binary, env, model, effort)
+    return status is Support.YES if effort == "persistent" else status is not Support.NO
 
 
 def read_status_reset(binary: str, env: dict[str, str], *, workspace: bool = True) -> int | None:
