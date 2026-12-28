@@ -136,6 +136,10 @@ def build_parser() -> argparse.ArgumentParser:
     from types import SimpleNamespace
 
     from codex_auto.history_cli import register
+
+    from . import storage_cli
+
+    storage_cli.register(sub)
     register(sub, SimpleNamespace(**globals()))
 
     # list
@@ -307,6 +311,12 @@ def session_changes(*, preview: bool = False, wait: float = 0):
 def parse_command(argv: list[str] | None = None) -> argparse.Namespace:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "storage_command", False):
+        if args.codex_home is not None:
+            parser.error("存储分析覆盖受管 Home，日志库请用 vacuum-logs --home NAME")
+        if args.command == "vacuum-logs" and args.execute != (args.expect is not None):
+            parser.error("压缩必须同时指定 -e 和 --expect TOKEN")
+        return args
     if getattr(args, "history_command", False):
         args.history_selected = args.codex_home is not None
         if not args.history_selected:
@@ -356,6 +366,8 @@ def run_command(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     try:
         args = parse_command(argv)
+        if getattr(args, "storage_command", False):
+            return args.func(args)
         # Collect history statistics and check large images outside the global
         # mutation lock. Each actual write revalidates under its own locks.
         if getattr(args, "history_command", False) or args.func is cmd_vacuum:
