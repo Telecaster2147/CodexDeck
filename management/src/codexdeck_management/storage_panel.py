@@ -33,6 +33,10 @@ class StoragePanel(StorageActions, Vertical):
         self.set_class(event.size.width >= 96, "wide")
 
     def update_state(self, state: str, detail: str = "") -> None:
+        # Starting a task hides both the breakdown and the log list. Keep
+        # shortcuts routed through F4 even when the task finishes off-screen.
+        if state in {"scan", "write"} and self.has_focus_within:
+            self.screen.set_focus(self.query_one("#storage-scan"))
         self.state, self.detail = state, detail
         self.apply_language("en" if self.en else "zh")
 

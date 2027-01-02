@@ -38,6 +38,8 @@ class PlanScreen(ModalScreen[str]):
     BINDINGS = [
         Binding("escape", "cancel", "返回", show=False),
         Binding("r", "retry", "重新预览", show=False),
+        Binding("pageup", "page_plan(-1)", "Page up", show=False),
+        Binding("pagedown", "page_plan(1)", "Page down", show=False),
     ]
 
     def __init__(self, plans: list[dict], phrase: str, *, lang: str | None = None):
@@ -66,6 +68,13 @@ class PlanScreen(ModalScreen[str]):
 
     def action_retry(self) -> None:
         self.dismiss("retry")
+
+    def action_page_plan(self, direction: int) -> None:
+        body = self.query_one("#plan-body", VerticalScroll)
+        if direction < 0:
+            body.scroll_page_up(animate=False)
+        else:
+            body.scroll_page_down(animate=False)
 
     def compose(self) -> ComposeResult:
         lang = self._lang()
@@ -107,6 +116,11 @@ class PlanScreen(ModalScreen[str]):
             with Horizontal(id="plan-header"):
                 yield Static(strings["plan_title"], classes="plan-title")
                 yield Static(badge_label, id="plan-badge", classes=badge_class, markup=False)
+            yield Static(
+                "PgUp/PgDn scroll · Tab to buttons · Enter"
+                if lang == "en" else "PgUp/PgDn 翻页 · Tab 选按钮 · Enter 确定",
+                id="plan-keys",
+            )
             with VerticalScroll(id="plan-body"):
                 yield Static(summary_text, id="plan-summary")
                 tips = next_steps(self.plans, lang)

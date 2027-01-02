@@ -7,6 +7,42 @@ from codexdeck_management import maintenance
 from codexdeck_management.maintenance import MaintenancePage
 
 
+def test_dashboard_tools_keyboard_return_and_preview(tmp_path, monkeypatch):
+    from codexdeck.models import MonitorSnapshot
+    from test_dashboard import Engine, _setup_sandbox
+
+    from codexdeck_management.dashboard import Dashboard
+
+    _setup_sandbox(tmp_path, monkeypatch)
+    previews = []
+    monkeypatch.setattr(
+        maintenance, "present_plans", lambda _w, steps, *_a, **_kw: previews.append(steps)
+    )
+
+    async def check():
+        app = Dashboard(Engine(), MonitorSnapshot("", 2.0, []), sampling=False)
+        async with app.run_test(size=(50, 20)) as pilot:
+            await pilot.press("f4")
+            page = app.query_one(MaintenancePage)
+            for key, tab in (("c", "config"), ("d", "storage")):
+                await pilot.press(key)
+                assert page.active_tab == tab
+                await pilot.press("escape")
+                assert page.active_tab == "tools"
+                assert app.focused.id == "maintenance-home"
+            await pilot.press("tab", "tab", "space", "p")
+            assert previews.pop() == [{"op": "clean", "home": None}]
+            await pilot.press("tab", "tab")
+            assert app.focused.id == "maint-prune-mode"
+            await pilot.press("enter", "down", "enter", "o")
+            assert previews.pop() == [{"op": "prune-reviews", "home": None}]
+            await pilot.press("tab", "tab", "space", "p")
+            assert [step["op"] for step in previews.pop()] == ["clean", "vacuum"]
+            assert not previews
+
+    asyncio.run(check())
+
+
 def test_single_tool_and_explicit_combo_scope(monkeypatch, request):
     primary, other = request.getfixturevalue("sandbox")
     requests = []

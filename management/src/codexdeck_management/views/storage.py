@@ -26,7 +26,8 @@ MESSAGES = {
     "write": ("正在压缩单个日志库", "Compacting one log database"),
     "busy": ("任务忙，请稍后重试", "Busy. Try again later."),
     "empty": ("未发现日志库", "No log databases found"),
-    "ready": ("选中可压缩的日志库 · Enter 预览", "Enter to review eligible log databases"),
+    "ready": ("Tab 到日志库 · ↑↓ 选择 · Enter 预览压缩",
+              "Tab to logs · ↑↓ select · Enter to review"),
     "done": ("已压缩 · 净回收", "Compacted · Net savings"),
     "blocked": ("未完成，请重新分析", "Incomplete. Scan again."),
 }

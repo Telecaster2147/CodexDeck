@@ -107,6 +107,35 @@ def test_storage_selection_and_confirmation(backend, changed):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_keyboard_storage_rescan_and_compaction_keep_focus(backend, lang):
+    async def run():
+        app = Harness()
+        app.language = lang
+        async with app.run_test(size=(50, 20)) as pilot:
+            panel = app.query_one(StoragePanel)
+            await pilot.press("d", "r")
+            for key, state in (("r", "ready"), ("enter", "done")):
+                await wait_for(panel, pilot, "ready")
+                assert app.focused.id == "storage-scan"
+                await pilot.press("tab", "tab")
+                assert app.focused.id == "storage-options"
+                if key == "enter":
+                    await pilot.press("down", "enter")
+                    assert isinstance(app.screen, ChoiceDialog)
+                    backend.execute.assert_not_called()
+                    await pilot.press("tab")
+                    assert app.focused.id == "storage-confirm"
+                await pilot.press(key)
+                await wait_for(panel, pilot, state)
+                assert app.focused.id == "storage-scan"
+            backend.execute.assert_called_once_with("second", "key")
+            await pilot.press("escape")
+            assert app.focused.id == "maintenance-home"
+
+    asyncio.run(run())
+
+
 def test_storage_cancel_scoped_to_maintenance(backend, tmp_path, monkeypatch):
     from codexdeck.models import MonitorSnapshot
     from test_dashboard import Engine, _setup_sandbox

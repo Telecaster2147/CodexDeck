@@ -575,7 +575,11 @@ PlanScreen.narrow #plan-dialog {
 
 #plan-header {
     height: 1;
-    margin-bottom: 1;
+}
+
+#plan-keys {
+    color: $text-muted;
+    height: 1;
 }
 
 .plan-title {

@@ -50,8 +50,8 @@ _COMPACT_SCOPE_HINT = {
     "en": "r Rescan · o Focused · p Selected",
 }
 _COMPACT_COMBO_HINT = {
-    "zh": "[ ] 可批量勾选 · · 仅单步预览",
-    "en": "[ ] Batch · · Single-step only",
+    "zh": "Tab 切换 · 空格勾选 · 圆点项仅单步",
+    "en": "Tab move · Space check · Dot = single only",
 }
 
 
@@ -492,7 +492,8 @@ class MaintenancePage(Vertical):
             return
         try:
             home = self.query_one("#maintenance-home")
-            if home.is_on_screen and not home.disabled:
+            # The last rendered frame may still show Config or Storage.
+            if self.display and not home.disabled:
                 home.focus()
         except NoMatches:
             pass
