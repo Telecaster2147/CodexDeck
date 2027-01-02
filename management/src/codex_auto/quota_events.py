@@ -17,6 +17,7 @@ from codexdeck_management.session.store import find_history_dbs
 
 from .execution_state import ExecutionState, selection
 from .goal_handoff import QuotaPause
+from .interrupted_tools import InterruptedTools
 from .storage import latest_log_db, log_sequence
 
 if TYPE_CHECKING:
@@ -338,7 +339,28 @@ class TurnEvents(ExecutionState):
         self.rotating = False
         self.withhold = False
 
+        self.tools = InterruptedTools()
+        self.warn_interaction = False
+
+    @property
+    def pending_interaction(self):
+        return self.tools.pending()
+
+    def turn_metadata(self, turn: dict, *, new: bool):
+        super().turn_metadata(turn, new=new)
+        if new:
+            self.tools = InterruptedTools()
+        items = turn.get("items")
+        if isinstance(items, list):
+            for item in items:
+                self.tools.item(item)
+
     def _failure(self, *args, **kwargs):
+        if self.pending_interaction and not self.observe_only:
+            self.rotating = self.withhold = False
+            self.warn_interaction = not self.tools.warned
+            self.tools.warned = True
+            return None
         return QuotaFailure(
             *args, **kwargs, model=self.model, effort=self.effort,
             sleeping=self.sleeping, root_turn_id=self.root_turn_id,
@@ -361,6 +383,7 @@ class TurnEvents(ExecutionState):
                     self.active = (thread_id, self.open_threads[thread_id])
                     self.running_turn = self.user_interrupt = None
                     self.last_turn = None
+                    self.tools = InterruptedTools()
                     self.gateway_blocked = self.goal_limited = False
                     super().__init__()
                 if method == "thread/goal/set":
@@ -397,13 +420,18 @@ class TurnEvents(ExecutionState):
             self.requests[request_id] = (method, thread_id, self.selection)
 
     def server(self, message: dict, observed: datetime) -> QuotaFailure | None:
-        self.withhold = False
+        self.withhold = self.warn_interaction = False
         method = message.get("method")
         params = message.get("params")
         rolling = method == "account/rateLimits/updated" and isinstance(params, dict)
         notification_stop = rolling and _workspace_hard_stop(params.get("rateLimits"))
         if self.rotating:
             self.withhold = notification_stop
+            return None
+        if self.active and isinstance(params, dict) and params.get("threadId") == self.active[0]:
+            self.tools.observe(method, params, message.get("id"), self.running_turn)
+        # Requests in opposite directions may legally reuse a JSON-RPC ID.
+        if method is not None and "id" in message:
             return None
         result = message.get("result")
         request, owner, sequence = self.requests.pop(message.get("id"), (None, None, 0))
@@ -444,6 +472,7 @@ class TurnEvents(ExecutionState):
                             super().__init__()
                             self.running_turn = self.user_interrupt = None
                             self.last_turn = None
+                            self.tools = InterruptedTools()
                             self.gateway_blocked = self.goal_limited = False
                         self.active = (tid, Path(cwd))
                         self.observe_permissions(result, snapshot=True)

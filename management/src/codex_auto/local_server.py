@@ -542,6 +542,7 @@ class LocalServer:
                         previous_thread = events.active
                         gateway_blocked = events.gateway_blocked
                         failure = events.server(message, datetime.now())
+                        warn_interaction = events.warn_interaction
                         if failure and failure.effort == "persistent" and failure.interrupted_turn:
                             self.failed_turn = (failure.thread_id, failure.interrupted_turn)
                         if self.failed_turn and message.get("method") == "turn/completed":
@@ -598,7 +599,6 @@ class LocalServer:
                         if (self.reconnecting or self.goal.coordinator) and self.goal.rejected:
                             continue
                         if self.resume_thread and self.env.get("CODEX_HOME"):
-                            home = Path(self.env["CODEX_HOME"])
                             if self.goal.resumed and not was_resumed:
                                 log_note(home, f"自动续接已打开原会话 · 会话={self.resume_thread}")
                             if request and not events.rotating:
@@ -632,6 +632,10 @@ class LocalServer:
                     # from opening a recovery prompt while the wrapper reads status.
                     if not self.rotate or not (events.withhold or (events.rotating and self.recoverable)):
                         try:
+                            if warn_interaction:
+                                reason = "当前工具调用或审批未确认，已暂停自动轮换。请核对执行结果后手动继续。"
+                                log_note(home, reason)
+                                connection.send(json.dumps({"method": "warning", "params": {"message": reason}}))
                             if release is not None:
                                 connection.send(json.dumps(release))
                             if reply is message:
@@ -676,6 +680,7 @@ class LocalServer:
                 with lock:
                     if (
                         stopped.is_set() or events.rotating or events.active != active
+                        or events.pending_interaction
                         or events.gateway_blocked or events.typed_terminal_errors != typed_errors
                         or events.running_turn != turn or events.goal_thread != goal
                         or (turn is not None and events.user_interrupt == turn)

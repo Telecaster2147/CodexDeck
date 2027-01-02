@@ -329,6 +329,7 @@ def _run_session(
         if frontend.returncode and (events := getattr(bridge, "last_events", None)):
             if (
                 events.active and events.last_turn and events.user_interrupt != events.last_turn
+                and not getattr(events, "pending_interaction", False)
                 and not getattr(events, "gateway_blocked", False)
                 and (
                     not getattr(events, "typed_terminal_errors", False)

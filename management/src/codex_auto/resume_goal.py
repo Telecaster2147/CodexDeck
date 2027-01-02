@@ -131,6 +131,13 @@ class ResumeGoal:
                 "params": {"threadId": active}}
 
     def server(self, message: dict) -> tuple[dict | None, dict | None]:
+        if "method" in message and "id" in message:
+            # An inbound request cannot acknowledge our resume, even with the same ID.
+            params = message.get("params")
+            if isinstance(params, dict) and params.get("threadId") == self.thread_id:
+                self.interrupted_turn = None
+                self.idle = False
+            return message, None
         result = self._receive(message)
         gate = self.coordinator
         if gate and gate.claimed:
