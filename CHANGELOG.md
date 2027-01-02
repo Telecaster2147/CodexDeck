@@ -10,11 +10,12 @@ See the [documentation index](docs/README.md#版本说明--releases) for release
 - 修复在同一窗口切回另一主会话时，Auto 可能丢失该会话的审批设置、推理模式和未完成工具状态的问题。
 - 修复普通续跑和 Goal 恢复在工作目录或审批权限变化后仍可能自动执行的问题。普通模式与 Persistent 都会复核已知权限。
 - 修复 TCP 采样超时后重复使用旧数据，导致误报网络停滞的问题。
-- 修复缓存、推理和上下文 token 数为零时显示错误，以及将累计用量当作当前上下文预测压缩的问题。
+- 修复缓存、推理和上下文 token 数为零时显示错误，以及将累计用量当作当前上下文预测压缩的问题。F1 时间线在统计范围不一致时也不会再显示误导性的剩余量。
 
 ### 改进
 
 - 额度中断时，如果 MCP 调用尚无最终结果，或仍有待确认的审批与输入，Auto 会提示并暂停轮换。请在原窗口核对操作结果，再决定是否继续。
+- 在 Codex CLI 0.177.4 的原窗口重连时，Auto 能识别默认工作区权限标识的两种写法，避免因标识变化而中断普通续跑。
 - 原生删除通知早于数据库提交时，Auto 会短暂重查。恢复列表翻页时重新核对同步开关和共享范围，保留原始游标。
 - TCP 数据过期时保留最近的连接信息，当前状态显示为未知。只有连续两次有效异常采样且近期没有可信进展，才会确认停滞。
 
@@ -30,11 +31,12 @@ See the [documentation index](docs/README.md#版本说明--releases) for release
 - Switching back to a main thread in the same window now retains its approval settings, reasoning mode and unresolved tool actions.
 - Fixed automatic continuations and Goal restarts that could proceed after the working directory or approval settings changed. Ordinary and Persistent recovery both verify known permissions.
 - Fixed false network stalls when TCP collection timed out and reused an earlier sample.
-- Preserved zero counts for cached, reasoning and context tokens. Compaction estimates no longer use cumulative usage as current context.
+- Preserved zero counts for cached, reasoning and context tokens. Compaction estimates no longer use cumulative usage as current context. The F1 timeline omits the remaining count when the scopes differ.
 
 ### Improved
 
 - If quota runs out while an MCP call lacks a final result or an approval or input request is pending, Auto warns you and pauses rotation. Check the outcome in the original window before continuing.
+- Auto recognizes both representations of the default workspace profile when reconnecting the original Codex CLI 0.177.4 window. This preserves ordinary continuation when the effective settings match.
 - Auto retries briefly when a native delete notification arrives before the database commit. Each picker page rechecks sync settings and sharing scope while keeping its original cursor.
 - When TCP data goes stale, the last connections stay visible with an unknown current status. Confirming a stall requires two consecutive fresh abnormal samples without recent trusted progress.
 

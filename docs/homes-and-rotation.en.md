@@ -201,6 +201,8 @@ Persistent selects a reasoning mode. A Goal stores the objective. You can use bo
 
 Before continuing an ordinary or Persistent turn or reactivating a Goal, Auto checks the thread, working directory and known permissions. These include the approval policy, reviewer, sandbox and permission profile. Auto will not continue automatically if the target omits a known field, reports a conflict or changes permissions during preparation. Older protocols may omit source fields, which cannot be compared. Persistent also checks the model and reasoning effort. If no compatible Home is available, review the session manually.
 
+Codex CLI 0.177.4 can report a null profile at startup and `:workspace` on resume. Auto accepts this difference only on ordinary reconnects in the original window with the same default workspace sandbox, `on-request` policy and `user` reviewer. Extra writable roots, network access or a different approval setting prevent this exception.
+
 An unresolved MCP call, pending approval, input request or unconfirmed permission change pauses automatic rotation. Check the outcome in the original window before continuing to avoid submitting an action twice. After you switch between open main threads, background receipts update only their own thread.
 
 Windows sharing an Auto state directory claim each interrupted thread and turn once. The destination must be idle with the same latest turn. Native recovery and user interruption prevent another start. Check the thread before retrying if a receipt is missing.

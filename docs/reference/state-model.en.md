@@ -19,6 +19,8 @@ attention priority, observation quality, and supporting evidence.
 Keepalive, token usage, model configuration, an older failure, or one isolated TCP flow does not become
 the current lifecycle phase.
 
+The F1 timeline retains known context counts and limits. A historical summary without the original scope cannot provide a remaining token count.
+
 Explicit zeros for cached, reasoning and context tokens are preserved. Legacy names are used only
 when the primary field is absent. A compaction estimate needs a current context count comparable
 to the threshold. Cumulative usage cannot supply it. With `body_after_prefix` or an unknown scope,
