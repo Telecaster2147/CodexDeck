@@ -21,6 +21,7 @@ from .live_catalog import (
     subdirectories,
     watched_directories,
 )
+from .live_deleted import recheck
 from .live_evidence import _snapshot
 from .live_index import reconcile
 from .live_pending import Receipts, unreferenced
@@ -104,6 +105,7 @@ def synchronize(home: Path, ids=None, *, broadcast=False, force=False):
             return 0, 0
 
         files, stamps, directories = inventory(home, ids)
+        recheck(home, peers, files, ids)
         eligible = files.keys() if ids is None else ids & files.keys()
         conflicts = {tid for tid in eligible if len(files[tid]) != 1}
         histories = {h: thread_names.history(h) for h in peers}

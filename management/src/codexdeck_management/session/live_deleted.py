@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+import time
 from contextlib import closing
 from uuid import UUID
 
@@ -12,7 +14,10 @@ from codex_auto.storage import write_auto_config
 from .catalog import library_key
 from .guards import digest, identity
 from .live_catalog import inventory, shared_homes
-from .store import local_state_db, open_sqlite_ro
+from .store import local_state_db
+
+_LIMIT = 512
+_LIFETIME = 30 * 86400
 
 
 def _path(home):
@@ -22,11 +27,38 @@ def _path(home):
 def _read(home):
     try:
         values = json.loads(_path(home).read_bytes())
-        if isinstance(values, list):
-            return {str(UUID(v)) for v in values if isinstance(v, str)}
+        now = time.time()
+        if isinstance(values, dict) and len(values) <= _LIMIT:
+            return {tid: row for tid, row in values.items()
+                    if str(UUID(tid)) == tid and isinstance(row, list) and len(row) == 2
+                    and isinstance(row[0], str) and type(row[1]) is int
+                    and 0 <= now - row[1] < _LIFETIME}
     except (ValueError, OSError):
         pass
-    return set()
+    # Old lists do not identify a source. They cannot prove a current deletion.
+    return {}
+
+
+def _save(home, records):
+    recent = sorted(records, key=lambda tid: records[tid][1])[-_LIMIT:]
+    write_auto_config(_path(home), {tid: records[tid] for tid in recent})
+
+
+def _present(db, ids):
+    if not ids:
+        return set()
+    # Never wait for a SQLite writer on the native response path.
+    uri = db.absolute().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=0)) as conn:
+        found = set()
+        ordered = tuple(ids)
+        for start in range(0, len(ordered), _LIMIT):
+            batch = ordered[start:start + _LIMIT]
+            marks = ",".join("?" for _ in batch)
+            found.update(row[0] for row in conn.execute(
+                f"SELECT id FROM threads WHERE id IN ({marks})", batch,
+            ))
+        return found
 
 
 def source_key(home):
@@ -46,20 +78,52 @@ def confirm(home, ids, source=None):
         if (not source or not shared_homes(home) or not (db := local_state_db(home))
                 or source_key(home) != source):
             return set()
+        records = _read(home)
         files, _, _ = inventory(home, ids)
-        with closing(open_sqlite_ro(db)) as conn:
-            removed = {tid for tid in ids - files.keys()
-                       if not conn.execute("SELECT 1 FROM threads WHERE id=?", (tid,)).fetchone()}
+        # Repeated notifications must not extend or re-arm an old deletion.
+        remaining = ids - records.keys()
+        removed = remaining - files.keys() - _present(db, remaining)
         if source_key(home) != source:
             return set()
         if removed:
-            write_auto_config(_path(home), sorted(_read(home) | removed))
-        return ids - removed
+            records.update({tid: [source, int(time.time())] for tid in removed})
+            _save(home, records)
+        return remaining - removed
 
 
-def hidden(home):
-    """A restored file takes precedence over any previous notification."""
-    if not shared_homes(home) or not (removed := _read(home)):
+def recheck(home, peers, files, ids=None):
+    """Revoke obsolete marks under the session lock, including on ordinary sync."""
+    records = _read(home)
+    active = {tid for tid, row in records.items() if row[0] and (ids is None or tid in ids)}
+    if not active:
         return set()
-    files, _, _ = inventory(home, removed)
-    return removed - files.keys()
+    sources = {source_key(peer): peer for peer in peers}
+    hidden = set()
+    uncertain = set()
+    for key in {records[tid][0] for tid in active}:
+        if (peer := sources.get(key)) and (db := local_state_db(peer)):
+            missing = {tid for tid in active if tid not in files and records[tid][0] == key}
+            try:
+                absent = missing - _present(db, missing)
+            except sqlite3.Error:
+                uncertain.update(missing)
+                continue
+            if key == source_key(peer):
+                hidden.update(absent)
+    if obsolete := active - hidden - uncertain:
+        for tid in obsolete:
+            records[tid][0] = ""
+        _save(home, records)
+    return hidden
+
+
+def hidden(home, ids=None):
+    from ..sessions import session_changes
+
+    if not any(row[0] and (ids is None or tid in ids) for tid, row in _read(home).items()):
+        return set()
+    with session_changes():
+        if not (peers := shared_homes(home)):
+            return set()
+        files, _, _ = inventory(home, ids)
+        return recheck(home, peers, files, ids)

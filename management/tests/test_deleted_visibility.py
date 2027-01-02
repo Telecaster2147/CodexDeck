@@ -1,5 +1,6 @@
 """Only current, confirmed native deletions may hide stale replica rows."""
 
+import json
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -68,3 +69,73 @@ def test_replaced_source_does_not_inherit_a_queued_delete(missing):
     db.write_bytes(backup.read_bytes())
     assert not live_deleted.confirm(source, {MAIN}, token)
     assert not session_sync.hidden(target)
+
+
+@pytest.fixture
+def confirmed(missing):
+    source, target, path, content = missing
+    row = remove_row(source)
+    session_sync.deleted(source, MAIN)
+    await_hidden(target)
+    return source, target, path, content, row
+
+
+def test_restored_rollout_permanently_revokes_deletion(confirmed):
+    _, target, path, content, _ = confirmed
+    path.write_bytes(content)
+    assert MAIN not in session_sync.hidden(target)
+    path.unlink()
+    assert MAIN not in session_sync.hidden(target)
+
+
+def test_restored_source_row_alone_revokes_deletion(confirmed):
+    source, target, _, _, row = confirmed
+    with closing(sqlite3.connect(source / "state_5.sqlite")) as db, db:
+        db.execute("INSERT INTO threads VALUES(?,?,?,?,?,?,?,?)", row)
+    assert MAIN not in session_sync.hidden(target)
+    remove_row(source)
+    assert MAIN not in session_sync.hidden(target)
+
+
+def test_sync_observing_restored_file_cancels_even_a_repeated_notification(confirmed):
+    from codexdeck_management.session.live_deleted import confirm
+
+    source, target, path, content, _ = confirmed
+    path.write_bytes(content)
+    assert session_sync.refresh(target)
+    path.unlink()
+    confirm(source, {MAIN})
+    assert MAIN not in session_sync.hidden(target)
+
+
+def test_changed_source_invalidates_existing_confirmation(confirmed):
+    source, target, *_ = confirmed
+    db = source / "state_5.sqlite"
+    backup = source / "backup"
+    db.rename(backup)
+    db.write_bytes(backup.read_bytes())
+    assert not session_sync.hidden(target)
+    backup.replace(db)
+    assert not session_sync.hidden(target)
+
+
+def test_legacy_expired_or_untrusted_marks_cannot_hide_rows(confirmed):
+    from codexdeck_management.session import live_deleted
+
+    source, target, *_ = confirmed
+    path = live_deleted._path(source)
+    content = path.read_text()
+    assert str(source) not in content and "demo" not in content
+    assert path.stat().st_mode & 0o077 == 0
+    key, stamp = json.loads(content)[MAIN]
+    for data in ([MAIN], {MAIN: [key, 0]}, {MAIN: [key, stamp + 3600]}, {MAIN: None}):
+        path.write_text(json.dumps(data))
+        assert not session_sync.hidden(target)
+
+
+def test_busy_source_is_not_proof_of_deletion_or_restoration(confirmed):
+    source, target, *_ = confirmed
+    with closing(sqlite3.connect(source / "state_5.sqlite")) as db:
+        db.execute("BEGIN EXCLUSIVE")
+        assert not session_sync.hidden(target)
+    assert MAIN in session_sync.hidden(target)
