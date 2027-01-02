@@ -141,6 +141,7 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
         self._filter_refresh_pending = False
         self._checked: set[str] = set()
         self._expanded_roots: set[str] = set()
+        self._unfiltered_roots = self._expanded_roots
         self._branch_roots: set[str] = set()
         self._parent_by_key: dict[str, str] = {}
         self._current: Entry | None = None
@@ -303,6 +304,7 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
         valid_keys = {item.key for item in library.entries}
         self._checked.intersection_update(valid_keys)
         self._expanded_roots.intersection_update(valid_keys)
+        self._unfiltered_roots.intersection_update(valid_keys)
         self._details = None
         self._details_lang = ""
         self._detail_summary = ""
@@ -391,8 +393,12 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
             return
         table = self.query_one(DataTable)
         target_key = self._current.key if self._current else None
+        previous = self._drawn_filters
         self._drawn_filters = self._filter_scope()
         home, cat_key, workspace = self._drawn_filters
+        new_filter = previous != self._drawn_filters
+        if new_filter:
+            self._expanded_roots = self._unfiltered_roots.copy() if workspace else self._unfiltered_roots
         all_in_home = [
             item
             for item in self._library.entries
@@ -422,8 +428,10 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
                 if workspace and not root_match and not matched_desc:
                     continue
                 shown_desc = matched_desc if (workspace and matched_desc) else descendants
-                auto_expand = bool(workspace and matched_desc)
-                is_expanded = bool(shown_desc) and (auto_expand or root.key in self._expanded_roots)
+                # Auto-expand once per search so manual folding survives redraws.
+                if new_filter and workspace and matched_desc:
+                    self._expanded_roots.add(root.key)
+                is_expanded = bool(shown_desc) and root.key in self._expanded_roots
 
                 visible_items[root.key] = root
                 for child, _ in shown_desc:
@@ -587,6 +595,12 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
             else:
                 self._current = None
 
+        area = self.query_one("#library-area")
+        if area.has_class("show-details") and self._details != self._current:
+            if self.query_one("#library-inspector").has_focus_within:
+                self.action_show_library()
+            else:
+                area.remove_class("show-details")
         self._rendered_checked = self._checked.copy()
         self._marks()
         if self._is_wide() and self._current is not None and not self._details_match(self._current):
@@ -692,7 +706,7 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
 
     @on(Input.Submitted, "#library-workspace")
     def search_submitted(self) -> None:
-        self.query_one(DataTable).focus()
+        self.action_show_library()
 
     @on(DataTable.RowHighlighted, "#library-table")
     def highlighted(self, event: DataTable.RowHighlighted) -> None:

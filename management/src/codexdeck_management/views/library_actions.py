@@ -30,26 +30,28 @@ class LibraryActionsMixin:
         return True
 
     def action_show_library(self) -> None:
-        focused = self.app.focused
         area = self.query_one("#library-area")
-        if isinstance(focused, Input):
-            self.query_one(DataTable).focus()
-            return
         if "show-details" in area.classes:
             area.remove_class("show-details")
         self.query_one(DataTable).focus()
 
     def action_focus_search(self) -> None:
+        self.query_one("#library-area").remove_class("show-details")
         self.query_one("#library-workspace", Input).focus()
 
+    def _reading_detail(self) -> bool:
+        return self.query_one("#library-area").has_class("show-details") or self.query_one(
+            "#library-inspector"
+        ).has_focus_within
+
     def action_cursor_down(self) -> None:
-        if self.app.focused is self.query_one("#library-inspector-scroll"):
+        if self._reading_detail():
             self.query_one("#library-inspector-scroll", VerticalScroll).scroll_down(animate=False)
             return
         self.query_one(DataTable).action_cursor_down()
 
     def action_cursor_up(self) -> None:
-        if self.app.focused is self.query_one("#library-inspector-scroll"):
+        if self._reading_detail():
             self.query_one("#library-inspector-scroll", VerticalScroll).scroll_up(animate=False)
             return
         self.query_one(DataTable).action_cursor_up()
@@ -164,6 +166,8 @@ class LibraryActionsMixin:
             if idx >= 0 and idx + 1 < len(self._displayed_keys):
                 next_key = self._displayed_keys[idx + 1]
                 if self._parent_by_key.get(next_key) == root_key:
+                    if self.query_one("#library-area").has_class("show-details"):
+                        self.action_show_library()
                     self.query_one(DataTable).move_cursor(row=idx + 1, scroll=True)
 
     def action_collapse_branch(self) -> None:

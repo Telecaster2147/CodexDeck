@@ -252,7 +252,7 @@ class LibraryChromeMixin:
         )
         for cb_id, label in (
             ("#library-subagents", "Include subagents" if en else "含子代理"),
-            ("#library-this-tree", "Selected tree only" if en else "仅当前选中树"),
+            ("#library-this-tree", "Cursor tree only" if en else "仅光标所在树"),
         ):
             cb = self.query_one(cb_id, Checkbox)
             cb.label = label
@@ -304,7 +304,7 @@ class LibraryChromeMixin:
                 ("Space", "Mark" if en else "选中", "space"),
                 ("a", "Visible" if en else "可见", "a"),
                 ("A", "All" if en else "全选", "A"),
-                ("p", "Prune" if en else "预览清理", "p"),
+                ("p", "Preview" if en else "预览清理", "p"),
                 ("/", "Filter" if en else "筛选", "slash"),
                 ("?", "Help" if en else "帮助", "question_mark"),
             )
@@ -312,7 +312,7 @@ class LibraryChromeMixin:
             return (
                 ("Space", "Mark" if en else "选中", "space"),
                 ("e", "Branch" if en else "子代理", "e"),
-                ("E", "All" if en else "全展开", "E"),
+                ("E", "All branches" if en else "全部展开/收起", "E"),
                 ("p", "Preview" if en else "预览", "p"),
                 ("/", "Filter" if en else "筛选", "slash"),
                 ("y", "Copy ID" if en else "复制ID", "y"),

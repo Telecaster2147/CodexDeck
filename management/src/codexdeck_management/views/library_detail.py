@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from rich.text import Text
-from textual.widgets import Button, Select, Static
+from textual.widgets import Button, DataTable, Select, Static
 
 from ..library_data import Entry
 
@@ -252,14 +252,12 @@ class LibraryDetailMixin:
         item: Entry,
         *,
         seq: int | None = None,
-        focus_inspector: bool | None = None,
+        focus_inspector: bool = True,
     ) -> None:
         self._cancel_auto_preview()
         if seq is None:
             self._preview_seq += 1
             seq = self._preview_seq
-        if focus_inspector is None:
-            focus_inspector = not self._is_wide()
         self._in_flight = (item.key, self._lang, seq)
         home = self._selected_home() or item.home
         self._fetch_detail(item, home, self._lang, seq, focus_inspector)
@@ -385,9 +383,10 @@ class LibraryDetailMixin:
         self.query_one("#library-copy-id", Button).disabled = False
         self.query_one("#library-copy-resume", Button).disabled = item.path is None or not self._command
         area = self.query_one("#library-area")
-        if focus_inspector:
-            area.add_class("show-details")
-            if self.display:
-                self.query_one("#library-copy-id", Button).focus()
+        if focus_inspector and self.display and self.app.focused is self.query_one(DataTable):
+            area.set_class(not self._is_wide(), "show-details")
+            scroll = self.query_one("#library-inspector-scroll")
+            scroll.scroll_home(animate=False)
+            scroll.focus()
         elif self._is_wide():
             area.remove_class("show-details")
