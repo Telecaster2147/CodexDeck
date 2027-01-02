@@ -41,6 +41,7 @@ Browse CodexDeck documentation by workflow and topic. Every core page is availab
 
 | 版本 / Release | 简体中文 | English |
 | --- | --- | --- |
+| 1.3.3 更新日志 / Changelog | [变更记录](../CHANGELOG.md#133) | [Changelog](../CHANGELOG.md#133) |
 | 1.3.2 更新日志 / Changelog | [变更记录](../CHANGELOG.md#132) | [Changelog](../CHANGELOG.md#132) |
 | 1.3.1 更新日志 / Changelog | [变更记录](../CHANGELOG.md#131) | [Changelog](../CHANGELOG.md#131) |
 | 1.3.0 更新日志 / Changelog | [变更记录](../CHANGELOG.md#130) | [Changelog](../CHANGELOG.md#130) |

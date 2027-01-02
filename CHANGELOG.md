@@ -2,6 +2,50 @@
 
 See the [documentation index](docs/README.md#版本说明--releases) for release notes.
 
+## 1.3.3
+
+### 新增
+
+- F1 按 `i` 查看高亮行的长标题、状态、模式和来源信息，按 `Esc` 关闭。
+- F2 新增八个快捷键。`b` 浏览组，`+` 建组，`a` 启用浏览组，`e` 编辑，`m` 加入或退出，`M` 选择其他组加入，`y` 复制路径，`l` 切换列表和详情。
+
+### 改进
+
+- 按 `?` 查看中英文快捷键帮助。弹窗支持 `Tab` 和 `Shift+Tab` 双向移动焦点，维护预览在输入确认词时也能用 `PgUp/PgDn` 翻页。
+- 从 `Ctrl+P` 命令面板可直接浏览轮换组、搜索工作区或打开存储分析，无需先访问对应页面。
+
+### 修复
+
+- 修复部分终端中 `Alt+1–4`、`Ctrl+Space` 和大写 `N` 无效，以及宽屏详情无法用回车进入、用 Esc 返回的问题。
+- 修复 F2 组编辑器首次勾选失效、窄屏所属组跳转错误，以及保存设置时焦点意外移动的问题。
+- 修复 F3 搜索后无法收起子代理树、首次搜索丢失焦点，以及滚动详情时误选其他会话的问题。
+- 修复 F4 更换配置来源或隐藏字段后仍可应用旧预览、冲突项遍历不全，以及存储扫描或返回工具页时丢失焦点的问题。
+
+### 升级说明
+
+监控版需要 Python 3.10 或更高版本。完整版需要 Python 3.11 或更高版本，并同时升级两个组件至 1.3.3。升级后重新打开看板。运行中的 Auto 窗口继续使用原版本，新开窗口加载新版。
+
+### Added
+
+- Press `i` in F1 to read the highlighted row’s full title, status, mode and source details. Press `Esc` to close.
+- F2 adds eight shortcuts. Use `b` to browse groups, `+` to create, `a` to activate, `e` to edit, `m` to join or leave, `M` to join another group, `y` to copy the path and `l` to switch between the table and details.
+
+### Improved
+
+- Press `?` for updated English and Chinese help. Navigate dialogs with `Tab` and `Shift+Tab`. Scroll maintenance previews with `PgUp/PgDn` while entering a confirmation phrase.
+- Open group browsing, workspace search and storage analysis directly from the `Ctrl+P` command palette before visiting those pages.
+
+### Fixed
+
+- Restored `Alt+1–4`, `Ctrl+Space` and uppercase `N` in terminals with alternate key encodings. Enter and Esc now open and leave details on wide screens.
+- Fixed initial selection in the F2 group editor, membership navigation on narrow screens and unexpected focus changes when saving settings.
+- Fixed F3 branch folding after searches, initial search focus and accidental selection changes while scrolling session details.
+- F4 now invalidates stale previews after changing a source or hiding a field, cycles through every conflict and retains focus after storage scans and when returning to Tools.
+
+### Upgrading
+
+Monitor requires Python 3.10 or later. Full requires Python 3.11 or later and both packages at 1.3.3. Reopen the dashboard after upgrading. Existing Auto windows keep their original version until restarted.
+
 ## 1.3.2
 
 ### 新增
