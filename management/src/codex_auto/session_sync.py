@@ -54,14 +54,14 @@ def _failed(home, exc):
 
 
 _lock = threading.Lock()
-_jobs: dict[Path, set[str]] = {}
+_jobs: dict[tuple[Path, str, int], set[str]] = {}
 _worker: threading.Thread | None = None
 
 
-def _queue(home, tid):
+def _queue(home, *ids, source="", attempt=0):
     global _worker
     with _lock:
-        _jobs.setdefault(home, set()).add(tid)
+        _jobs.setdefault((home, source, attempt), set()).update(ids)
         if _worker is None or not _worker.is_alive():
             _worker = threading.Thread(target=_drain, name="session-sync", daemon=False)
             _worker.start()
@@ -83,8 +83,12 @@ def notify(home: Path, thread_id: str) -> None:
 
 def deleted(home: Path, thread_id: str) -> None:
     try:
-        _queue(home, "-" + str(UUID(thread_id)))
-    except (ValueError, AttributeError, TypeError):
+        from codexdeck_management.session.live_deleted import source_key
+
+        tid = str(UUID(thread_id))
+        if sync_settings.enabled(auto_directory()) and (source := source_key(home)):
+            _queue(home, tid, source=source)
+    except (*_ERRORS, AttributeError):
         return
 
 
@@ -99,6 +103,28 @@ def hidden(home: Path) -> set[str]:
     return set()
 
 
+def _confirm_deletions(home, ids, source, attempt):
+    try:
+        from codexdeck_management.session.live_deleted import confirm
+
+        if not sync_settings.enabled(auto_directory()):
+            return
+        ids = confirm(home, ids, source)
+    except _ERRORS as exc:
+        if attempt >= 5:
+            _failed(home, exc)
+            return
+    if ids:
+        if attempt < 5:
+            # Give other Homes a turn. Never sleep while holding a maintenance lock.
+            _queue(home, *ids, source=source, attempt=attempt + 1)
+        else:
+            try:
+                log_note(home, "原生删除未确认，保留会话列表记录")
+            except _ERRORS:
+                pass
+
+
 def _drain():
     global _worker
     while True:
@@ -107,21 +133,15 @@ def _drain():
             if not _jobs:
                 _worker = None
                 return
-            home = next(iter(_jobs))
-            ids = _jobs.pop(home)
+            key = next(iter(_jobs))
+            home, source, attempt = key
+            ids = _jobs.pop(key)
+        if source:
+            _confirm_deletions(home, ids, source, attempt)
+            continue
         if "" in ids:
             refresh(home)
             ids.remove("")
-        removed = {key[1:] for key in ids if key.startswith("-")}
-        ids = {key for key in ids if not key.startswith("-")} - removed
-        if removed:
-            try:
-                if sync_settings.enabled(auto_directory()):
-                    from codexdeck_management.session.live_deleted import confirm
-
-                    confirm(home, removed)
-            except _ERRORS as exc:
-                _failed(home, exc)
         if not ids:
             continue
         # Native notifications can precede the rollout or SQLite commit.
