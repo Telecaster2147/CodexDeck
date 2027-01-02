@@ -853,11 +853,12 @@ def _rotate_sessions(real_codex, args, current, group, window, prepared: ExitSta
                     continue
                 else:
                     log_note(destination, f"Persistent {support.value}，按已启用的降级策略尝试恢复")
+            if interrupted_turn:
                 coordinator = ResumeCoordinator(
                     failure.thread_id, interrupted_turn, failure.model,
                     replace(policy, allow_downgrade=False) if chosen else policy,
                     sleeping=failure.sleeping, root=failure.root_turn_id,
-                    cwd=failure.cwd, permissions=permissions,
+                    cwd=failure.cwd, permissions=permissions, ordinary=not persistent,
                 )
             try:
                 resume = _resume_args(failure, source, destination)

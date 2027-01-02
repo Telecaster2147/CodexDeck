@@ -12,7 +12,9 @@ PROMPT = ("Continue the interrupted task from the saved conversation. "
 
 
 class ResumeCoordinator:
-    def __init__(self, thread, turn, model, policy, *, sleeping=False, root=None, cwd=None, permissions=None):
+    def __init__(self, thread, turn, model, policy, *, sleeping=False, root=None,
+                 cwd=None, permissions=None, ordinary=False):
+        self.ordinary = ordinary
         self.thread = thread
         self.turn = turn
         self.model = model
@@ -51,8 +53,11 @@ class ResumeCoordinator:
                 or not valid_permissions(self.permissions) or not valid_permissions(self.readback)
                 or any(key not in self.readback or self.readback[key] != value
                        for key, value in self.permissions.items())):
-            record(self.thread, "unverified")
+            record(self.thread, "manual" if self.ordinary else "unverified")
             return False
+        if self.ordinary:
+            self.verified = True
+            return True
         model, effort = result.get("model"), result.get("reasoningEffort")
         self.persistent = bool(model) and model == self.model and effort == "persistent"
         self.verified = self.persistent or (
@@ -105,7 +110,7 @@ class ResumeCoordinator:
 
     def authorize(self, latest):
         if (self.refused or not self.verified or self.sleeping or not self.turn
-                or not self.policy.resume_persistent or self.claimed
+                or (not self.ordinary and not self.policy.resume_persistent) or self.claimed
                 or latest.get("id") != self.turn
                 or latest.get("status") not in ("failed", "interrupted", "completed")
                 or (self.root and latest.get("rootTurnId") not in (None, self.root))
@@ -118,6 +123,8 @@ class ResumeCoordinator:
         return True
 
     def continuation(self, params):
+        if self.ordinary:
+            return params
         params["input"][0]["text"] = PROMPT
         if self.persistent:
             params.update(model=self.model, effort="persistent")
