@@ -54,11 +54,11 @@ def _failed(home, exc):
 
 
 _lock = threading.Lock()
-_jobs: dict[tuple[Path, str, int], set[str]] = {}
+_jobs: dict[tuple[Path, tuple[str, str] | None, int], set[str]] = {}
 _worker: threading.Thread | None = None
 
 
-def _queue(home, *ids, source="", attempt=0):
+def _queue(home, *ids, source=None, attempt=0):
     global _worker
     with _lock:
         _jobs.setdefault((home, source, attempt), set()).update(ids)
@@ -81,13 +81,25 @@ def notify(home: Path, thread_id: str) -> None:
     _queue(home, tid)
 
 
-def deleted(home: Path, thread_id: str) -> None:
+def deletion_scope(home: Path, thread_id: str):
+    try:
+        from codexdeck_management.session.live_deleted import previous_mark
+
+        if key := visibility_key(home):
+            return key, previous_mark(home, str(UUID(thread_id)))
+    except (*_ERRORS, AttributeError):
+        pass
+    return None
+
+
+def deleted(home: Path, thread_id: str, *, requested=None) -> None:
     try:
         from codexdeck_management.session.live_deleted import source_key
 
         tid = str(UUID(thread_id))
         if sync_settings.enabled(auto_directory()) and (source := source_key(home)):
-            _queue(home, tid, source=source)
+            if requested is None or source == requested[0]:
+                _queue(home, tid, source=requested or (source, ""))
     except (*_ERRORS, AttributeError):
         return
 
@@ -123,7 +135,7 @@ def _confirm_deletions(home, ids, source, attempt):
 
         if not sync_settings.enabled(auto_directory()):
             return
-        ids = confirm(home, ids, source)
+        ids = confirm(home, ids, *source)
     except _ERRORS as exc:
         if attempt >= 5:
             _failed(home, exc)

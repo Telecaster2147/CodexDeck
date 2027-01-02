@@ -70,6 +70,7 @@ class SessionLifecycle:
     def __init__(self, home: Path):
         self.home = home
         self._ready = Condition()
+        self._deletes: dict[int | str, tuple[str, str] | None] = {}
         self._lists: dict[int | str, str] = {}
         self._roots: dict[int | str, tuple[tuple[Path, str], bool]] = {}
         self._pending: dict[int | str, tuple[str, str | None]] = {}
@@ -89,9 +90,15 @@ class SessionLifecycle:
         return False
 
     def before_request(self, message: dict) -> None:
+        request_id = message.get("id")
+        if message.get("method") == "thread/delete" and type(request_id) in (int, str):
+            thread = _thread_id(_object(message.get("params")).get("threadId"))
+            if thread:
+                scope = session_sync.deletion_scope(self.home, thread)
+                with self._ready:
+                    self._deletes[request_id] = scope
         if message.get("method") != "thread/list":
             return
-        request_id = message.get("id")
         if type(request_id) in (int, str) and (key := session_sync.visibility_key(self.home)):
             with self._ready:
                 self._lists[request_id] = key
@@ -159,17 +166,27 @@ class SessionLifecycle:
             if pending is None:
                 return
             method, thread = pending
+            bound = request_id in self._deletes
+            requested = self._deletes.pop(request_id, None)
             result = message.get("result")
             if "error" not in message and isinstance(result, dict):
                 if method in _CREATIONS:
                     thread = _thread_id(_object(result.get("thread")).get("id"))
-                if method != "thread/delete" or result.get("deleted") is not False:
-                    self._notify(thread, method == "thread/delete")
+                if method != "thread/delete":
+                    self._notify(thread)
+                elif not result or (result.keys() == {"deleted"} and result["deleted"] is True):
+                    if not bound:
+                        self._notify(thread, deleted=True)
+                    elif requested and thread:
+                        session_sync.deleted(self.home, thread, requested=requested)
             self._ready.notify_all()
 
     def close(self) -> None:
         with self._ready:
             self._pending.clear()
+            self._deletes.clear()
+            self._lists.clear()
+            self._roots.clear()
             self._ready.notify_all()
 
     def _notify(self, thread: str | None, deleted=False) -> None:

@@ -197,3 +197,67 @@ def test_picker_rechecks_restoration_after_a_request(confirmed):
     assert not observer.filter_list(reply)
     path.unlink()
     assert MAIN not in session_sync.hidden(target)
+
+
+def begin_delete(home):
+    bridge = SessionLifecycle(home)
+    request = {"id": 9, "method": "thread/delete", "params": {"threadId": MAIN}}
+    bridge.before_request(request)
+    bridge.request(request)
+    return bridge
+
+
+def test_new_direct_delete_after_a_restore_may_confirm_again(confirmed):
+    source, target, path, content, _ = confirmed
+    path.write_bytes(content)
+    assert session_sync.refresh(source)
+    assert not session_sync.hidden(target)
+    bridge = begin_delete(source)
+    path.unlink()
+    remove_row(source)
+    bridge.receive({"id": 9, "result": {}})
+    await_hidden(target)
+
+
+@pytest.mark.parametrize("ack", [
+    {"result": {"deleted": False}}, {"error": {"code": -1}}, {"result": {"unknown": True}},
+    {"result": {"deleted": 1}}, {"result": None},
+])
+def test_only_confirmed_delete_responses_schedule_checks(missing, monkeypatch, ack):
+    source, *_ = missing
+    bridge = begin_delete(source)
+    monkeypatch.setattr(session_sync, "_queue", lambda *a, **kw: pytest.fail("unexpected confirmation"))
+    bridge.receive({"id": 9, **ack})
+
+
+@pytest.mark.parametrize("changed", ["disabled", "replaced"])
+def test_request_scope_must_match_before_confirmation(missing, changed, monkeypatch):
+    source, *_ = missing
+    if changed == "disabled":
+        sync_settings.set_enabled(source.parent / "auto", False)
+    bridge = begin_delete(source)
+    if changed == "replaced":
+        db = source / "state_5.sqlite"
+        backup = source / "backup"
+        db.rename(backup)
+        db.write_bytes(backup.read_bytes())
+    else:
+        sync_settings.set_enabled(source.parent / "auto", True)
+    monkeypatch.setattr(session_sync, "_queue", lambda *a, **kw: pytest.fail("unexpected confirmation"))
+    bridge.receive({"id": 9, "result": {}})
+
+
+@pytest.mark.parametrize("peer", [0, 1])
+def test_active_writer_defers_confirmation_and_visibility(missing, peer):
+    from codexdeck_management.session.live_deleted import confirm
+    from codexdeck_management.session.scope import lock_thread_writer
+
+    source, target, *_ = missing
+    remove_row(source)
+    with lock_thread_writer(missing[peer], MAIN):
+        assert confirm(source, {MAIN}) == {MAIN}
+    assert not session_sync.hidden(target)
+    assert not confirm(source, {MAIN})
+    with lock_thread_writer(missing[peer], MAIN):
+        assert not session_sync.hidden(target)
+    assert MAIN in session_sync.hidden(target)

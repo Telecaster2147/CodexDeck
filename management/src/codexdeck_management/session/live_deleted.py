@@ -14,6 +14,7 @@ from codex_auto.storage import write_auto_config
 from .catalog import library_key
 from .guards import digest, identity
 from .live_catalog import inventory, shared_homes
+from .live_pending import _writer_busy
 from .store import local_state_db
 
 _LIMIT = 512
@@ -31,7 +32,7 @@ def _read(home):
         if isinstance(values, dict) and len(values) <= _LIMIT:
             return {tid: row for tid, row in values.items()
                     if str(UUID(tid)) == tid and isinstance(row, list) and len(row) == 2
-                    and isinstance(row[0], str) and type(row[1]) is int
+                    and isinstance(row[0], str) and type(row[1]) in (int, float)
                     and 0 <= now - row[1] < _LIFETIME}
     except (ValueError, OSError):
         pass
@@ -69,24 +70,38 @@ def source_key(home):
     return digest([identity(path, version=False) for path in (home, db, *roots)])
 
 
-def confirm(home, ids, source=None):
+def previous_mark(home, tid):
+    """Only a new direct request with a live source row can supersede a revocation."""
+    if (row := _read(home).get(tid)) and shared_homes(home):
+        db = local_state_db(home)
+        if db and _present(db, {tid}):
+            return digest((tid, row[1]))
+    return ""
+
+
+def confirm(home, ids, source=None, prior=""):
     """Require an acknowledged delete, absent source row and absent shared file."""
     from ..sessions import session_changes
 
     source = source or source_key(home)
     with session_changes():
-        if (not source or not shared_homes(home) or not (db := local_state_db(home))
+        if (not source or not (peers := shared_homes(home)) or not (db := local_state_db(home))
                 or source_key(home) != source):
             return set()
         records = _read(home)
         files, _, _ = inventory(home, ids)
         # Repeated notifications must not extend or re-arm an old deletion.
-        remaining = ids - records.keys()
+        if ids & records.keys():
+            recheck(home, peers, files, ids)
+            records = _read(home)
+        remaining = {tid for tid in ids if tid not in records
+                     or (prior and prior == digest((tid, records[tid][1])))}
         removed = remaining - files.keys() - _present(db, remaining)
+        removed = {tid for tid in removed if not any(_writer_busy(peer, tid) for peer in peers)}
         if source_key(home) != source:
             return set()
         if removed:
-            records.update({tid: [source, int(time.time())] for tid in removed})
+            records.update({tid: [source, time.time()] for tid in removed})
             _save(home, records)
         return remaining - removed
 
@@ -126,4 +141,5 @@ def hidden(home, ids=None):
         if not (peers := shared_homes(home)):
             return set()
         files, _, _ = inventory(home, ids)
-        return recheck(home, peers, files, ids)
+        removed = recheck(home, peers, files, ids)
+        return {tid for tid in removed if not any(_writer_busy(peer, tid) for peer in peers)}
