@@ -97,3 +97,21 @@ def test_enter_scroll_and_return_keep_preview_target(sessions_for_keys, width):
             assert table.region.height > 0 and page._current.thread == MAIN
 
     asyncio.run(check())
+
+
+def test_terminal_ctrl_space_encodings_toggle_the_same_row(sessions_for_keys):
+    from textual._xterm_parser import XTermParser
+
+    async def check():
+        app = LibraryHarness()
+        async with app.run_test(size=(50, 20)) as pilot:
+            page = app.query_one(LibraryPage)
+            page._loaded(sessions_for_keys)
+            await pilot.pause()
+            for sequence, count in (("\x00", 1), ("\x1b[32;5u", 0)):
+                event, = XTermParser().feed(sequence)
+                app.post_message(event)
+                await pilot.pause()
+                assert len(page._checked) == count
+
+    asyncio.run(check())

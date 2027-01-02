@@ -112,6 +112,8 @@ class LibraryPage(LibraryChromeMixin, LibraryActionsMixin, LibraryDetailMixin, C
         Binding("escape", "show_library", "会话列表", show=False),
         Binding("space", "toggle_row", "选中当前行", show=False),
         Binding("ctrl+space", "toggle_row", "选中当前行", show=False),
+        # Traditional terminals send NUL for both Ctrl+Space and Ctrl+@.
+        Binding("ctrl+@", "toggle_row", "选中当前行", show=False),
         Binding("j", "cursor_down", "下一行", show=False),
         Binding("k", "cursor_up", "上一行", show=False),
         Binding("slash", "focus_search", "搜索工作区", show=False),

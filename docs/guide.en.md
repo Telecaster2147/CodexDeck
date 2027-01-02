@@ -19,7 +19,7 @@ One terminal is running tests, another is editing code, and a third Codex sessio
 
 The Full edition opens on F1 Monitor. See [Homes & Rotation](homes-and-rotation.en.md) and [Sessions & Maintenance](sessions-and-maintenance.en.md) for F2–F4 workflows:
 
-- **Switching pages**: use `F1`–`F4`, the top bar buttons, or `Ctrl+G` to cycle pages; use `Alt+1`–`Alt+4` when your terminal or IDE intercepts function keys. Outside text inputs, `[` and `]` also switch pages.
+- **Switching pages**: use `F1`–`F4`, the top bar buttons, or `Ctrl+G` to cycle pages; use `Alt+1`–`Alt+4` when your terminal or IDE intercepts function keys. Outside text inputs, `[` and `]` also switch pages. If Alt and a digit insert a symbol in a text field, use `Ctrl+G`.
 - **Focus and terminal size.** Use at least 50 columns × 20 rows. F1–F4 and Alt+1–Alt+4 work during startup. Close dialogs before switching pages. If a text field captures `q`, press `Esc` to leave it first.
 - **Concurrent tasks**: During quota checks or wakes, change defaults, groups and toggles, browse F3, rescan F4 or individually preview deletion, cleanup, deduplication, vacuum and history statistics. Sync, alignment, combined previews, additional probes, clearing markers, Home creation/removal and maintenance writes must wait.
 - **Progress and cancellation**: Switching pages keeps tasks running. `Ctrl+K` stops only a cancellable task on this page. Committed changes remain. On exit, wait for all tasks or cancel eligible tasks and wait for the rest.

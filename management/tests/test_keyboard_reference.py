@@ -13,7 +13,8 @@ from codexdeck_management.i18n import HELP_SECTIONS, MAINT, SHELL
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_management_bindings_have_actions_and_visible_help(lang):
     labels = {"comma": ",", "full_stop": ".", "plus": "+", "slash": "/", "escape": "Esc",
-              "left": "←", "right": "→", "space": "Space", "ctrl+space": "Ctrl+Space"}
+              "left": "←", "right": "→", "space": "Space", "ctrl+space": "Ctrl+Space",
+              "ctrl+@": "Ctrl+Space"}
     for number, page in dashboard.PAGES.items():
         rows = HELP_SECTIONS[lang][number - 1][1]
         keys = " ".join(key.replace(" / ", " ") for key, _ in rows)

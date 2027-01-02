@@ -76,3 +76,31 @@ def test_first_page_key_during_startup(tmp_path, monkeypatch, key, page):
             assert app.page == page
 
     asyncio.run(exercise())
+
+
+def test_terminal_alt_number_encodings_and_text_entry(tmp_path, monkeypatch):
+    from textual._xterm_parser import XTermParser
+
+    _setup_sandbox(tmp_path, monkeypatch)
+
+    async def exercise():
+        app = dashboard.Dashboard(
+            Engine(), MonitorSnapshot("", 2.0, []), sampling=False,
+            preferences=CodexDeckPreferences(startup_animation=False),
+        )
+        async with app.run_test(size=(80, 24)) as pilot:
+            for legacy in (True, False):
+                for number in (2, 3, 4, 1):
+                    sequence = f"\x1b{number}" if legacy else f"\x1b[{48 + number};3u"
+                    event, = XTermParser().feed(sequence)
+                    app.post_message(event)
+                    await pilot.pause(0.35)
+                    assert app.page == number
+            await pilot.press("f3", "slash")
+            for digit in "1234":
+                event, = XTermParser().feed("\x1b" + digit)
+                app.post_message(event)
+                await pilot.pause()
+            assert app.page == 3 and app.focused.value == "¡™£¢"
+
+    asyncio.run(exercise())

@@ -100,7 +100,7 @@ HELP_SECTIONS = {
             "全局与切页",
             (
                 ("F1–F4", "直接切换到 运行 / Home 与轮换 / 会话库 / 维护 页面。"),
-                ("Alt+1..4", "在 VS Code 等拦截 F 键的终端中快速切页。"),
+                ("Alt+1..4", "F 键被拦截时切页。输入框若显示符号，改用 Ctrl+G。"),
                 ("[ / ]", "向左 / 向右切换页面（输入框未获焦点时生效）。"),
                 ("Ctrl+G", "按 F1 → F2 → F3 → F4 顺序循环切页。"),
                 ("Ctrl+P", "打开命令面板，搜索切页命令及已打开页面的操作。"),
@@ -154,7 +154,7 @@ HELP_SECTIONS = {
             "Global & Navigation",
             (
                 ("F1–F4", "Jump directly to Monitor / Homes & Rotation / Library / Maintenance."),
-                ("Alt+1..4", "Fallback page jump when F-keys are captured by the IDE."),
+                ("Alt+1..4", "Use when F-keys are captured. If an input receives symbols, use Ctrl+G."),
                 ("[ / ]", "Switch to previous / next page (when not typing in an Input)."),
                 ("Ctrl+G", "Cycle pages F1 -> F2 -> F3 -> F4."),
                 ("Ctrl+P", "Search page shortcuts and actions on pages opened so far."),

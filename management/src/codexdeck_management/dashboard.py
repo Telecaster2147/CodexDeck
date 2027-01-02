@@ -55,6 +55,11 @@ PAGES = {2: QuotaPage, 3: LibraryPage, 4: MaintenancePage}
 LABELS = page_labels("zh")
 _ZH_COMPACT_LABELS = ("运行", "轮换", "会话", "维护")
 _EN_COMPACT_LABELS = ("Mon", "Homes", "Lib", "Maint")
+# Textual 8.2 interprets the traditional ESC + digit sequences as macOS
+# Option characters. Keep those printable in editors and modal dialogs.
+_LEGACY_ALT_PAGES = {
+    "inverted_exclamation_mark": 1, "trade_mark_sign": 2, "pound_sign": 3, "cent_sign": 4,
+}
 
 
 def _managed(process) -> str:
@@ -615,6 +620,14 @@ class Dashboard(CodexDeckApp):
             self.push_screen(ChoiceDialog(strings["help_title"], body))
 
     def on_key(self, event: events.Key) -> None:
+        legacy = _LEGACY_ALT_PAGES.get(event.key)
+        if legacy and self.screen is self.default_screen and not isinstance(self.focused, Input):
+            if self._startup_visible:
+                self._dismiss_startup()
+            event.stop()
+            event.prevent_default()
+            self.call_later(self.action_page, legacy)
+            return
         if not self._startup_visible:
             return
         first_page = {"ctrl+g": 2, "right_square_bracket": 2, "left_square_bracket": 4}
