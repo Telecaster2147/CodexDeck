@@ -63,7 +63,7 @@ PAGE_GUIDES = {
             "F3 · 会话库快速上手（3 步）",
             (
                 ("1. 筛选与恢复", "按分类、工作区（/）和 Home 筛选；↑↓/jk 移动，→/← 或 e 展开子代理，Y 复制恢复命令。"),
-                ("2. 按行操作", "Space 勾选行（未勾选时作用于当前行），底部仅对选中会话或树删改修复；按 p 预览并核对范围。"),
+                ("2. 按行操作", "删除用勾选行或光标行。树操作看光标所在树，取消限定会扩大范围。空会话未勾选时处理全部匹配。按 p 核对。"),
                 ("3. 全局去 F4", "跨 Home 同步、补齐索引或按类别批量清理，请按 F4 到系统维护统一预览执行。"),
             ),
         ),
@@ -71,7 +71,7 @@ PAGE_GUIDES = {
             "F3 · Session Library Quick Guide (3 Steps)",
             (
                 ("1. Find & Resume", "Filter by category, workspace (/), and Home; ↑↓/jk browse, →/← or e expand subagents, Y copies resume command."),
-                ("2. Row Actions", "Space checks rows (defaults to cursor row); bottom actions target selected rows/trees only. Press p to preview."),
+                ("2. Row Actions", "Delete uses checked rows or the cursor. Tree actions use the cursor tree unless unrestricted. Empty cleanup without checks covers all matches. Preview with p."),
                 ("3. Global -> F4", "For cross-Home sync, index alignment, or category-wide cleanup, press F4 to open Maintenance."),
             ),
         ),
@@ -166,7 +166,7 @@ def show_quota_help(page):
             "Probe Quota (r) vs. Wake 5h Window (W)",
             "· Browse with comma and period. ★ marks the active group; ● marks running Homes. Choose Activate to switch the saved group.",
             "· r and W use the displayed tab. R and w target one Home only. w asks before sending hi.",
-            "· Click a membership chip to view its group or + Join to join another. o toggles other Homes.",
+            "· b browses groups, + creates, a activates, e edits. m changes membership, M joins another group. o shows other Homes.",
             "· Probe Quota (r): Probes remaining 5h and weekly quota without sending any message.",
             "· Wake 5h Window (W): Codex's 5h rolling window starts only after a Home's first message. W probes quota and sends a `hi` message to eligible Homes with an unstarted 5h window to start their countdown early (asks confirmation first; may use a small amount of quota).",
             "",
@@ -186,7 +186,7 @@ def show_quota_help(page):
             "查额度 (r) 与唤醒 5h 窗口 (W)",
             "· 点标签或按逗号和句号键浏览。★ 标出当前生效组，● 标出运行中的 Home；点击「启用本组」才切换。",
             "· r 和 W 作用于当前标签。R 只查选中行，w 确认后仅尝试唤醒选中行。",
-            "· 详情点击所属组跳转，+ 加组 加入其他组。o 收起或展开其他 Home。",
+            "· b 浏览，+ 建组，a 启用，e 编辑，m 加入或退出，M 加入其他组，o 显示其他 Home。",
             "· 查额度 (r)：仅探测 5h 与周剩余额度，不发送任何消息。",
             "· 唤醒 5h 窗口 (W)：Codex 的 5h 滚动窗口从收到首条消息时才开始计时。W 会先确认，再向符合条件的未计时 Home 发送一条 `hi` 提前开启 5h 窗口（会消耗少量额度）。",
             "",
@@ -203,14 +203,14 @@ def show_page_help(page, operations, categories=None):
     if categories:
         title = "F3 · Find and manage conversations" if en else "F3 · 查找、恢复和删除会话"
         lines = [
-            "1. Filter by workspace and Home. Press Y to copy a resume command; click Sync / Index Status in the inspector to check per-Home alignment.",
-            "2. Space checks a row. Bottom actions operate on selected rows or trees only (defaults to cursor row).",
+            "1. Filter by workspace and Home. Press Y to copy a resume command; press Enter for details, Tab to Sync / Index Status and press Enter in the inspector to check per-Home alignment.",
+            "2. Delete uses checked rows or the cursor. Tree actions use the cursor tree unless unrestricted. Empty cleanup without checks covers all matches. Preview with p.",
             "3. For child agents open Opts (o on narrow screens) → Subagents. Preview with p. Global sync or category cleanup lives in F4 Maintenance.",
             "Shared files affect multiple Homes.",
             "", "View filters",
         ] if en else [
             "1. 用工作区和 Home 找会话。按 Y 复制恢复命令到工作终端运行；详情区「各 Home 同步状态 / 索引状态」可展开查看对齐情况。",
-            "2. 空格勾选行，底部操作仅针对选中会话或树（未勾选时只取当前行）。",
+            "2. 删除用勾选行或光标行。树操作看光标所在树，取消限定会扩大范围。空会话未勾选时处理全部匹配。按 p 核对。",
             "3. 要一起删除子代理，勾「含子代理」（窄屏点「选项」或按 o）。按 p 预览后确认。跨 Home 同步与全局清理请去 F4。",
             "删除共享正文会影响关联 Home。",
             "", "顶部分类 · 控制列表显示",

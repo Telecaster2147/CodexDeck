@@ -36,6 +36,8 @@ class LibraryActionsMixin:
         self.query_one(DataTable).focus()
 
     def action_focus_search(self) -> None:
+        # A delayed first resize must not override an explicit palette search.
+        self._pending_table_focus = False
         self.query_one("#library-area").remove_class("show-details")
         self.query_one("#library-workspace", Input).focus()
 

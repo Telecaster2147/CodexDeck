@@ -451,11 +451,16 @@ class Dashboard(CodexDeckApp):
             async def invoke() -> None:
                 if self.page != target_page:
                     await self.action_page(target_page)
-                    self.call_after_refresh(lambda: self.call_later(callback))
+                    if self.page == target_page:
+                        self.call_after_refresh(lambda: self.call_later(invoke_if_current))
                     return
                 result = callback()
                 if inspect.isawaitable(result):
                     await result
+
+            def invoke_if_current():
+                if self.page == target_page and self.screen is self.default_screen:
+                    return callback()
 
             return invoke
 
@@ -480,40 +485,38 @@ class Dashboard(CodexDeckApp):
         if self._can_cancel(self._page_task(running(self))):
             commands.append((*strings["palette_cancel"], self.action_cancel_task))
 
-        for num in (2, 3, 4):
+        # Navigation must work before lazy mounting, without loading any Home
+        # data just because the palette opened. Row actions require a real page.
+        def page_method(number: int, method: str) -> Callable[[], object]:
+            def invoke():
+                return getattr(self.pages[number], method)()
+
+            return wrap_page_command(number, invoke)
+
+        commands.append((*strings["browse_groups"], page_method(2, "action_browse_groups")))
+        commands.append((*strings["open_storage"], page_method(4, "action_storage")))
+        for num in (2, 3):
             page = self.pages.get(num)
-            if page is not None and hasattr(page, "palette_commands"):
-                page_cmds = list(page.palette_commands(lang))
-                for title, help_text, cb in page_cmds:
+            if page is not None:
+                for title, help_text, cb in page.palette_commands(lang):
                     commands.append((title, help_text, wrap_page_command(num, cb)))
-                if num == 4 and hasattr(page, "action_open_config_sync"):
-                    cs_title, cs_help = MAINT[lang]["palette_config_sync"]
-                    if not any(t_item == cs_title for t_item, _, _ in page_cmds):
-                        commands.append((
-                            cs_title,
-                            cs_help,
-                            wrap_page_command(4, page.action_open_config_sync),
-                        ))
-            elif num == 4:
-                maint = MAINT[lang]
-                for key, method in (
-                    ("palette_rescan", "action_rescan"),
-                    ("palette_combo", "action_preview_combo"),
-                    ("palette_single", "action_preview_single"),
-                    ("palette_config_sync", "action_open_config_sync"),
-                ):
-                    title, help_text = maint[key]
+            elif num == 3:
+                commands.append((*strings["filter_workspace"], page_method(3, "action_focus_search")))
 
-                    async def run_f4(op_method: str = method) -> None:
-                        if self.page != 4:
-                            await self.action_page(4)
-                        target = self.pages.get(4)
-                        if target is not None and hasattr(target, op_method):
-                            result = getattr(target, op_method)()
-                            if inspect.isawaitable(result):
-                                await result
+        # The Tools commands must always show their actual scope before preview.
+        for key, method in (
+            ("palette_rescan", "action_rescan"),
+            ("palette_combo", "action_preview_combo"),
+            ("palette_single", "action_preview_single"),
+            ("palette_config_sync", "action_open_config_sync"),
+        ):
+            def run_tool(op: str = method):
+                page = self.pages[4]
+                if op != "action_open_config_sync" and page.active_tab != "tools":
+                    page.switch_tab("tools")
+                return getattr(page, op)()
 
-                    commands.append((title, help_text, run_f4))
+            commands.append((*MAINT[lang][key], wrap_page_command(4, run_tool)))
         return commands
 
     def on_button_pressed(self, event: Button.Pressed):
