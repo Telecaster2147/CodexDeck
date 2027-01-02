@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from textual.widgets import Checkbox, Input, Select, Static
+from textual.widgets import Button, Checkbox, Input, Select, Static
 
 from codex_auto import config_edit, config_sync
 from codex_auto.config_fields import GROUPS
@@ -47,6 +47,7 @@ class ConfigActionsMixin:
         done: Callable[[Any], None],
         *,
         lane: str = "exclusive",
+        preview: bool = False,
         on_error: Callable[[str], None] | None = None,
     ) -> None:
         def failed(error: str) -> None:
@@ -58,6 +59,11 @@ class ConfigActionsMixin:
             self._controls()
 
         if submit(self, view.CONFIG_TITLE[self._lang], work, done, failed=failed, lane=lane):
+            # Move focus before the worker disables its triggering control. The
+            # detail pane can scroll previews, including in the stacked layout.
+            if self.has_focus_within and isinstance(self.app.focused, (Button, Input, Select, Checkbox)):
+                target = "#config-right-pane" if preview else "#config-field-table"
+                self.screen.set_focus(self.query_one(target), scroll_visible=not preview)
             self._working = True
             self._set_status("working")
             self._controls()
@@ -122,15 +128,16 @@ class ConfigActionsMixin:
                     self._resolutions.pop(field, None)
             self._plan = plan
             self._sync_target_options()
+            prev = self._selected_field
             self._rebuild_table(preserve_selection=True)
-            self._render_detail(reset_inputs=False)
+            self._render_detail(reset_inputs=self._selected_field != prev)
             self._render_sync_preview()
             self._working = False
             self._set_status("review")
             self._controls()
             self.call_after_refresh(self._scroll_widget_into_view, "#config-sync-preview-section")
 
-        self._run(work, done, lane="read", on_error=self._handle_safe_error)
+        self._run(work, done, lane="read", preview=True, on_error=self._handle_safe_error)
 
     def _apply_sync(self) -> None:
         if self._plan is None:
@@ -231,15 +238,18 @@ class ConfigActionsMixin:
         def work(_task: Any) -> config_edit.EditPlan:
             return config_edit.preview_edit(directory, field_key, parsed, targets)
 
-        def done(plan: config_edit.EditPlan) -> None:
+        self._run(work, self._edit_ready, lane="read", preview=True, on_error=self._handle_safe_error)
+
+    def _edit_ready(self, plan: config_edit.EditPlan) -> None:
+        self._working = False
+        if plan.field != self._selected_field:
+            self._set_status("edit_stale")
+        else:
             self._edit_plan = plan
-            self._working = False
             self._render_detail(reset_inputs=False)
             self._set_status("edit_noop" if plan.no_op else "edit_preview_ready")
-            self._controls()
             self.call_after_refresh(self._scroll_widget_into_view, "#config-edit-preview-box")
-
-        self._run(work, done, lane="read", on_error=self._handle_safe_error)
+        self._controls()
 
     def _apply_edit(self) -> None:
         if self._edit_plan is None or self._edit_plan.no_op:
@@ -285,12 +295,4 @@ class ConfigActionsMixin:
         def work(_task: Any) -> config_edit.EditPlan:
             return config_edit.preview_copy_from_home(directory, field_key, source, targets)
 
-        def done(plan: config_edit.EditPlan) -> None:
-            self._edit_plan = plan
-            self._working = False
-            self._render_detail(reset_inputs=False)
-            self._set_status("edit_noop" if plan.no_op else "edit_preview_ready")
-            self._controls()
-            self.call_after_refresh(self._scroll_widget_into_view, "#config-edit-preview-box")
-
-        self._run(work, done, lane="read", on_error=self._handle_safe_error)
+        self._run(work, self._edit_ready, lane="read", preview=True, on_error=self._handle_safe_error)

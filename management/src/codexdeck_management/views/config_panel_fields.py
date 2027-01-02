@@ -150,6 +150,11 @@ class ConfigFieldsMixin:
                 self._selected_field = None
         finally:
             self._rebuilding_table = False
+        if self._selected_field != prev_key:
+            self._revealed_field = None
+            if self._edit_plan is not None:
+                self._clear_edit_preview()
+                self._set_status("edit_stale")
 
     def _is_field_conflicted(self, row: config_edit.FieldRow) -> bool:
         return row.status == "conflict" or row.key in self._conflict_options

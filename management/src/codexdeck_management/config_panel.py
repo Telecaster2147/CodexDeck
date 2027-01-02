@@ -470,7 +470,8 @@ class ConfigPanel(ConfigFieldsMixin, ConfigActionsMixin, Vertical):
         unresolved = [f for f in self._all_conflict_fields() if f not in self._resolutions]
         if not unresolved or self._snapshot is None:
             return
-        target = next((f for f in unresolved if f != self._selected_field), unresolved[0])
+        index = unresolved.index(self._selected_field) if self._selected_field in unresolved else -1
+        target = unresolved[(index + 1) % len(unresolved)]
         table = self.query_one("#config-field-table", DataTable)
         for idx, row in enumerate(self._visible_fields()):
             if row.key == target:
@@ -517,8 +518,9 @@ class ConfigPanel(ConfigFieldsMixin, ConfigActionsMixin, Vertical):
         cb_id = event.checkbox.id or ""
         if cb_id == "config-show-unset":
             self._show_unset = bool(event.value)
+            prev = self._selected_field
             self._rebuild_table(preserve_selection=True)
-            self._render_detail()
+            self._render_detail(reset_inputs=self._selected_field != prev)
             self._controls()
             return
         if cb_id.startswith("config-group-"):
@@ -550,6 +552,9 @@ class ConfigPanel(ConfigFieldsMixin, ConfigActionsMixin, Vertical):
             source = event.value if isinstance(event.value, str) else None
             if source == self._selected_source_for(row.key):
                 return
+            if self._edit_plan is not None:
+                self._clear_edit_preview()
+                self._set_status("edit_stale")
             if source is None:
                 self._source_picks.pop(row.key, None)
             else:
