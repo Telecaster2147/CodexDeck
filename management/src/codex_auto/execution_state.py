@@ -62,6 +62,33 @@ class ExecutionState:
             elif method == "item/completed" and self.sleep_id == key:
                 self.sleep_id = None
 
+    def remember_overrides(self, request_id, params):
+        fields = permission_fields({k: v for k, v in params.items() if v is not None})
+        if params.get("cwd") is not None:
+            fields["cwd"] = params["cwd"]
+        if fields:
+            self.pending[request_id]["permissions"] = fields
+
+    def observe_settings(self, settings):
+        self.observe_permissions(settings)
+        changed = permission_fields(settings).keys() | (settings.keys() & {"cwd"})
+        # A partial notification supersedes only the fields it actually reports.
+        overrides = {}
+        for key, request in self.pending.items():
+            fields = request.get("permissions", {})
+            remaining = {k: v for k, v in fields.items() if k not in changed}
+            if remaining:
+                overrides[key] = {"permissions": remaining}
+        self.settings(selection(settings))
+        self.pending.update(overrides)
+
+    def unverified_overrides(self):
+        return any(
+            key not in self.permissions or self.permissions[key] != value
+            for request in self.pending.values()
+            for key, value in request.get("permissions", {}).items()
+        )
+
     def observe_permissions(self, settings, *, snapshot=False):
         if snapshot:
             self.permissions.clear()

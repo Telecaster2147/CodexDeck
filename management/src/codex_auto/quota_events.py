@@ -344,7 +344,7 @@ class TurnEvents(ExecutionState):
 
     @property
     def pending_interaction(self):
-        return self.tools.pending()
+        return self.tools.pending() or self.unverified_overrides()
 
     def turn_metadata(self, turn: dict, *, new: bool):
         super().turn_metadata(turn, new=new)
@@ -406,6 +406,7 @@ class TurnEvents(ExecutionState):
         update = method == "thread/settings/update" and self.active and thread_id == self.active[0]
         if request_id is not None and (update or (active_turn_request and method == "turn/start")):
             self.pending[request_id] = selection(params)
+            self.remember_overrides(request_id, params)
             if method == "turn/start" and params.get("turnTrigger") == "daemon_recovery":
                 self.pending[request_id]["daemon"] = True
             override = params.get("effort") is not None or params.get("collaborationMode")
@@ -448,6 +449,7 @@ class TurnEvents(ExecutionState):
                 )
             )
         ):
+            self.permissions.update(selected.get("permissions", {}))
             self.settings(selected, message["id"])
             if selected.get("daemon") and self.running_turn:
                 self.daemon_turn = self.running_turn
@@ -491,8 +493,7 @@ class TurnEvents(ExecutionState):
             and params.get("threadId") == self.active[0]
             and isinstance(params.get("threadSettings"), dict)
         ):
-            self.observe_permissions(params["threadSettings"])
-            self.settings(selection(params["threadSettings"]))
+            self.observe_settings(params["threadSettings"])
 
         if (
             request == "turn/start" and isinstance(result, dict)
