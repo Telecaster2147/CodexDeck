@@ -22,7 +22,8 @@ _LIFETIME = 30 * 86400
 
 
 def _path(home):
-    return auto_directory() / "session-sync" / (digest(library_key(home)) + ".deleted.json")
+    # Windows launched before the upgrade may still write UUID-only lists.
+    return auto_directory() / "session-sync" / (digest(library_key(home)) + ".deleted-v2.json")
 
 
 def _read(home):

@@ -261,3 +261,20 @@ def test_active_writer_defers_confirmation_and_visibility(missing, peer):
     with lock_thread_writer(missing[peer], MAIN):
         assert not session_sync.hidden(target)
     assert MAIN in session_sync.hidden(target)
+
+
+def test_older_windows_cannot_overwrite_current_visibility(missing):
+    from codexdeck_management.session.catalog import library_key
+    from codexdeck_management.session.guards import digest
+    from codexdeck_management.session.live_deleted import confirm
+
+    source, target, *_ = missing
+    directory = source.parent / "auto/session-sync"
+    legacy = directory / (digest(library_key(source)) + ".deleted.json")
+    legacy.write_text(json.dumps([MAIN]))
+    remove_row(source)
+    assert not session_sync.hidden(target)
+    assert not confirm(source, {MAIN})
+    assert json.loads(legacy.read_text()) == [MAIN]
+    legacy.write_text("[]")
+    assert MAIN in session_sync.hidden(target)

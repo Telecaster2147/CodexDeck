@@ -22,7 +22,7 @@ See the [documentation index](docs/README.md#版本说明--releases) for release
 
 监控版需要 Python 3.10 或更高版本。完整版需要 Python 3.11 或更高版本，请将两个组件一同升级至 1.3.4。升级后重新打开看板，新开的 Auto 窗口使用新逻辑，运行中的窗口保持原版本。
 
-旧版缺少来源信息的隐藏标记不再生效。原生列表中可能重新出现缺少正文的旧条目，可在 F4 预览核对。本次更新不会自动删除其他 Home 的索引或会话文件。
+新旧窗口分别保存列表隐藏标记。新版忽略缺少来源信息的旧标记。原生列表中可能重新出现缺少正文的旧条目，可在 F4 预览核对。本次更新不会自动删除其他 Home 的索引或会话文件。
 
 ### Fixed
 
@@ -42,7 +42,7 @@ See the [documentation index](docs/README.md#版本说明--releases) for release
 
 Monitor requires Python 3.10 or later. Full requires Python 3.11 or later and both packages at 1.3.4. Reopen the dashboard after upgrading. New Auto windows use the updated behavior. Running windows keep their original version.
 
-Legacy visibility markers without source information no longer apply. Old entries with missing files may reappear in native lists. Review them in F4. This update does not automatically remove other Homes’ indexes or session files.
+Old and new windows store visibility markers separately. New windows ignore legacy markers without source information. Old entries with missing files may reappear in native lists. Review them in F4. This update does not automatically remove other Homes’ indexes or session files.
 
 ## 1.3.3
 
