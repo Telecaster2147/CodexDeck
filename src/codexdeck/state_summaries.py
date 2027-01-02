@@ -112,7 +112,7 @@ class SummaryDerivationMixin:
                 usage = total if cumulative else last or total
                 metadata = {
                     "context_window": raw.get("model_context_window", raw.get("context_window")),
-                    "context_tokens": raw.get("context_tokens", total.get("input_tokens")),
+                    "context_tokens": raw.get("context_tokens", last.get("input_tokens")),
                 }
         if not usage and all(
             token_count(metadata.get(key)) is None for key in ("context_window", "context_tokens")

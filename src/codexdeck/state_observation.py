@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from codexdeck.codex.event_metadata import token_count
 from codexdeck.config import (
     ALERT_HTTP_RESPONSE,
     ALERT_KEEPALIVE_ONLY,
@@ -42,14 +43,17 @@ class ObservationMixin(SummaryDerivationMixin):
             None,
         )
         turn_start = cls._latest(events, "TURN_STARTED")
-        token_event = cls._latest(events, "TOKEN_USAGE")
-        auto_limit = cls._int(
-            token_event.metadata.get("auto_compact_token_limit") if token_event else None
-        )
-        auto_expected = bool(
-            auto_limit is not None
-            and state.token_used is not None
-            and state.token_used >= auto_limit
+        boundary = cls._latest(events, "TOKEN_USAGE", "COMPACT_COMPLETED", "MODEL_CONFIG")
+        metadata = boundary.metadata if boundary and boundary.kind == "TOKEN_USAGE" else {}
+        auto_limit = token_count(metadata.get("auto_compact_token_limit"))
+        context = token_count(metadata.get("context_tokens"))
+        # Body-only limits need a prefix length that rollout usage does not supply.
+        auto_expected = (
+            metadata.get("auto_compact_token_limit_scope", "") in ("", "total")
+            and auto_limit is not None
+            and auto_limit > 0
+            and context is not None
+            and context >= auto_limit
         )
         last_semantic_at = pulse.last_semantic_at
         last_semantic_kind = pulse.last_semantic_kind
@@ -89,7 +93,7 @@ class ObservationMixin(SummaryDerivationMixin):
             last_evidence_detail=str(latest[2]) if latest else pulse.last_evidence_detail,
             auto_compact_expected=auto_expected,
             auto_compact_reason=(
-                f"context {state.token_used} 已达到 auto compact boundary {auto_limit}"
+                f"context {context} 已达到 auto compact boundary {auto_limit}"
                 if auto_expected
                 else ""
             ),
