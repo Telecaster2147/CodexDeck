@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 
+from codexdeck.codex.event_metadata import token_count
 from codexdeck.config import MAX_TURNS_PER_SESSION
 from codexdeck.models import (
     AgentNode,
@@ -75,11 +76,9 @@ class SummaryDerivationMixin:
         usage = payload.get("total_token_usage") or payload.get("total_usage") or payload
         if not isinstance(usage, dict):
             return None, None
-        used_value = usage.get("total_tokens") or usage.get("input_tokens")
-        limit_value = payload.get("model_context_window") or payload.get("context_window")
         return (
-            int(used_value) if isinstance(used_value, (int, float)) else None,
-            int(limit_value) if isinstance(limit_value, (int, float)) else None,
+            token_count(usage.get("total_tokens", usage.get("input_tokens"))),
+            token_count(payload.get("model_context_window", payload.get("context_window"))),
         )
 
     @staticmethod
@@ -112,23 +111,25 @@ class SummaryDerivationMixin:
                 last = last if isinstance(last, dict) else {}
                 usage = total if cumulative else last or total
                 metadata = {
-                    "context_window": raw.get("model_context_window") or raw.get("context_window"),
-                    "context_tokens": total.get("input_tokens"),
+                    "context_window": raw.get("model_context_window", raw.get("context_window")),
+                    "context_tokens": raw.get("context_tokens", total.get("input_tokens")),
                 }
-        if not usage and not metadata.get("context_window"):
+        if not usage and all(
+            token_count(metadata.get(key)) is None for key in ("context_window", "context_tokens")
+        ):
             return None
         return TokenUsageSummary(
-            input_tokens=cls._int(usage.get("input_tokens")),
-            cached_input_tokens=cls._int(
-                usage.get("cached_input_tokens") or usage.get("cached_tokens")
+            input_tokens=token_count(usage.get("input_tokens")),
+            cached_input_tokens=token_count(
+                usage.get("cached_input_tokens", usage.get("cached_tokens"))
             ),
-            output_tokens=cls._int(usage.get("output_tokens")),
-            reasoning_output_tokens=cls._int(
-                usage.get("reasoning_output_tokens") or usage.get("reasoning_tokens")
+            output_tokens=token_count(usage.get("output_tokens")),
+            reasoning_output_tokens=token_count(
+                usage.get("reasoning_output_tokens", usage.get("reasoning_tokens"))
             ),
-            total_tokens=cls._int(usage.get("total_tokens")),
-            context_tokens=cls._int(metadata.get("context_tokens")),
-            context_window=cls._int(metadata.get("context_window")),
+            total_tokens=token_count(usage.get("total_tokens")),
+            context_tokens=token_count(metadata.get("context_tokens")),
+            context_window=token_count(metadata.get("context_window")),
             provenance=event.provenance,
         )
 

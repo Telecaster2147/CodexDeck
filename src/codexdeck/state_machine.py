@@ -611,7 +611,9 @@ class SessionStateMachine(ObservationMixin, IngestionMixin, TurnMixin, AxisDeriv
         state.token_usage = self._token_summary(token_event)
         state.cumulative_token_usage = self._token_summary(token_event, cumulative=True)
         if state.token_usage:
-            state.token_used = state.token_usage.context_tokens or state.token_usage.total_tokens
+            state.token_used = state.token_usage.context_tokens
+            if state.token_used is None:
+                state.token_used = state.token_usage.total_tokens
             state.token_limit = state.token_usage.context_window
         state.rate_limits = self._rate_limits(rate_event)
         state.tool_executions = self._tool_summaries(all_events)

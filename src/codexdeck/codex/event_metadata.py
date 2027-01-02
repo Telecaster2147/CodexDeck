@@ -174,6 +174,10 @@ def _background_tool_output(value: object) -> tuple[str, dict[str, Any]]:
     }
 
 
+def token_count(value: object) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
 def _token_metadata(payload: dict[str, Any]) -> dict[str, Any]:
     info = payload.get("info")
     info = info if isinstance(info, dict) else payload
@@ -181,13 +185,13 @@ def _token_metadata(payload: dict[str, Any]) -> dict[str, Any]:
     last = info.get("last_token_usage") or info.get("last_usage") or {}
     total = total if isinstance(total, dict) else {}
     last = last if isinstance(last, dict) else {}
-    context_window = info.get("model_context_window") or info.get("context_window")
-    context_tokens = info.get("context_tokens") or last.get("input_tokens")
+    context_window = info.get("model_context_window", info.get("context_window"))
+    context_tokens = info.get("context_tokens", last.get("input_tokens"))
     metadata = {
         "total_usage": total,
         "last_usage": last,
-        "context_window": context_window,
-        "context_tokens": context_tokens,
+        "context_window": token_count(context_window),
+        "context_tokens": token_count(context_tokens),
     }
     rate_limits = payload.get("rate_limits") or info.get("rate_limits")
     if isinstance(rate_limits, dict):

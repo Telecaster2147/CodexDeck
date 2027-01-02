@@ -10,6 +10,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from codexdeck.codex.event_metadata import _token_metadata
 from codexdeck.codex.events import is_compact_command, normalize_rollout_record, parse_timestamp
 from codexdeck.codex.ingress import (
     MAX_INGRESS_BYTES_PER_TICK,
@@ -97,16 +98,8 @@ def _record_shape(record: dict[str, object]) -> tuple[str, str, dict[str, object
 
 
 def _token_context(payload: dict[str, object]) -> tuple[int | None, int | None]:
-    info = payload.get("info")
-    info = info if isinstance(info, dict) else payload
-    last = info.get("last_token_usage") or info.get("last_usage") or {}
-    last = last if isinstance(last, dict) else {}
-    tokens = info.get("context_tokens") or last.get("input_tokens")
-    window = info.get("model_context_window") or info.get("context_window")
-    return (
-        int(tokens) if isinstance(tokens, (int, float)) else None,
-        int(window) if isinstance(window, (int, float)) else None,
-    )
+    metadata = _token_metadata(payload)
+    return metadata["context_tokens"], metadata["context_window"]
 
 
 class RolloutReader(TerminalBackfillMixin, RolloutCountersMixin):
