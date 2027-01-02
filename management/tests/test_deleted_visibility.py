@@ -11,7 +11,8 @@ from test_session_sync import pair as pair
 from test_session_sync import record
 from test_sessions import MAIN
 
-from codex_auto import session_sync
+from codex_auto import session_sync, sync_settings
+from codex_auto.lifecycle import SessionLifecycle
 
 
 @pytest.fixture
@@ -139,3 +140,60 @@ def test_busy_source_is_not_proof_of_deletion_or_restoration(confirmed):
         db.execute("BEGIN EXCLUSIVE")
         assert not session_sync.hidden(target)
     assert MAIN in session_sync.hidden(target)
+
+
+@pytest.mark.parametrize("in_flight", [False, True])
+def test_disabled_sync_drops_cached_filter_on_next_page(confirmed, in_flight):
+    source, target, *_ = confirmed
+    observer = SessionLifecycle(target)
+
+    def request_page(number, params):
+        request = {"method": "thread/list", "id": number, "params": params}
+        observer.before_request(request)
+        observer.prepare_list(request)
+        observer.request(request)
+        assert params.get("cursor") == (None if number == 1 else "opaque")
+
+    request_page(1, {})
+    first = {"id": 1, "result": {"data": [{"id": MAIN}], "nextCursor": "opaque"}}
+    assert observer.filter_list(first)
+    assert first["result"] == {"data": [], "nextCursor": "opaque"}
+    if in_flight:
+        request_page(2, {"cursor": "opaque"})
+    sync_settings.set_enabled(source.parent / "auto", False)
+    if not in_flight:
+        request_page(2, {"cursor": "opaque"})
+    second = {"id": 2, "result": {"data": [{"id": MAIN}], "nextCursor": "later"}}
+    observer.filter_list(second)
+    assert second["result"] == {"data": [{"id": MAIN}], "nextCursor": "later"}
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_same_path_replacement_during_pagination_never_reuses_scope(confirmed, shared):
+    source, target, path, content, _ = confirmed
+    observer = SessionLifecycle(target)
+    params = {"cursor": "token", "currentAccountOnly": shared, "sourceKinds": ["cli"]}
+    request = {"method": "thread/list", "id": 3, "params": params}
+    observer.before_request(request)
+    assert observer.prepare_list(request) == shared
+    observer.request(request)
+    path.parent.rename(source / "old")
+    path.parent.mkdir()
+    path.write_bytes(content)
+    row = {"id": MAIN, "path": str(path)}
+    reply = {"id": 3, "result": {"data": [row], "nextCursor": "safe"}}
+    observer.filter_list(reply)
+    assert reply["result"] == {"data": [] if shared else [row], "nextCursor": "safe"}
+
+
+def test_picker_rechecks_restoration_after_a_request(confirmed):
+    _, target, path, content, _ = confirmed
+    observer = SessionLifecycle(target)
+    request = {"method": "thread/list", "id": 6, "params": {"cursor": "opaque"}}
+    observer.before_request(request)
+    observer.request(request)
+    path.write_bytes(content)
+    reply = {"id": 6, "result": {"data": [{"id": MAIN}]}}
+    assert not observer.filter_list(reply)
+    path.unlink()
+    assert MAIN not in session_sync.hidden(target)

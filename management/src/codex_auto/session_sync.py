@@ -92,12 +92,26 @@ def deleted(home: Path, thread_id: str) -> None:
         return
 
 
-def hidden(home: Path) -> set[str]:
+def visibility_key(home: Path):
+    try:
+        from codexdeck_management.session.live_deleted import source_key
+
+        if sync_settings.enabled(auto_directory()):
+            return source_key(home)
+    except _ERRORS:
+        pass
+    return None
+
+
+def hidden(home: Path, ids=None, *, expected=None) -> set[str]:
     try:
         if sync_settings.enabled(auto_directory()):
             from codexdeck_management.session.live_deleted import hidden as removed
 
-            return removed(home)
+            if not expected or visibility_key(home) == expected:
+                result = removed(home, ids)
+                if not expected or visibility_key(home) == expected:
+                    return result
     except _ERRORS as exc:
         _failed(home, exc)
     return set()

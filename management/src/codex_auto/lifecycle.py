@@ -8,8 +8,7 @@ from contextlib import suppress
 from pathlib import Path
 from threading import Condition
 
-from . import session_sync, sync_settings
-from .constants import auto_directory
+from . import session_sync
 
 _CREATIONS = {"thread/start", "thread/fork"}
 _MUTATIONS = {"thread/name/set", "thread/archive", "thread/unarchive", "thread/delete"}
@@ -28,7 +27,7 @@ def _thread_id(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _shared_root(home: Path, params: dict) -> Path | None:
+def _shared_root(home: Path, params: dict) -> tuple[Path, str] | None:
     kinds = params.get("sourceKinds")
     if (params.get("currentAccountOnly") is not True or not isinstance(kinds, list)
             or not kinds or any(kind not in ("cli", "vscode") for kind in kinds)
@@ -37,13 +36,13 @@ def _shared_root(home: Path, params: dict) -> Path | None:
     return _library_root(home, bool(params.get("archived")))
 
 
-def _library_root(home: Path, archived: bool) -> Path | None:
+def _library_root(home: Path, archived: bool) -> tuple[Path, str] | None:
     from codexdeck_management.session.catalog import library_key
     from codexdeck_management.session.live_catalog import shared_homes
 
-    if not sync_settings.enabled(auto_directory()) or not shared_homes(home):
+    if not (key := session_sync.visibility_key(home)) or not shared_homes(home):
         return None
-    return library_key(home)[int(archived)]
+    return library_key(home)[int(archived)], key
 
 
 def _shared_row(row: dict, root: Path) -> bool:
@@ -71,9 +70,8 @@ class SessionLifecycle:
     def __init__(self, home: Path):
         self.home = home
         self._ready = Condition()
-        self._lists: dict[int | str, set[str]] = {}
-        self._roots: dict[int | str, tuple[Path, bool]] = {}
-        self._hidden: set[str] = set()
+        self._lists: dict[int | str, str] = {}
+        self._roots: dict[int | str, tuple[tuple[Path, str], bool]] = {}
         self._pending: dict[int | str, tuple[str, str | None]] = {}
 
     def prepare_list(self, message: dict) -> bool:
@@ -93,6 +91,10 @@ class SessionLifecycle:
     def before_request(self, message: dict) -> None:
         if message.get("method") != "thread/list":
             return
+        request_id = message.get("id")
+        if type(request_id) in (int, str) and (key := session_sync.visibility_key(self.home)):
+            with self._ready:
+                self._lists[request_id] = key
         if _object(message.get("params")).get("cursor") is not None:
             return
         # Give already forwarded mutations time to settle before reading the
@@ -101,16 +103,12 @@ class SessionLifecycle:
             self._ready.wait_for(lambda: not self._pending, timeout=1)
         with suppress(*_SYNC_ERRORS):
             session_sync.refresh(self.home)
-            self._hidden = session_sync.hidden(self.home)
 
     def request(self, message: dict) -> None:
         method, request_id = message.get("method"), message.get("id")
         if not isinstance(method, str) or type(request_id) not in (int, str):
             return
         thread = _thread_id(_object(message.get("params")).get("threadId"))
-        if method == "thread/list" and self._hidden:
-            with self._ready:
-                self._lists[request_id] = self._hidden
         if method in _CREATIONS or (method in _MUTATIONS and thread):
             with self._ready:
                 self._pending[request_id] = method, thread
@@ -119,18 +117,21 @@ class SessionLifecycle:
         if type(message.get("id")) not in (int, str) or "method" in message:
             return False
         with self._ready:
-            hidden = self._lists.pop(message["id"], set())
+            key = self._lists.pop(message["id"], None)
             scope = self._roots.pop(message["id"], None)
         result = _object(message.get("result"))
         rows = result.get("data")
-        if not isinstance(rows, list) or (not hidden and scope is None):
+        if not isinstance(rows, list) or (not key and scope is None):
             return False
+        ids = {tid for row in rows if (tid := _thread_id(_object(row).get("id")))}
+        hidden = session_sync.hidden(self.home, ids, expected=key) if key and ids else set()
         root = None
         if scope:
             expected, archived = scope
             with suppress(*_SYNC_ERRORS):
-                root = _library_root(self.home, archived)
-            if root != expected:
+                if _library_root(self.home, archived) == expected:
+                    root = expected[0]
+            if root is None:
                 result["data"] = []
                 return True
         kept = [row for row in rows if _thread_id(_object(row).get("id")) not in hidden
