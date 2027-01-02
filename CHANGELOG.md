@@ -2,6 +2,48 @@
 
 See the [documentation index](docs/README.md#版本说明--releases) for release notes.
 
+## 1.3.4
+
+### 修复
+
+- 修复共享会话删除后，其他 Home 的恢复列表可能仍显示旧条目，以及会话恢复后再次被旧删除记录隐藏的问题。
+- 修复在同一窗口切回另一主会话时，Auto 可能丢失该会话的审批设置、推理模式和未完成工具状态的问题。
+- 修复普通续跑和 Goal 恢复在工作目录或审批权限变化后仍可能自动执行的问题。普通模式与 Persistent 都会复核已知权限。
+- 修复 TCP 采样超时后重复使用旧数据，导致误报网络停滞的问题。
+- 修复缓存、推理和上下文 token 数为零时显示错误，以及将累计用量当作当前上下文预测压缩的问题。
+
+### 改进
+
+- 额度中断时，如果 MCP 调用尚无最终结果，或仍有待确认的审批与输入，Auto 会提示并暂停轮换。请在原窗口核对操作结果，再决定是否继续。
+- 原生删除通知早于数据库提交时，Auto 会短暂重查。恢复列表翻页时重新核对同步开关和共享范围，保留原始游标。
+- TCP 数据过期时保留最近的连接信息，当前状态显示为未知。只有连续两次有效异常采样且近期没有可信进展，才会确认停滞。
+
+### 升级说明
+
+监控版需要 Python 3.10 或更高版本。完整版需要 Python 3.11 或更高版本，请将两个组件一同升级至 1.3.4。升级后重新打开看板，新开的 Auto 窗口使用新逻辑，运行中的窗口保持原版本。
+
+旧版缺少来源信息的隐藏标记不再生效。原生列表中可能重新出现缺少正文的旧条目，可在 F4 预览核对。本次更新不会自动删除其他 Home 的索引或会话文件。
+
+### Fixed
+
+- Fixed stale entries that could remain in another Home’s resume picker after a shared session was deleted. An old deletion record can no longer hide a session again after Auto observes its restoration.
+- Switching back to a main thread in the same window now retains its approval settings, reasoning mode and unresolved tool actions.
+- Fixed automatic continuations and Goal restarts that could proceed after the working directory or approval settings changed. Ordinary and Persistent recovery both verify known permissions.
+- Fixed false network stalls when TCP collection timed out and reused an earlier sample.
+- Preserved zero counts for cached, reasoning and context tokens. Compaction estimates no longer use cumulative usage as current context.
+
+### Improved
+
+- If quota runs out while an MCP call lacks a final result or an approval or input request is pending, Auto warns you and pauses rotation. Check the outcome in the original window before continuing.
+- Auto retries briefly when a native delete notification arrives before the database commit. Each picker page rechecks sync settings and sharing scope while keeping its original cursor.
+- When TCP data goes stale, the last connections stay visible with an unknown current status. Confirming a stall requires two consecutive fresh abnormal samples without recent trusted progress.
+
+### Upgrading
+
+Monitor requires Python 3.10 or later. Full requires Python 3.11 or later and both packages at 1.3.4. Reopen the dashboard after upgrading. New Auto windows use the updated behavior. Running windows keep their original version.
+
+Legacy visibility markers without source information no longer apply. Old entries with missing files may reappear in native lists. Review them in F4. This update does not automatically remove other Homes’ indexes or session files.
+
 ## 1.3.3
 
 ### 新增
