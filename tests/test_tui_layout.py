@@ -31,6 +31,14 @@ from tests.test_tui import PROJECT_ROOT, FakeEngine, make_snapshot
 class LayoutTests(unittest.IsolatedAsyncioTestCase):
     """Responsive layouts, zoom and terminal reflow."""
 
+    async def _wait_for_transcript(self, pilot, log: RichLog) -> None:
+        # The tab switches before Textual lays out and paints the deferred transcript.
+        for _ in range(40):
+            if log.lines:
+                return
+            await pilot.pause(0.02)
+        self.assertTrue(log.lines, "terminal tab did not paint its transcript")
+
     async def test_responsive_breakpoints_rows_and_terminal_floor(self) -> None:
         for size, compact in (
             ((120, 30), False),
@@ -450,11 +458,7 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("AMBIGUOUS/call_id", header)
             self.assertNotIn("server --watch", header)
             log = app.query_one("#terminal-output", RichLog)
-            # The tab switches before Textual lays out and paints the deferred transcript.
-            for _ in range(40):
-                if log.lines:
-                    break
-                await pilot.pause(0.02)
+            await self._wait_for_transcript(pilot, log)
             rendered = "\n".join(line.text for line in log.lines)
             self.assertIn("/work/repository $ server --watch", rendered)
             self.assertIn("OUT │ line 0", rendered)
@@ -541,9 +545,9 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("正在执行", header)
             self.assertNotIn("npm run dev", header)
             self.assertNotIn("pytest", header)
-            rendered = "\n".join(
-                line.text for line in app.query_one("#terminal-output", RichLog).lines
-            )
+            log = app.query_one("#terminal-output", RichLog)
+            await self._wait_for_transcript(pilot, log)
+            rendered = "\n".join(line.text for line in log.lines)
             self.assertIn("/workspace-a $ npm run dev", rendered)
             self.assertIn("TTY │ ready", rendered)
             self.assertNotIn("passed", rendered)
@@ -591,6 +595,7 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
 
             log = app.query_one("#terminal-output", RichLog)
             self.assertTrue(log.wrap)
+            await self._wait_for_transcript(pilot, log)
             rendered = "\n".join(line.text for line in log.lines)
             visible = "\n".join(
                 log.render_line(row).text.rstrip() for row in range(log.size.height)
