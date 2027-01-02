@@ -49,3 +49,51 @@ class CompactScopeTests(unittest.TestCase):
                 new = machine.derive("key", process(), NetworkEvidence(), 14)
                 self.assertTrue(new.observation.auto_compact_expected)
                 self.assertFalse(old.observation.auto_compact_expected)
+
+    def test_compaction_history_keeps_an_explicit_zero_count(self) -> None:
+        machine = SessionStateMachine(900)
+        machine.ingest("key", [
+            NormalizedEvent(9, "COMPACT_REQUESTED", "request", metadata={"context_tokens": 24}),
+            NormalizedEvent(10, "COMPACTING", "start", metadata={"context_tokens": 0}),
+        ])
+        summary = machine.derive("key", process(), NetworkEvidence(), 12).compactions[-1]
+        self.assertEqual(summary.context_tokens, 0)
+
+    def test_activity_never_subtracts_context_from_a_different_scope(self) -> None:
+        from codexdeck.presentation.tui.activity import _timeline_line
+        from tests.test_tui import render_plain
+
+        for scope in ("total", "body_after_prefix", "unknown"):
+            event = NormalizedEvent(1, "COMPACTING", "start", metadata={
+                "context_tokens": 100, "context_window": 300,
+                "auto_compact_token_limit": 250, "auto_compact_token_limit_scope": scope,
+            })
+            for language in ("zh", "en"):
+                with self.subTest(language=language, scope=scope):
+                    line = render_plain(_timeline_line(event, language=language))
+                    self.assertIn("100 / 300", line)
+                    self.assertIn("250", line)
+                    self.assertEqual("150" in line, scope == "total")
+
+    def test_fallback_scope_and_trimmed_history_do_not_invent_remaining_tokens(self) -> None:
+        from codexdeck.models import CompactionSummary
+        from codexdeck.presentation.tui.activity import (
+            _timeline_line,
+            _timeline_signature,
+            timeline_entries,
+        )
+        from tests.test_tui import make_snapshot, render_plain
+
+        session = make_snapshot(1).sessions[0]
+        session.events = [NormalizedEvent(2, "COMPACTING", "start", metadata={"context_tokens": 10})]
+        session.compactions = [CompactionSummary(
+            started_at=1, context_tokens=10, auto_compact_token_limit=200,
+        )]
+        old, live = timeline_entries(session, 100, auto_compact_token_limit_scope="body_after_prefix")
+        self.assertIn("200", render_plain(_timeline_line(old)))
+        self.assertNotIn("190", render_plain(_timeline_line(old)))
+        self.assertNotIn("90", render_plain(_timeline_line(live)))
+        _, total = timeline_entries(session, 100, auto_compact_token_limit_scope="total")
+        self.assertIn("90", render_plain(_timeline_line(total)))
+        self.assertNotEqual(_timeline_signature(total), _timeline_signature(live))
+        self.assertEqual(session.events[0].metadata, {"context_tokens": 10})

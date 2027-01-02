@@ -317,6 +317,7 @@ class SessionInspector(Vertical):
         entries = timeline_entries(
             session,
             instance.auto_compact_token_limit if instance else None,
+            auto_compact_token_limit_scope=instance.auto_compact_token_limit_scope if instance else "",
             language=language,
         )
         row_console = Console(

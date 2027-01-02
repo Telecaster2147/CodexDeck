@@ -8,6 +8,7 @@ from collections import defaultdict
 from copy import deepcopy
 from dataclasses import replace
 
+from codexdeck.codex.event_metadata import token_count
 from codexdeck.config import (
     EVENT_LABELS,
     MAX_EVENTS_PER_SESSION,
@@ -319,7 +320,7 @@ class SessionStateMachine(ObservationMixin, IngestionMixin, TurnMixin, AxisDeriv
                 )
             if event.kind == "TOKEN_USAGE" and self.compactions[key]:
                 compact = self.compactions[key][-1]
-                context_after = self._int(event.metadata.get("context_tokens"))
+                context_after = token_count(event.metadata.get("context_tokens"))
                 if (
                     compact.status == "completed"
                     and compact.completed_at is not None

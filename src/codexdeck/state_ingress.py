@@ -7,6 +7,7 @@ import math
 from dataclasses import replace
 from typing import Any
 
+from codexdeck.codex.event_metadata import token_count
 from codexdeck.models import (
     CompactionEvidence,
     CompactionSummary,
@@ -119,9 +120,9 @@ class IngestionMixin(SummaryDerivationMixin):
 
     def _record_compaction(self, key: str | SessionIdentity, event: NormalizedEvent) -> None:
         metadata = event.metadata
-        context_tokens = self._int(metadata.get("context_tokens"))
-        context_window = self._int(metadata.get("context_window"))
-        auto_compact_token_limit = self._int(metadata.get("auto_compact_token_limit"))
+        context_tokens = token_count(metadata.get("context_tokens"))
+        context_window = token_count(metadata.get("context_window"))
+        auto_compact_token_limit = token_count(metadata.get("auto_compact_token_limit"))
         trigger = str(metadata.get("trigger") or "")
         history = self.compactions[key]
         edge = {
@@ -201,10 +202,10 @@ class IngestionMixin(SummaryDerivationMixin):
             "turn_id": event.turn_id or current.turn_id,
             "source": current.source or event.source,
             "confidence": confidence,
-            "context_tokens": context_tokens or current.context_tokens,
-            "context_window": context_window or current.context_window,
+            "context_tokens": context_tokens if context_tokens is not None else current.context_tokens,
+            "context_window": context_window if context_window is not None else current.context_window,
             "auto_compact_token_limit": (
-                auto_compact_token_limit or current.auto_compact_token_limit
+                auto_compact_token_limit if auto_compact_token_limit is not None else current.auto_compact_token_limit
             ),
             "reconstructed": current.reconstructed or bool(metadata.get("reconstructed")),
             "evidence": tuple(sorted(evidence_items, key=lambda item: item.timestamp)),
@@ -232,7 +233,7 @@ class IngestionMixin(SummaryDerivationMixin):
             updates.update(
                 status="completed",
                 completed_at=event.timestamp,
-                context_tokens_after=self._int(metadata.get("context_tokens_after")),
+                context_tokens_after=token_count(metadata.get("context_tokens_after")),
             )
         elif edge == "failed":
             updates.update(status="failed", failed_at=event.timestamp, failure=event.failure)

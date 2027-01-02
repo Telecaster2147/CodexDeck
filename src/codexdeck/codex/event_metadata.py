@@ -174,6 +174,11 @@ def _background_tool_output(value: object) -> tuple[str, dict[str, Any]]:
     }
 
 
+def comparable_context_scope(value: object) -> bool:
+    """Only legacy and total limits can be compared without the prefix length."""
+    return value in ("", "total")
+
+
 def token_count(value: object) -> int | None:
     return value if type(value) is int and value >= 0 else None
 

@@ -11,6 +11,7 @@ from typing import Any, cast
 from rich.table import Table
 from rich.text import Text
 
+from codexdeck.codex.event_metadata import comparable_context_scope, token_count
 from codexdeck.models import FailureInfo, NormalizedEvent, SessionHealth
 from codexdeck.presentation.tui.display_text import readable_detail, reconnect_detail
 from codexdeck.presentation.tui.i18n import (
@@ -69,6 +70,7 @@ def timeline_entries(
     session: SessionHealth,
     auto_compact_token_limit: int | None = None,
     *,
+    auto_compact_token_limit_scope: str = "",
     language: str = "zh",
 ) -> list[object]:
     tools = {item.call_id: item for item in session.tool_executions}
@@ -139,8 +141,12 @@ def timeline_entries(
                 event,
                 metadata={
                     **event.metadata,
-                    "auto_compact_token_limit": event.metadata.get("auto_compact_token_limit")
-                    or auto_compact_token_limit,
+                    "auto_compact_token_limit": event.metadata.get(
+                        "auto_compact_token_limit", auto_compact_token_limit,
+                    ),
+                    "auto_compact_token_limit_scope": event.metadata.get(
+                        "auto_compact_token_limit_scope", auto_compact_token_limit_scope,
+                    ),
                 },
             )
         entries.append(event)
@@ -162,9 +168,9 @@ def timeline_entries(
             "context_tokens": compact.context_tokens,
             "context_tokens_after": compact.context_tokens_after,
             "context_window": compact.context_window,
-            "auto_compact_token_limit": (
-                compact.auto_compact_token_limit or auto_compact_token_limit
-            ),
+            # Historical summaries have no scope. Never apply today's config to them.
+            "auto_compact_token_limit": compact.auto_compact_token_limit,
+            "auto_compact_token_limit_scope": None,
             "historical_summary": True,
             "operation_id": compact.operation_id,
             "status": compact.status,
@@ -279,6 +285,10 @@ def _timeline_signature(event: object) -> tuple[object, ...]:
         _value(event, "summary", ""),
         _value(event, "detail", ""),
         _value(event, "turn_id", ""),
+        metadata.get("context_tokens"),
+        metadata.get("context_window"),
+        metadata.get("auto_compact_token_limit"),
+        metadata.get("auto_compact_token_limit_scope"),
         metadata.get("command", ""),
         metadata.get("cwd", ""),
         tuple(metadata.get("files", ()) or ()),
@@ -419,25 +429,20 @@ def _add_timeline_details(
         "COMPACT_FAILED",
         "COMPACT_ABORTED",
     }:
-        context_tokens = metadata.get("context_tokens")
-        context_window = metadata.get("context_window")
-        if (
-            isinstance(context_tokens, (int, float))
-            and isinstance(context_window, (int, float))
-            and context_window
-        ):
+        context_tokens = token_count(metadata.get("context_tokens"))
+        context_window = token_count(metadata.get("context_window"))
+        if context_tokens is not None and context_window:
             ratio = float(context_tokens) / float(context_window)
             add_detail(
                 "activity.label_context",
                 f"{int(context_tokens):,} / {int(context_window):,} · {ratio:.1%}",
                 colors["muted"],
             )
-        auto_limit = metadata.get("auto_compact_token_limit")
-        if (
-            isinstance(context_tokens, (int, float))
-            and isinstance(auto_limit, (int, float))
-            and auto_limit
-        ):
+        auto_limit = token_count(metadata.get("auto_compact_token_limit"))
+        scope = metadata.get("auto_compact_token_limit_scope", "")
+        if auto_limit and not comparable_context_scope(scope):
+            add_detail("activity.label_boundary", f"{auto_limit:,}", colors["muted"])
+        elif context_tokens is not None and auto_limit:
             remaining = int(auto_limit) - int(context_tokens)
             boundary = Text(
                 f"{int(context_tokens):,} / {int(auto_limit):,} · "

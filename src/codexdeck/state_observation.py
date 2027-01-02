@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from codexdeck.codex.event_metadata import token_count
+from codexdeck.codex.event_metadata import comparable_context_scope, token_count
 from codexdeck.config import (
     ALERT_HTTP_RESPONSE,
     ALERT_KEEPALIVE_ONLY,
@@ -49,7 +49,7 @@ class ObservationMixin(SummaryDerivationMixin):
         context = token_count(metadata.get("context_tokens"))
         # Body-only limits need a prefix length that rollout usage does not supply.
         auto_expected = (
-            metadata.get("auto_compact_token_limit_scope", "") in ("", "total")
+            comparable_context_scope(metadata.get("auto_compact_token_limit_scope", ""))
             and auto_limit is not None
             and auto_limit > 0
             and context is not None
