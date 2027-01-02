@@ -342,7 +342,7 @@ class TurnEvents(ExecutionState):
         return QuotaFailure(
             *args, **kwargs, model=self.model, effort=self.effort,
             sleeping=self.sleeping, root_turn_id=self.root_turn_id,
-            permissions=dict(self.permissions) if self.effort == "persistent" else None,
+            permissions=dict(self.permissions) or None,
             progressed=self.progressed,
         )
 
@@ -446,7 +446,7 @@ class TurnEvents(ExecutionState):
                             self.last_turn = None
                             self.gateway_blocked = self.goal_limited = False
                         self.active = (tid, Path(cwd))
-                        self.observe_permissions(result)
+                        self.observe_permissions(result, snapshot=True)
                         self.settings(selection(result, "reasoningEffort"))
                         if self.running_turn is None:
                             for turn in reversed(thread.get("turns") or []):

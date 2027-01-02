@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .execution_state import selection
+from .execution_state import permission_fields, selection, valid_permissions
 from .recovery_receipts import claim, record
 
 PROMPT = ("Continue the interrupted task from the saved conversation. "
@@ -20,13 +20,18 @@ class ResumeCoordinator:
         self.sleeping = sleeping
         self.root = root
         self.cwd = cwd
-        self.permissions = permissions or {}
+        self.permissions = dict(permissions or {})
+        self.source_cwd = self.permissions.pop("cwd", str(cwd))
+        self.readback = {}
         self.verified = False
         self.refused = False
         self.claimed = False
         self.persistent = False
         self.confirmed_mode = None
         self.goal_seen = False
+
+    def _cwd_matches(self, cwd):
+        return self.cwd is None or (isinstance(cwd, str) and Path(cwd) == self.cwd)
 
     def confirm(self, result):
         self.verified = False
@@ -39,12 +44,13 @@ class ResumeCoordinator:
             self.refused = True
             record(self.thread, "native")
             return True
-        if self.cwd is not None:
-            cwd = result.get("cwd") or thread.get("cwd")
-            if not isinstance(cwd, str) or Path(cwd) != self.cwd:
-                record(self.thread, "unverified")
-                return False
-        if any(result.get(key) != value for key, value in self.permissions.items()):
+        self.readback = permission_fields(result)
+        if (not self._cwd_matches(self.source_cwd)
+                or not self._cwd_matches(result.get("cwd", thread.get("cwd")))
+                or ("cwd" in thread and not self._cwd_matches(thread["cwd"]))
+                or not valid_permissions(self.permissions) or not valid_permissions(self.readback)
+                or any(key not in self.readback or self.readback[key] != value
+                       for key, value in self.permissions.items())):
             record(self.thread, "unverified")
             return False
         model, effort = result.get("model"), result.get("reasoningEffort")
@@ -70,10 +76,14 @@ class ResumeCoordinator:
         if method == "thread/settings/updated":
             settings = params.get("threadSettings")
             effective = selection(settings) if isinstance(settings, dict) else {}
-            if isinstance(settings, dict) and any(
-                key in settings and settings[key] != value for key, value in self.permissions.items()
-            ):
+            fields = permission_fields(settings) if isinstance(settings, dict) else {}
+            expected = self.readback if self.verified else self.permissions
+            if (not isinstance(settings, dict) or not valid_permissions(fields)
+                    or ("cwd" in settings and not self._cwd_matches(settings["cwd"]))
+                    or any(key in expected and expected[key] != value for key, value in fields.items())):
                 self.refused = True
+            elif self.verified:
+                self.readback.update(fields)
             if self.confirmed_mode and (
                 effective.get("model", self.confirmed_mode[0]) != self.confirmed_mode[0]
                 or effective.get("effort", self.confirmed_mode[1]) != self.confirmed_mode[1]

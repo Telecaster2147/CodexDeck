@@ -62,7 +62,44 @@ class ExecutionState:
             elif method == "item/completed" and self.sleep_id == key:
                 self.sleep_id = None
 
-    def observe_permissions(self, settings):
-        for key in ("approvalPolicy", "sandbox", "activePermissionProfile"):
-            if settings.get(key) is not None:
-                self.permissions[key] = settings[key]
+    def observe_permissions(self, settings, *, snapshot=False):
+        if snapshot:
+            self.permissions.clear()
+        self.permissions.update(permission_fields(settings))
+        if "cwd" in settings:
+            self.permissions["cwd"] = settings["cwd"]
+
+
+def permission_fields(settings):
+    fields = {key: settings[key] for key in (
+        "approvalPolicy", "approvalsReviewer", "sandbox", "activePermissionProfile",
+    ) if key in settings}
+    # Resume responses use sandbox, settings notifications use sandboxPolicy.
+    if "sandboxPolicy" in settings:
+        value = settings["sandboxPolicy"]
+        fields["sandbox"] = value if fields.get("sandbox", value) == value else None
+    return fields
+
+
+def valid_permissions(fields):
+    if fields.get("approvalsReviewer", "user") not in ("user", "auto_review", "guardian_subagent"):
+        return False
+    policy = fields.get("approvalPolicy", "on-request")
+    if isinstance(policy, dict):
+        granular = policy.get("granular")
+        if (set(policy) != {"granular"} or not isinstance(granular, dict)
+                or not {"rules", "sandbox_approval", "mcp_elicitations"} <= granular.keys()
+                or not all(type(v) is bool for v in granular.values())):
+            return False
+    elif policy not in ("untrusted", "on-request", "never", "on-failure"):
+        return False
+    if "sandbox" in fields:
+        sandbox = fields["sandbox"]
+        if not isinstance(sandbox, dict) or sandbox.get("type") not in (
+            "readOnly", "workspaceWrite", "externalSandbox", "dangerFullAccess",
+        ):
+            return False
+    profile = fields.get("activePermissionProfile")
+    return profile is None or (
+        isinstance(profile, dict) and isinstance(profile.get("id"), str) and bool(profile["id"])
+    )

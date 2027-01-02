@@ -690,7 +690,7 @@ class LocalServer:
                         interrupted_turn=turn, pause=running_goal.proof(active[0], turn),
                         model=events.model, effort=events.effort,
                         sleeping=events.sleeping, root_turn_id=events.root_turn_id,
-                        permissions=dict(events.permissions) if events.effort == "persistent" else None,
+                        permissions=dict(events.permissions) or None,
                         progressed=events.progressed,
                     ))
                     source = "回合日志" if observed else "Goal 数据库"
