@@ -11,10 +11,19 @@ PROMPT = ("Continue the interrupted task from the saved conversation. "
           "Check current state before repeating any actions.")
 
 
+def _default_workspace(sandbox):
+    flags = ("networkAccess", "excludeSlashTmp", "excludeTmpdirEnvVar")
+    return (isinstance(sandbox, dict)
+            and sandbox.keys() == {"type", "writableRoots", *flags}
+            and sandbox["type"] == "workspaceWrite" and sandbox["writableRoots"] == []
+            and all(sandbox[key] is False for key in flags))
+
+
 class ResumeCoordinator:
     def __init__(self, thread, turn, model, policy, *, sleeping=False, root=None,
                  cwd=None, permissions=None, ordinary=False):
         self.ordinary = ordinary
+        self.legacy_workspace = False
         self.thread = thread
         self.turn = turn
         self.model = model
@@ -31,6 +40,28 @@ class ResumeCoordinator:
         self.persistent = False
         self.confirmed_mode = None
         self.goal_seen = False
+
+    def reconnect_client(self, params):
+        info = params.get("clientInfo") if isinstance(params, dict) else None
+        self.legacy_workspace = bool(
+            self.ordinary and isinstance(info, dict) and info.get("name") == "codex-tui"
+            and info.get("version") == "0.177.4"
+        )
+
+    def _permissions_match(self):
+        expected = self.permissions
+        if not valid_permissions(expected) or not valid_permissions(self.readback):
+            return False
+        # The 0.177.4 TUI can report a null profile on start and the built-in
+        # workspace profile on reconnect. Limit this to the observed defaults.
+        if (self.legacy_workspace and expected.get("activePermissionProfile", "") is None
+                and self.readback.get("activePermissionProfile") == {"id": ":workspace", "extends": None}
+                and expected.get("approvalPolicy") == "on-request"
+                and expected.get("approvalsReviewer") == "user"
+                and _default_workspace(expected.get("sandbox"))
+                and _default_workspace(self.readback.get("sandbox"))):
+            expected = {**expected, "activePermissionProfile": self.readback["activePermissionProfile"]}
+        return all(key in self.readback and self.readback[key] == value for key, value in expected.items())
 
     def _cwd_matches(self, cwd):
         return self.cwd is None or (isinstance(cwd, str) and Path(cwd) == self.cwd)
@@ -50,9 +81,7 @@ class ResumeCoordinator:
         if (not self._cwd_matches(self.source_cwd)
                 or not self._cwd_matches(result.get("cwd", thread.get("cwd")))
                 or ("cwd" in thread and not self._cwd_matches(thread["cwd"]))
-                or not valid_permissions(self.permissions) or not valid_permissions(self.readback)
-                or any(key not in self.readback or self.readback[key] != value
-                       for key, value in self.permissions.items())):
+                or not self._permissions_match()):
             record(self.thread, "manual" if self.ordinary else "unverified")
             return False
         if self.ordinary:

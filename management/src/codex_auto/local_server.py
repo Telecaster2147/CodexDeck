@@ -783,6 +783,8 @@ class LocalServer:
                         data = json.dumps(decoded).encode()
                     if method == "initialize":
                         events.typed_terminal_errors = tui_version(decoded.get("params")) >= (0, 179, 0)
+                        if self.reconnecting and self.goal.coordinator:
+                            self.goal.coordinator.reconnect_client(decoded.get("params"))
                     running_goal.client(decoded)
                     events.client(decoded)
                     self.goal.client(decoded)
