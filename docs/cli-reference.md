@@ -80,6 +80,8 @@ Auto 会区分网关支出上限和账号额度耗尽。出现 `gatewaySpendLimi
 
 恢复列表按共享库判断范围，可能列出其他账号创建的会话。关闭同步会恢复原生账号筛选，已经共享的正文文件仍然共享。
 
+每一页都按当前共享范围核验。原生删除确认后的列表过滤只影响可见性，不会移除其他 Home 的索引。详见[会话与维护](sessions-and-maintenance.md)。
+
 ```bash
 codex-a session-sync status
 codex-a session-sync off

@@ -199,7 +199,9 @@ Persistent selects a reasoning mode. A Goal stores the objective. You can use bo
 - **F4** checks the main and default child models against each destination Home's local catalog. Persistent edits and sync stop if support cannot be verified, including missing catalogs and custom providers or catalogs.
 - **Quota windows** follow their reported duration. A weekly-only account has no applicable five-hour window. Unknown and inapplicable windows are distinct. Wake requires a verified five-hour window.
 
-Auto checks the main thread for a quota interruption. Persistent recovery also checks the returned model, effort, workspace and known permissions. By default Auto skips incompatible Homes. If none qualify, check the session before continuing manually.
+Before continuing an ordinary or Persistent turn or reactivating a Goal, Auto checks the thread, working directory and known permissions. These include the approval policy, reviewer, sandbox and permission profile. Auto will not continue automatically if the target omits a known field, reports a conflict or changes permissions during preparation. Older protocols may omit source fields, which cannot be compared. Persistent also checks the model and reasoning effort. If no compatible Home is available, review the session manually.
+
+An unresolved MCP call, pending approval, input request or unconfirmed permission change pauses automatic rotation. Check the outcome in the original window before continuing to avoid submitting an action twice. After you switch between open main threads, background receipts update only their own thread.
 
 Windows sharing an Auto state directory claim each interrupted thread and turn once. The destination must be idle with the same latest turn. Native recovery and user interruption prevent another start. Check the thread before retrying if a receipt is missing.
 

@@ -19,6 +19,12 @@ attention priority, observation quality, and supporting evidence.
 Keepalive, token usage, model configuration, an older failure, or one isolated TCP flow does not become
 the current lifecycle phase.
 
+Explicit zeros for cached, reasoning and context tokens are preserved. Legacy names are used only
+when the primary field is absent. A compaction estimate needs a current context count comparable
+to the threshold. Cumulative usage cannot supply it. With `body_after_prefix` or an unknown scope,
+the estimate is withheld. A model configuration update or completed compaction requires a fresh
+usage record. Protocol events still determine actual compaction.
+
 ## Lifecycle ordering
 
 The latest trusted phase-bearing protocol event wins. Model progress, response, tool, and compaction

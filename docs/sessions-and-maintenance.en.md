@@ -40,6 +40,10 @@ With session sync on, `codex-auto resume` and the managed `codex resume` can lis
 
 Only managed Homes sharing both physical directories participate. The indexer verifies file headers and local database pointers. Independent copies, conflicting names and busy writers are protected. A native deletion can hide a stale picker entry only after confirmation and checks for both a missing source row and missing file. No files or index rows are automatically deleted. Use F4 to review residual records.
 
+When a native delete notification precedes the database commit, Auto retries briefly in the background. Each page rechecks the library and sync setting without rewriting the cursor. Disabling sync or changing the library while a cross-account request is in flight may return an empty page. Reopen the picker to query with the current settings.
+
+Once a sync or picker check sees the file or source index entry again, the old marker is retired. Each library keeps up to 512 markers for 30 days. Older markers without source information no longer filter results. Timeouts, locks and expired markers can leave stale entries visible in a native list.
+
 Manual and automatic resume prepare the selected thread, subagent history, names and Goal on demand. Manual resume can warn and fall back to Codex. Quota rotation checks the source and target file and can try another Home. Only verified interruptions qualify for automatic continuation. Turning off automatic index sync leaves existing resume safeguards in place.
 
 ## Shared Session Directories: sync vs. align

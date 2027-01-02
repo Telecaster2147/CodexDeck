@@ -60,6 +60,8 @@ Press `s` for Settings. Move with `Tab` or `Shift+Tab`, open a list with `Enter`
 | **Input required / Action required** | The original terminal is waiting for tool approval, user input, or login confirmation. Handle it there. |
 | **No recent messages** | Press `2` to check Command Output; a build or test suite may still be running. |
 | **Suspected stall** | Multiple consecutive samples show no progress. Check the original terminal and output before interrupting. |
+| **Stale TCP data** | The last connections remain available. Current status is unknown. Wait for a new sample or press `r` to refresh. |
+| **Compaction estimate** | The estimate compares current context usage with a matching threshold. Cumulative usage cannot substitute for context, and reaching the threshold does not prove compaction has started. |
 | **Monitoring impaired** | A primary data source failed for at least 3 consecutive full samples spanning 10+ seconds. Missing per-session CPU on shared processes alone does not trigger this state. |
 | **Footer shows delayed updates** | Sampling fell behind its interval budget. Press `r` for a full refresh, or run `codexdeck doctor` if it persists. |
 

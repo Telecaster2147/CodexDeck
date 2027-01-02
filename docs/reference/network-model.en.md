@@ -27,8 +27,10 @@ window and may generate a recovery edge.
 ## Sampling and freshness
 
 Socket collection belongs only to the default two-second full sample. The 100 ms rollout refresh does
-not call `ss` and preserves the previous socket observation window. A stale socket snapshot lowers only
-network- and silence-dependent conclusions.
+not call `ss` and preserves the previous socket observation window. When a sample goes stale, CodexDeck keeps the last connections for the same process and their age.
+It reports `UNKNOWN` and resets the counter. Confirming a stall again takes two consecutive fresh
+abnormal samples. Stale data alone cannot confirm a stall or a recovery. New TCP traffic does not
+prove that the task finished.
 
 ## Boundary
 

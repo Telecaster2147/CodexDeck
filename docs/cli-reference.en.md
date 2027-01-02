@@ -80,6 +80,8 @@ Managed interactive clients sync by default when their Homes share both the acti
 
 The managed resume picker can list sessions from other accounts in the same library. Turning sync off restores the native account filter. The underlying files remain shared.
 
+Each page rechecks the current sharing scope. Filtering confirmed native deletions only affects visibility and leaves other Homes’ indexes intact. See [Sessions and maintenance](sessions-and-maintenance.en.md).
+
 ```bash
 codex-a session-sync status
 codex-a session-sync off
