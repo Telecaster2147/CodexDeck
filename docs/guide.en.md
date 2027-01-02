@@ -26,6 +26,8 @@ The Full edition opens on F1 Monitor. See [Homes & Rotation](homes-and-rotation.
 - **Wake confirmed**: Each Home returns to its local quota status after two minutes. New restrictions take priority. Batch scope is fixed at launch. Group-only wakes recheck membership in the original group before sending.
 - **Narrow screens**: press `Enter` to open session details and `Esc` to return to the list. Dialog buttons wrap to fit the screen. Press `?` for help.
 
+**Keyboard navigation** uses `Tab` and `Shift+Tab` to move between controls. Press `Enter` to activate a button or open a list, use the arrows and confirm with `Enter`. Toggle checkboxes with `Space` and go back with `Esc`. Letters and punctuation type text in fields. Leave the field for `?` help, or use `Ctrl+P` to search commands. On the main screen `Ctrl+Q` requests exit even while typing.
+
 ## Basic terminology
 
 - A **Goal** is a task objective that Codex saves for a session along with its status, such as active, paused, or complete. Auto checks that status before continuing a Goal during quota handoff. [Automatic handoff and Goal recovery](homes-and-rotation.en.md#automatic-handoff-goal-recovery--subagents)
@@ -102,6 +104,14 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 
 ### F2 · Homes & Rotation
 
+Select a Home with `↑↓` or `j/k`. Press `Enter` for full details, `l` to switch between rows and scrollable details, or `y` to copy its path.
+
+| Action | Keys |
+| --- | --- |
+| Browse groups | `,` and `.` switch tabs, `b` lists groups and `o` shows other Homes. Browsing keeps the active group unchanged. |
+| Manage groups | `+` creates, `a` activates the displayed group and `e` edits it. In the `g` group list, press `Enter` to focus the group button and again to save. |
+| Change membership | `m` joins or leaves the displayed group. `M` picks another group to join. In the editor, `Tab` changes panes, `Space` marks rows and `Enter` activates buttons. |
+
 | Control or message | What it does |
 | --- | --- |
 | Refresh r / Refresh and wake W | The first checks quota. The second may send a real hi to eligible Homes and consume quota. |
@@ -121,6 +131,7 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 
 ### F3 · Library
 
+Press `/` to filter workspaces and `Enter` or `Esc` to keep the filter and return to the table. Browse with `↑↓` or `j/k`, page with `PgUp/PgDn` and jump to the ends with `Ctrl+Home/End`. Press `→` to expand and again to enter the first child. Press `←` to fold. In details use `j/k` to scroll, then `Tab` and `Enter` to expand sync status.
 
 **To delete just two sessions**, press u to clear old selections, check each with Space, choose Delete selection and press p. Check targets and skips. Default prune scans the target library by category.
 
@@ -128,7 +139,7 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 | --- | --- |
 | Workspace / Home | Filter by directory and choose a library. Review all affected Homes, including shared copies. |
 | Expand E / Refresh r | Toggle all branches. Click an arrow or press e for one branch. Refresh reloads the list. |
-| Space / All A / Clear u | Toggle a row. Lowercase a adds visible rows, uppercase A selects all matches including collapsed children. Clear deselects. |
+| Space / All A / Clear u | Toggle a row with Space or `Ctrl+Space`. Lowercase a adds visible rows, uppercase A selects all matches including collapsed children. Clear deselects. |
 | Enter / Index Status / Back Esc | Inspect a session and per-Home index issues, show or hide the Homes with consistent indexes (Idx on narrow screens), or return to the list. |
 | Copy ID y / Resume Y | Copy a thread ID or resume command. Review and run it in a work terminal. |
 | Opts o / Preview p | On narrow screens open Opts for checkboxes. Preview shows scope. Apply commits changes. |
@@ -152,6 +163,10 @@ F1 monitors running work. F2 manages Homes and quota. F3 finds, resumes or delet
 | Delete selection | Use checked rows or the current row if none. Subagents includes descendants. Select forks separately. |
 
 ### F4 · Maintenance
+
+Use `Tab` to focus a tool, `o` to preview it, `Space` to check steps and `p` to preview the batch. Press `Enter` after typing a history ID to preview. In Shared Config, select a field with `↑↓` or `j/k` and press `Enter` in the editor to preview changes.
+
+In F3 and F4 maintenance previews, scroll with `PgUp/PgDn` even while entering a confirmation phrase. Press `r` outside text fields to retry. Tab to the confirmation button and press `Enter` to execute, or cancel with `Esc`.
 
 Press **d** for [Storage](sessions-and-maintenance.en.md#storage-analysis), then **r** to scan all managed Homes. **Ctrl+K** stops the scan. Select an eligible log database and press **Enter** to preview. **Esc** returns to Tools.
 
