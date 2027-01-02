@@ -166,7 +166,7 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
                 return "配置目录·a-very-long-home"
 
         snapshot = make_snapshot(7)
-        title = "[red]编码任务：中文标题与Café混排[/red]" * 4
+        title = "编码任务：[red]中文标题与Café混排[/red]" * 4
         for index, session in enumerate(snapshot.sessions):
             session.process.session_title = title
             if index:

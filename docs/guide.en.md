@@ -39,14 +39,17 @@ The Full edition opens on F1 Monitor. See [Homes & Rotation](homes-and-rotation.
 | Move cursor, open details, go back / cancel | `j`, `k`, arrow keys, `Enter`, `Esc` |
 | Jump to the next pending or abnormal session | `!` (standalone monitor also accepts `]`) |
 | Copy working directory and source terminal clues (PID / TTY / tmux) | `y` |
+| Read the highlighted row’s tooltip, status, mode and source | `i`, then `Esc` to close |
 | Expand or collapse subagents | `Space` |
 | View Activity timeline, read-only Command Output | `1`, `2` (`3` also accepted) |
-| Search / filter, next match, previous match, follow end | `/`, `n`, `Shift+N`, `f` |
+| Search / filter, next match, previous match, follow end | `/`, `n`, `N` (`Shift+N`), `f` |
 | Toggle workspace-grouped vs flat view, hidden sessions, zoom | `g`, `h`, `z` |
 | Immediate full refresh, command palette, settings, shortcuts help | `r`, `Ctrl+P`, `s`, `?` |
 | Quit CodexDeck | `q`, `Ctrl+C` |
 
-Press `s` to change language, theme, startup animation, and notification settings with immediate effect.
+Press `Enter` on a session to open details and `Esc` to return. With multiple tasks, `Esc` returns to the task list first. During search, `Enter` confirms and `Esc` cancels.
+
+Press `s` for Settings. Move with `Tab` or `Shift+Tab`, open a list with `Enter`, use the arrow keys and confirm with `Enter`. Toggle switches with `Space`. Changes take effect immediately.
 
 ## Reading Session Signals
 
