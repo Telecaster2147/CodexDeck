@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING
 
 from codexdeck_management.session.store import find_history_dbs
 
-from .execution_state import ExecutionState, selection
+from .execution_state import selection
 from .goal_handoff import QuotaPause
-from .interrupted_tools import InterruptedTools
 from .storage import latest_log_db, log_sequence
+from .thread_context import ThreadContext
 
 if TYPE_CHECKING:
     from .child_review import Review
@@ -313,7 +313,7 @@ def _model_item(item: object, thread: str) -> bool:
     return kind in ("fileChange", "mcpToolCall", "dynamicToolCall")
 
 
-class TurnEvents(ExecutionState):
+class TurnEvents(ThreadContext):
     """Track only threads opened by this native TUI connection."""
 
     def __init__(
@@ -329,31 +329,30 @@ class TurnEvents(ExecutionState):
         self.open_threads: dict[str, Path] = {}
         self.goal_thread: str | None = None
         super().__init__()
-        self.running_turn: str | None = None
-        self.last_turn: str | None = None
-        self.user_interrupt: str | None = None
         self.workspace_blocked = False
-        self.gateway_blocked = False
         self.goal_limited = False
         self.typed_terminal_errors = False
         self.rotating = False
         self.withhold = False
 
-        self.tools = InterruptedTools()
+        self.parked: dict[str, ThreadContext] = {}
         self.warn_interaction = False
 
     @property
     def pending_interaction(self):
         return self.tools.pending() or self.unverified_overrides()
 
-    def turn_metadata(self, turn: dict, *, new: bool):
-        super().turn_metadata(turn, new=new)
-        if new:
-            self.tools = InterruptedTools()
-        items = turn.get("items")
-        if isinstance(items, list):
-            for item in items:
-                self.tools.item(item)
+    def _select(self, thread, cwd):
+        if not self.active or self.active[0] != thread:
+            if self.active:
+                self.parked[self.active[0]] = self.park()
+            saved = self.parked.pop(thread, None)
+            super().__init__()
+            if saved:
+                self.restore(saved)
+            self.goal_thread = None
+            self.goal_limited = False
+        self.active = thread, cwd
 
     def _failure(self, *args, **kwargs):
         if self.pending_interaction and not self.observe_only:
@@ -378,14 +377,7 @@ class TurnEvents(ExecutionState):
             if isinstance(thread_id, str) and thread_id in self.open_threads:
                 self.selection += 1
                 self.bound_at = self.selection
-                if self.active is None or self.active[0] != thread_id:
-                    self.goal_thread = None
-                    self.active = (thread_id, self.open_threads[thread_id])
-                    self.running_turn = self.user_interrupt = None
-                    self.last_turn = None
-                    self.tools = InterruptedTools()
-                    self.gateway_blocked = self.goal_limited = False
-                    super().__init__()
+                self._select(thread_id, self.open_threads[thread_id])
                 if method == "thread/goal/set":
                     self.goal_thread = thread_id
         if (
@@ -431,6 +423,10 @@ class TurnEvents(ExecutionState):
             return None
         if self.active and isinstance(params, dict) and params.get("threadId") == self.active[0]:
             self.tools.observe(method, params, message.get("id"), self.running_turn)
+        elif isinstance(method, str) and isinstance(params, dict):
+            tid = params.get("threadId")
+            if isinstance(tid, str) and tid in self.parked:
+                self.parked[tid].background(message)
         # Requests in opposite directions may legally reuse a JSON-RPC ID.
         if method is not None and "id" in message:
             return None
@@ -465,26 +461,19 @@ class TurnEvents(ExecutionState):
                 cwd = thread.get("cwd") or result.get("cwd")
                 if isinstance(cwd, str) and Path(cwd).is_absolute():
                     tid = thread["id"]
-                    self.open_threads[tid] = Path(cwd)
                     # A late open response cannot take focus from a newer user action.
                     if sequence >= self.bound_at:
                         self.bound_at = sequence
-                        if self.active is None or self.active[0] != tid:
-                            self.goal_thread = None
-                            super().__init__()
-                            self.running_turn = self.user_interrupt = None
-                            self.last_turn = None
-                            self.tools = InterruptedTools()
-                            self.gateway_blocked = self.goal_limited = False
-                        self.active = (tid, Path(cwd))
-                        self.observe_permissions(result, snapshot=True)
-                        self.settings(selection(result, "reasoningEffort"))
-                        if self.running_turn is None:
-                            for turn in reversed(thread.get("turns") or []):
-                                if isinstance(turn, dict) and turn.get("status") == "inProgress":
-                                    self.running_turn = self.last_turn = turn.get("id")
-                                    self.turn_metadata(turn, new=True)
-                                    break
+                        self.open_threads[tid] = Path(cwd)
+                        self._select(tid, Path(cwd))
+                        self.opened(result)
+                    elif tid not in self.open_threads:
+                        self.open_threads[tid] = Path(cwd)
+                        self.parked[tid] = ThreadContext()
+                        self.parked[tid].opened(result)
+                    if len(self.parked) > 64:
+                        oldest = next(iter(self.parked))
+                        del self.parked[oldest], self.open_threads[oldest]
 
         if (
             method == "thread/settings/updated"
