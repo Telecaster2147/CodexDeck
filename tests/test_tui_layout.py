@@ -166,7 +166,7 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
                 return "配置目录·a-very-long-home"
 
         snapshot = make_snapshot(7)
-        title = "编码任务：中文标题与Café混排" * 4
+        title = "[red]编码任务：中文标题与Café混排[/red]" * 4
         for index, session in enumerate(snapshot.sessions):
             session.process.session_title = title
             if index:
@@ -197,6 +197,13 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("编码任务", branch_row)
                     self.assertIn("a-very-long-home", str(rows[0].tooltip))
                     self.assertFalse(app.query_one("#app-header").display)
+                    if width == 50:
+                        await pilot.press("i")
+                        values = [str(w.render()) for w in app.screen.query(".control-detail")]
+                        self.assertIn(title, values[0])
+                        self.assertIn("a-very-long-home", values[0])
+                        self.assertIn(str(app.default_screen.query_one("#health-strip").tooltip), values)
+                        await pilot.press("escape")
 
                     await pilot.press("1")
                     self.assertIn(title, str(app.query_one("#session-title", Static).tooltip))
@@ -290,6 +297,27 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(scroll.virtual_size.height, scroll.size.height)
             await pilot.press("escape")
             self.assertEqual(len(narrow.screen_stack), 1)
+
+    async def test_keyboard_enters_detail_and_keeps_tab_navigation_local(self) -> None:
+        snapshot = make_snapshot(3)
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+        async with app.run_test(size=(120, 30)) as pilot:
+            listing = app.query_one("#session-list", ListView)
+            selected = listing.index
+            await pilot.press("z", "enter")
+            self.assertEqual(app.zoom_mode, "")
+            self.assertTrue(app.query_one("#activity-panel").has_focus)
+            await pilot.press("escape")
+            self.assertIs(app.focused, listing)
+            for key in ("j", "k", "up", "down"):
+                await pilot.press("tab", key)
+                self.assertTrue(app.query_one("#activity-panel").has_focus)
+                self.assertEqual(listing.index, selected)
+                await pilot.press("escape")
+            await pilot.press("tab", "right", "enter")
+            self.assertTrue(app.query_one("#terminal-output").has_focus)
+            await pilot.press("escape")
+            self.assertIs(app.focused, listing)
 
     async def test_zooming_navigation_keeps_the_session_list_visible(self) -> None:
         snapshot = make_snapshot(2)
@@ -466,6 +494,12 @@ class LayoutTests(unittest.IsolatedAsyncioTestCase):
             first_match_scroll = log.scroll_y
             await pilot.press("n")
             self.assertGreaterEqual(log.scroll_y, first_match_scroll)
+            header = app.query_one("#terminal-header", Static)
+            self.assertIn("匹配 2/", str(header.render()))
+            await pilot.press("N")
+            self.assertIn("匹配 1/", str(header.render()))
+            await pilot.press("n", "shift+n")
+            self.assertIn("匹配 1/", str(header.render()))
 
     async def test_terminal_tab_only_shows_current_background_processes(self) -> None:
         snapshot = make_snapshot(1)

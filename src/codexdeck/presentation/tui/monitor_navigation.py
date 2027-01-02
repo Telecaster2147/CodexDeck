@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from rich.text import Text
 from textual import events
 from textual.app import App
 from textual.containers import VerticalScroll
@@ -212,7 +213,9 @@ class MonitorNavigation(App[MonitorSnapshot]):
             else:
                 self.collapsed.add(event.item.key_value)
             await self._rebuild_navigation()
-        elif event.item.kind == "session" and self.compact:
+        elif event.item.kind == "session":
+            if self.zoom_mode == "navigation":
+                self._set_zoom("")
             self._open_compact_detail()
             self._focus_detail()
             self._schedule_detail_reflow()
@@ -334,6 +337,31 @@ class MonitorNavigation(App[MonitorSnapshot]):
     def action_help(self) -> None:
         self.push_screen(ControlsScreen(version=VERSION, language=self.language))
 
+    def action_row_info(self) -> None:
+        """Expose the same bounded text as mouse hover without collecting extra data."""
+        item = self.query_one("#session-list", ListView).highlighted_child
+        if not isinstance(item, NavigationItem) or not isinstance(item.tooltip, Text):
+            self._set_status_message(t("status.no_session_selected", self.language))
+            return
+        en = self.language == "en"
+        rows = [("Title" if en else "标题", item.tooltip.plain)]
+        if item.kind == "session" and item.session_key == getattr(self.selected_session, "key", None):
+            for selector, label in (
+                ("#health-strip", "Status" if en else "状态"),
+                ("#session-mode", "Mode" if en else "模式"),
+                ("#source-location", "Source" if en else "来源"),
+            ):
+                tip = self.query_one(selector).tooltip
+                if isinstance(tip, Text) and tip.plain:
+                    rows.append((label, tip.plain))
+        self.push_screen(ControlsScreen(
+            version=VERSION,
+            language=self.language,
+            title=t("app.panel.inspector", self.language),
+            subtitle="Snapshot at opening" if en else "显示打开时的信息",
+            sections=(("Highlighted row" if en else "高亮行", rows),),
+        ))
+
     def action_settings(self) -> None:
         self.push_screen(
             SettingsScreen(
@@ -419,7 +447,12 @@ class MonitorNavigation(App[MonitorSnapshot]):
         search.remove_class("settled")
         self.screen.set_focus(search)
 
+    def action_enter_detail(self) -> None:
+        self._focus_detail()
+
     def action_cursor_down(self) -> None:
+        if self.query_one("#detail-tabs", Tabs).has_focus:
+            self._focus_detail()
         focused = self.focused
         if isinstance(focused, (RichLog, VerticalScroll)):
             focused.scroll_relative(y=1, animate=False, immediate=True)
@@ -429,6 +462,8 @@ class MonitorNavigation(App[MonitorSnapshot]):
             self.query_one("#session-list", ListView).action_cursor_down()
 
     def action_cursor_up(self) -> None:
+        if self.query_one("#detail-tabs", Tabs).has_focus:
+            self._focus_detail()
         focused = self.focused
         if isinstance(focused, (RichLog, VerticalScroll)):
             focused.scroll_relative(y=-1, animate=False, immediate=True)
@@ -639,3 +674,5 @@ class MonitorNavigation(App[MonitorSnapshot]):
             return
         if self.compact and self.compact_detail:
             self._return_to_navigation()
+        elif not self.compact and self._zoom_area() == "inspector":
+            self.screen.set_focus(self.query_one("#session-list", ListView), scroll_visible=False)

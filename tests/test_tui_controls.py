@@ -146,6 +146,29 @@ class ControlsTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(app._startup_visible)
                     self.assertIsInstance(app.screen, screen_type)
 
+    async def test_settings_and_reference_by_keyboard_at_minimum_size(self) -> None:
+        snapshot = make_snapshot(1)
+        app = CodexDeckApp(FakeEngine(snapshot), snapshot, sampling=False)
+        async with app.run_test(size=(50, 20)) as pilot:
+            await pilot.press("s", "enter", "down", "enter")
+            self.assertEqual(app.language, "en")
+            await pilot.press("tab", "shift+tab")
+            self.assertIs(app.focused, app.screen.query_one("#language-select"))
+            await pilot.press("tab", "enter", "down", "enter")
+            self.assertEqual(app.theme, THEME_ORDER[1])
+            for switch in app.screen.query(Switch):
+                previous = switch.value
+                await pilot.press("tab", "space")
+                self.assertIs(app.focused, switch)
+                self.assertNotEqual(switch.value, previous)
+            await pilot.press("q", "?")
+            scroll = app.screen.query_one("#controls-scroll")
+            await pilot.press("j")
+            await pilot.pause(0.2)
+            self.assertGreater(scroll.scroll_y, 0)
+            await pilot.press("enter")
+            self.assertIs(app.screen, app.default_screen)
+
     async def test_bilingual_switching_hook_and_english_surfaces(self) -> None:
         snapshot = make_snapshot(1)
         snapshot.sessions[0].terminal_sessions = [
@@ -450,6 +473,11 @@ class ControlsTests(unittest.IsolatedAsyncioTestCase):
             footer.show_custom_context("F2", (("?", "Help", "question_mark"),), width=50)
             await pilot.pause()
             self.assertIn("?", [button.key for button in footer.query(ShortcutKey)])
+            footer.show_custom_context(
+                "F2", (("?", "Help", "question_mark"),), width=50, quit_key="F1→q"
+            )
+            await pilot.pause()
+            self.assertEqual(footer.query_one(".shortcut-quit", ShortcutKey).key, "F1→q")
             footer.show_context("navigation", width=140, back_available=False, status_text="First")
             await pilot.pause()
             footer.show_context("navigation", width=140, back_available=False, status_text="Updated")
@@ -460,6 +488,8 @@ class ControlsTests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             search = app.query_one("#search", Input)
             self.assertTrue(search.has_focus)
+            quit_btn = footer.query_one(".shortcut-quit", ShortcutKey)
+            self.assertEqual(quit_btn.key, "Enter→q")
             quit_btn.on_mouse_down()
             await pilot.pause()
             self.assertEqual(search.value, "")

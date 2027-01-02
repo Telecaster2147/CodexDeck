@@ -72,8 +72,8 @@ SHORTCUTS = (
         "settings",
         "s",
         "system",
-        "打开 CodexDeck 设置中心（语言、主题与偏好实时生效）。",
-        "Open CodexDeck Settings (language, theme, preferences with live-apply).",
+        "打开设置。Tab 切换项目，Enter 展开，↑↓ 选择后 Enter 确认，Space 切换开关。",
+        "Settings. Tab moves, Enter opens a list, ↑↓ then Enter selects, Space toggles.",
         True,
     ),
     ShortcutSpec(
@@ -81,8 +81,8 @@ SHORTCUTS = (
         "search",
         "/",
         "search",
-        "筛选会话列表，或在 命令输出 中搜索当前进程输出。",
-        "Filter session list or search inside current process output.",
+        "筛选会话，或在命令输出中搜索。输入时字母作为文本，Enter 确认后可用快捷键。",
+        "Filter sessions or search Output. Letters type text until you confirm with Enter.",
         True,
     ),
     ShortcutSpec(
@@ -129,6 +129,14 @@ SHORTCUTS = (
         "独立监控模式下跳转到下一个待处理会话（与 ! 相同；管理面板中用于右切页）。",
         "Next pending session in standalone monitor (same as !; switches page in Dashboard).",
         False,
+    ),
+    ShortcutSpec(
+        "i",
+        "row_info",
+        "i",
+        "navigation",
+        "查看高亮行的悬停信息，包括较长的标题、状态和来源。Esc 关闭。",
+        "Read the highlighted row's tooltips, including long titles, status and source. Esc closes.",
     ),
     ShortcutSpec(
         "y",
@@ -193,8 +201,8 @@ SHORTCUTS = (
         "previous_match",
         "Shift+N",
         "search",
-        "命令输出 搜索时跳到上一个匹配。",
-        "Jump to previous match in Output search.",
+        "命令输出中按大写 N 跳到上一个匹配，抵达首项后循环。",
+        "Press uppercase N for the previous Output match, wrapping at the first.",
     ),
     ShortcutSpec(
         "j",
@@ -217,8 +225,8 @@ SHORTCUTS = (
         "back",
         "Esc",
         "navigation",
-        "取消搜索、退出放大、从终端输出返回任务列表，或在窄屏返回会话列表。",
-        "Cancel search, exit zoom, return to terminal list, or go back in narrow layout.",
+        "退出放大或搜索，返回会话列表。有多个后台任务时先从输出返回任务列表。",
+        "Leave zoom or search and return to sessions. With multiple tasks, return to tasks first.",
     ),
     ShortcutSpec(
         "z",
@@ -233,6 +241,8 @@ SHORTCUTS = (
 
 
 APP_BINDINGS = [Binding(spec.key, spec.action, spec.label, show=spec.show) for spec in SHORTCUTS]
+# Traditional terminals report Shift+N as the printable uppercase character.
+APP_BINDINGS.append(Binding("N", "previous_match", "Shift+N", show=False))
 
 BINDING_KEY_LABELS = {
     "question_mark": "?",
@@ -241,6 +251,7 @@ BINDING_KEY_LABELS = {
     "exclamation_mark": "!",
     "space": "Space",
     "shift+n": "Shift+N",
+    "N": "Shift+N",
     "ctrl+c": "Ctrl+C",
     "escape": "Esc",
 }
@@ -264,16 +275,16 @@ REFERENCE_EXTRAS = (
         "",
         "Enter",
         "navigation",
-        "展开工作区、进入窄屏详情，或从终端任务列表进入输出。",
-        "Toggle workspace, open narrow detail view, or open selected task output.",
+        "展开或收起工作区、进入会话详情，或从任务列表进入输出。",
+        "Toggle workspace, enter session details, or open selected task output.",
     ),
     ShortcutSpec(
         "tab",
         "",
         "Tab",
         "navigation",
-        "移动到下一个可操作区域；Shift+Tab 反向移动。",
-        "Move focus to next pane; Shift+Tab moves backward.",
+        "移动焦点，Shift+Tab 反向移动。详情标签栏用 ← → 切换，Enter 进入内容。",
+        "Move focus, Shift+Tab goes back. On detail tabs, ← → switches, Enter opens content.",
     ),
     ShortcutSpec(
         "page",
@@ -294,7 +305,7 @@ REFERENCE_EXTRAS = (
 )
 
 REFERENCE_ORDER = {
-    "navigation": ("↑ / ↓", "j", "k", "Enter", "Tab", "Esc", "!", "]", "y", "Space", "PgUp/PgDn"),
+    "navigation": ("↑ / ↓", "j", "k", "Enter", "Tab", "Esc", "!", "]", "i", "y", "Space", "PgUp/PgDn"),
     "view": ("1", "2", "3", "g", "h", "z"),
     "search": ("/", "f", "n", "Shift+N"),
     "system": ("Ctrl+P", "r", "s", "?", "q", "Ctrl+C"),
@@ -563,6 +574,7 @@ class ShortcutFooter(Horizontal):
         self._custom_mode: str = ""
         self._custom_hints: tuple[tuple[str, str, str], ...] = ()
         self._custom_quit_label: str | None = None
+        self._custom_quit_key = "q"
         self._is_custom: bool = False
         self._language: str = "zh"
         self._status_text: str = ""
@@ -579,6 +591,7 @@ class ShortcutFooter(Horizontal):
             mode = self._custom_mode or "CODEXDECK"
             hints = self._custom_hints
             quit_label = self._custom_quit_label or t("footer.quit", lang)
+            quit_key = self._custom_quit_key
         else:
             mode = footer_mode_label(self.context, lang)
             hints = footer_hints(self.context, lang, has_sessions=self.has_sessions)
@@ -586,9 +599,10 @@ class ShortcutFooter(Horizontal):
             if self.back_available and back_hint not in hints:
                 hints = (back_hint, *hints)
             quit_label = t("footer.quit", lang)
+            quit_key = "Enter→q" if self.context == "search" else "q"
 
         yield Static(mode, classes="shortcut-mode")
-        quit_text = f"q {quit_label}"
+        quit_text = f"{quit_key} {quit_label}"
         reserved_status = 14 if self._status_text and self.width_budget >= 68 else 0
         remaining = (
             self.width_budget
@@ -625,7 +639,7 @@ class ShortcutFooter(Horizontal):
             status_classes += " status-follow"
         yield Static(status_rendered, id="shortcut-status", classes=status_classes)
         yield ShortcutKey(
-            "q",
+            quit_key,
             quit_label,
             "q",
             classes="shortcut-quit",
@@ -694,6 +708,7 @@ class ShortcutFooter(Horizontal):
         width: int,
         status_text: str = "",
         quit_label: str | None = None,
+        quit_key: str = "q",
     ) -> None:
         lang = self._current_language()
         normalized_hints = tuple(hints)
@@ -703,6 +718,7 @@ class ShortcutFooter(Horizontal):
             or self._custom_mode != mode_label
             or self._custom_hints != normalized_hints
             or self._custom_quit_label != quit_label
+            or self._custom_quit_key != quit_key
             or self.width_budget != width
         )
         self._is_custom = True
@@ -710,6 +726,7 @@ class ShortcutFooter(Horizontal):
         self._custom_mode = mode_label
         self._custom_hints = normalized_hints
         self._custom_quit_label = quit_label
+        self._custom_quit_key = quit_key
         if need_recompose:
             self._status_text = status_text
             self.width_budget = width
@@ -742,7 +759,7 @@ class ControlSection(Vertical):
         for key_label, detail in self.rows:
             with Horizontal(classes="control-row"):
                 yield Static(key_label, classes="control-key")
-                yield Static(detail, classes="control-detail")
+                yield Static(detail, classes="control-detail", markup=False)
 
 
 class ControlsScreen(ModalScreen[None]):

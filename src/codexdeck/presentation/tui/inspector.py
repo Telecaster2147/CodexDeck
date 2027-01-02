@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
-from typing import Literal, cast
+from typing import ClassVar, Literal, cast
 
 from rich.console import Console
 from rich.text import Text
 from textual.app import ComposeResult
+from textual.binding import Binding, BindingType
 from textual.containers import Vertical
 from textual.widgets import ContentSwitcher, RichLog, Static, Tab, Tabs
 
@@ -41,6 +42,16 @@ def user_notice(session: SessionHealth, *, language: str = "zh") -> str:
     return ""
 
 
+class DetailTabs(Tabs):
+    """Route vertical movement to visible content instead of the session list."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("enter", "app.enter_detail", show=False),
+        Binding("down", "app.cursor_down", show=False),
+        Binding("up", "app.cursor_up", show=False),
+    ]
+
+
 class SessionInspector(Vertical):
     """Task progress and command output with concise actionable notices."""
 
@@ -66,7 +77,7 @@ class SessionInspector(Vertical):
             yield Static("", id="session-mode")
             yield Static("", id="source-location")
         yield Static("", id="session-notice")
-        yield Tabs(
+        yield DetailTabs(
             Tab(t("inspector.tab_activity", lang), id="activity-tab"),
             Tab(t("inspector.tab_terminal", lang), id="terminal-tab"),
             id="detail-tabs",
