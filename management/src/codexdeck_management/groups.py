@@ -245,7 +245,10 @@ class GroupPicker(QuotaDialog):
     def compose(self) -> ComposeResult:
         en = self._lang() == "en"
         with Vertical(classes="quota-dialog-card"):
-            yield Static("Rotation Groups" if en else "轮换组", classes="quota-dialog-title")
+            yield Static(
+                "Rotation Groups · Enter focuses choice" if en else "轮换组 · Enter 聚焦选组按钮",
+                classes="quota-dialog-title",
+            )
             with VerticalScroll(classes="quota-dialog-body"):
                 if self.override is not None:
                     if en:
@@ -315,6 +318,9 @@ class GroupPicker(QuotaDialog):
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
         self._preview(event.option_index)
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.query_one("#quota-group-choose", Button).focus()
 
     def _open_name_dialog(self, name: str, value: GroupValue, *, copy: bool) -> None:
         def done(change: GroupNameChange | None) -> None:
@@ -410,6 +416,10 @@ _SORT_LABELS = (
 
 class MarkedSelectionList(SelectionList[str]):
     """Render clean [ ] / [x] markers instead of Textual's default ▐X▌ toggle block."""
+
+    def on_focus(self) -> None:
+        if self.highlighted is None and self.option_count:
+            self.action_first()
 
     def _get_left_gutter_width(self) -> int:
         return 4
@@ -516,6 +526,10 @@ class GroupEditor(QuotaDialog):
         with Vertical(classes="quota-dialog-card quota-group-editor"):
             yield Static(Text(title), classes="quota-dialog-title")
             with VerticalScroll(classes="quota-dialog-body"):
+                yield Static(
+                    "Tab / Shift+Tab focus · Space mark · Enter button" if en
+                    else "Tab / Shift+Tab 切换 · 空格勾选 · Enter 按按钮",
+                )
                 if not self.group_name:
                     yield Input(
                         placeholder="Group name" if en else "组名",

@@ -132,13 +132,16 @@ def change_membership(page: QuotaPage, *, choose: bool = False) -> None:
 
 
 class Memberships(HorizontalScroll):
-    tags = reactive[tuple[tuple[str, str, bool, bool, str], ...]]((), recompose=True)
+    tags = reactive[tuple[tuple[str | None, str, bool, bool, str], ...]]((), recompose=True)
     page: QuotaPage
 
     def compose(self) -> ComposeResult:
         for name, label, active, joining, tooltip in self.tags:
+            button_id = "quota-join-other" if joining else None
+            if name is None:
+                button_id = "quota-more-memberships"
             button = Button(
-                label, name=name, id="quota-join-other" if joining else None,
+                label, name=name, id=button_id,
                 classes="quota-membership-tag membership-active" if active else "quota-membership-tag",
                 tooltip=tooltip,
             )
@@ -151,6 +154,11 @@ class Memberships(HorizontalScroll):
         if event.button.id == "quota-join-other":
             if name == self.page._selected_name():
                 self.page._safe_invoke(lambda: change_membership(self.page, choose=True))
+        elif event.button.id == "quota-more-memberships":
+            from .panel_tabs import browse_menu
+
+            if member := self.page._selected_name():
+                browse_menu(self.page, member=member)
         elif name is not None and name in self.page._groups:
             self.page.browse_group(name)
 
@@ -169,7 +177,8 @@ def update_memberships(page: QuotaPage, row: QuotaRow | None) -> None:
         button.label = "Leave Group" if en else "移出本组"
     else:
         button.label = "Join Group" if en else "加入本组"
-    tags: list[tuple[str, str, bool, bool, str]] = []
+    button.tooltip = f"{button.label} m" + (" · Join another M" if en else " · 加入其他组 M")
+    tags: list[tuple[str | None, str, bool, bool, str]] = []
     if row is not None:
         member_groups = [
             (group, members) for group, members in sorted(groups.items()) if row.name in members
@@ -237,7 +246,7 @@ def update_memberships(page: QuotaPage, row: QuotaRow | None) -> None:
                 omitted = len(prioritized) - len(shown_items)
                 if omitted > 0:
                     extra_names = ", ".join(item[0] for item in prioritized[len(shown_items):])
-                    tags.append((row.name, f"+{omitted}", False, False, extra_names))
+                    tags.append((None, f"+{omitted}", False, False, extra_names))
         if can_join:
             tags.append((row.name, join_label, False, True, "Join another group" if en else "加入其他轮换组"))
     strip.tags = tuple(tags)

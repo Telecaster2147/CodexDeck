@@ -53,6 +53,14 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, QuotaQueryMixin, Vertical):
         Binding("comma", "cycle_group(-1)", "上一组", show=False),
         Binding("full_stop", "cycle_group(1)", "下一组", show=False),
         Binding("o", "toggle_outsiders", "其他 Home", show=False),
+        Binding("b", "browse_groups", "浏览轮换组", show=False),
+        Binding("plus", "press_control('create-group')", "建组", show=False),
+        Binding("a", "press_control('activate')", "启用本组", show=False),
+        Binding("e", "press_control('edit')", "编辑本组", show=False),
+        Binding("m", "press_control('membership')", "加入或移出本组", show=False),
+        Binding("M", "join_other", "加入其他组", show=False),
+        Binding("y", "press_control('copy')", "复制路径", show=False),
+        Binding("l", "toggle_detail", "列表与详情", show=False),
         Binding("R", "refresh_one", "查此 Home", show=False),
         Binding("w", "wake_one", "唤醒此 Home", show=False),
         Binding("r", "refresh_quota", "查当前页额度", show=False),
@@ -173,6 +181,21 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, QuotaQueryMixin, Vertical):
     def action_toggle_outsiders(self) -> None:
         self._quota_rows.toggle_outsiders()
 
+    def action_press_control(self, control: str) -> None:
+        self.query_one(f"#quota-{control}", Button).press()
+
+    def action_browse_groups(self) -> None:
+        if not self.query_one("#quota-more-tabs", Button).disabled:
+            self._safe_invoke(lambda: browse_menu(self))
+
+    def action_join_other(self) -> None:
+        if not self.query_one("#quota-membership", Button).disabled:
+            self._safe_invoke(lambda: change_membership(self, choose=True))
+
+    def action_toggle_detail(self) -> None:
+        detail = self.query_one("#quota-detail-scroll")
+        (self._table if detail.has_focus else detail).focus()
+
     def on_data_table_row_label_selected(self, event: DataTable.RowLabelSelected) -> None:
         self._table.move_cursor(row=event.row_index)
 
@@ -247,7 +270,10 @@ class QuotaPage(HomeActionsMixin, QuotaDetailMixin, QuotaQueryMixin, Vertical):
             btn = self.query_one(selector, Button)
             if str(btn.label) != text:
                 btn.label = text
-        self.query_one("#quota-more-tabs", Button).tooltip = "Browse groups" if en else "浏览全部轮换组"
+        self.query_one("#quota-more-tabs", Button).tooltip = "Browse groups b" if en else "浏览全部轮换组 b"
+        for action, key in (("activate", "a"), ("edit", "e"), ("copy", "y")):
+            button = self.query_one(f"#quota-{action}", Button)
+            button.tooltip = f"{button.label} {key}"
         self.query_one("#quota-create-group", Button).tooltip = "New rotation group" if en else "新建轮换组"
 
         toggle_text = self._rotation_toggle_label(en=en, mini=mini)

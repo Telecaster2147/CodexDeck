@@ -461,6 +461,10 @@ QuotaPage.quota-narrow.quota-tight-h #quota-detail-title {
     display: none;
 }
 
+QuotaPage #quota-detail-scroll:focus {
+    background: $primary 12%;
+}
+
 QuotaPage #quota-detail-scroll {
     height: auto;
     min-height: 3;

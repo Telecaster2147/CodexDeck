@@ -183,15 +183,19 @@ def config_line_text(page: QuotaPage) -> Text:
     return out
 
 
-def browse_menu(page: QuotaPage) -> None:
+def browse_menu(page: QuotaPage, *, member: str | None = None) -> None:
     """Offer full names even if a tab is clipped at the terminal edge."""
     from textual.containers import Horizontal, Vertical, VerticalScroll
     from textual.widgets import OptionList, Static
 
     from ..panel_common import QuotaDialog
 
-    names = (None, *sorted(page._groups))
+    names: tuple[str | None, ...] = (None, *sorted(page._groups))
     en = page._en()
+    title = "Browse groups" if en else "浏览轮换组 · 不改变选组"
+    if member is not None:
+        names = tuple(name for name in sorted(page._groups) if member in page._groups[name])
+        title = f"Groups · {member}" if en else f"所属轮换组 · {member}"
 
     def _entry(name: str | None) -> str:
         prefix = "★ " if name and name == page._active_group else ""
@@ -205,7 +209,7 @@ def browse_menu(page: QuotaPage) -> None:
         def compose(self):
             with Vertical(classes="quota-dialog-card"):
                 yield Static(
-                    "Browse groups" if en else "浏览轮换组 · 不改变选组",
+                    title,
                     classes="quota-dialog-title",
                 )
                 with VerticalScroll(classes="quota-dialog-body"):
