@@ -423,6 +423,9 @@ class Dashboard(CodexDeckApp):
             if page is not None and hasattr(page, "footer_hints")
             else SHELL[lang]["default_page_hints"]
         )
+        typing = isinstance(self.focused, Input)
+        if typing:
+            hints = (("Tab", "切换焦点" if lang == "zh" else "Move focus", "tab"),)
         resolved_width = self.size.width if width is None else width
         try:
             footer = self.query_one(ShortcutFooter)
@@ -433,6 +436,7 @@ class Dashboard(CodexDeckApp):
                     width=resolved_width,
                     status_text="",
                     quit_label="退出" if lang == "zh" else "Quit",
+                    quit_key="Ctrl+Q" if typing else "q",
                 )
             else:
                 footer.show_context("navigation", width=resolved_width, back_available=True)
@@ -518,8 +522,11 @@ class Dashboard(CodexDeckApp):
             self.call_later(self.action_page, int(event.button.id[-1]))
 
     def check_action(self, action, parameters):
-        if not self.screen_stack or self.screen is not self.default_screen:
+        if not self.screen_stack:
             return False
+        if self.screen is not self.default_screen:
+            # Textual implements modal Tab traversal on the application.
+            return action in {"focus_next", "focus_previous"}
         if action in {"prev_page", "next_page", "settings"} and isinstance(self.focused, Input):
             return False
         if action == "cancel_task" and not self._can_cancel(self._page_task(running(self))):
@@ -578,7 +585,9 @@ class Dashboard(CodexDeckApp):
         if self.page == 1:
             try:
                 self.push_screen(
-                    ControlsScreen(version=VERSION, language=lang, prepend_sections=guide)
+                    ControlsScreen(
+                        version=VERSION, language=lang, prepend_sections=(*guide, HELP_SECTIONS[lang][0])
+                    )
                 )
                 return
             except TypeError:
@@ -603,11 +612,14 @@ class Dashboard(CodexDeckApp):
             self.push_screen(ChoiceDialog(strings["help_title"], body))
 
     def on_key(self, event: events.Key) -> None:
-        if self._startup_visible and re.fullmatch(r"(?:f|alt\+)[1-4]", event.key):
+        if not self._startup_visible:
+            return
+        first_page = {"ctrl+g": 2, "right_square_bracket": 2, "left_square_bracket": 4}
+        if event.key in first_page or re.fullmatch(r"(?:f|alt\+)[1-4]", event.key):
             self._dismiss_startup()
             event.stop()
             event.prevent_default()
-            self.call_later(self.action_page, int(event.key[-1]))
+            self.call_later(self.action_page, first_page.get(event.key) or int(event.key[-1]))
 
     async def action_page(self, number: int):
         if number == self.page or self._startup_visible or self.screen is not self.default_screen:
@@ -659,6 +671,8 @@ class Dashboard(CodexDeckApp):
             self.query_one(
                 "#detail-tabs" if self.compact_detail and self.compact else "#session-list"
             ).focus()
+        elif number in (2, 3):
+            self.query_one("#quota-table" if number == 2 else "#library-table").focus()
         else:
             self.screen.focus_next("#deck-zone *")
         self._update_shortcut_footer()

@@ -308,6 +308,8 @@ class ChoiceDialog(QuotaDialog):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if len(self.choices) == 1 and event.value == self.confirm_name:
             self.dismiss(self.choices[0].key)
+        elif self.confirm_name and event.value == self.confirm_name and self.choices:
+            self.query_one(f"#{self.choices[0].key}", Button).focus()
         elif self.confirm_name and event.value != self.confirm_name:
             en = self._lang() == "en"
             msg = f"Type {self.confirm_name} to confirm" if en else f"请输入 {self.confirm_name} 确认"
@@ -321,6 +323,15 @@ class ChoiceDialog(QuotaDialog):
         else:
             choices = {choice.key for choice in self.choices}
             self.dismiss(button if button in choices else None)
+
+
+class _SettingCheckbox(MarkedCheckbox):
+    """Ignore repeated toggles during a save without moving keyboard focus."""
+
+    saving = False
+
+    def toggle(self):
+        return self if self.saving else super().toggle()
 
 
 class ToggleDialog(QuotaDialog):
@@ -350,7 +361,7 @@ class ToggleDialog(QuotaDialog):
                 if detail.plain:
                     yield Static(detail, classes="quota-dialog-detail")
                 for option in self.options:
-                    yield MarkedCheckbox(
+                    yield _SettingCheckbox(
                         operator_text(redact_sensitive(option.label)),
                         value=option.value,
                         id=option.key,
@@ -374,14 +385,14 @@ class ToggleDialog(QuotaDialog):
             return
         checkbox = event.checkbox
         requested = event.value
-        checkbox.disabled = True
+        checkbox.saving = True
         saving = "Saving…" if self._lang() == "en" else "正在保存…"
         self.query_one("#quota-toggle-status", Static).update(saving)
 
         def applied(actual: bool | None, status: str) -> None:
             if not self.is_mounted:
                 return
-            checkbox.disabled = False
+            checkbox.saving = False
             saved = actual is not None
             value = actual if saved else not requested
             if checkbox.value != value:
