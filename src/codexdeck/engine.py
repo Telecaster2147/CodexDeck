@@ -84,6 +84,7 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
         self.machine = SessionStateMachine(event_lookback)
         self.previous_sockets: dict[str, list] = {}
         self.stall_windows: dict[str, int] = defaultdict(int)
+        self.last_tcp_problem: dict[SessionIdentity, tuple[str, NetworkState]] = {}
         self.log_cursors: dict[InstanceIdentity, int] = defaultdict(int)
         self.log_process_keys: dict[InstanceIdentity, set[str]] = {}
         self.session_index_cache: dict[InstanceIdentity, tuple[int, int, dict[str, str]]] = {}
@@ -164,6 +165,8 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
             now_monotonic,
             diagnostics,
         )
+        if socket_stage.stale:
+            self.stall_windows.clear()
         instance_snapshots: list[InstanceSnapshot] = []
         active_session_keys: set[SessionIdentity] = set()
         active_rollouts: set[str] = set()
@@ -208,6 +211,10 @@ class MonitorEngine(FastRefreshMixin, CollectorStagesMixin, InstanceSamplingMixi
 
         self.previous_sockets = {
             key: value for key, value in self.previous_sockets.items() if key in active_process_keys
+        }
+        self.last_tcp_problem = {
+            key: problem for key, problem in self.last_tcp_problem.items()
+            if key in active_session_keys and problem[0] in active_process_keys
         }
         self.stall_windows = defaultdict(
             int,

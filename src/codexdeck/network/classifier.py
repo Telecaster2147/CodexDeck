@@ -16,6 +16,8 @@ def confirm_process_stall(
 ) -> tuple[NetworkEvidence, int]:
     """Apply the cross-sample stall rule without mutating published evidence."""
 
+    if network.stale:
+        return replace(network, state=NetworkState.UNKNOWN, reason="TCP 数据已过期"), 0
     if network.state != NetworkState.SUSPECT:
         return network, 0
     if recent_protocol_progress:

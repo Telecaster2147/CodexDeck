@@ -36,6 +36,7 @@ from codexdeck.models import (
     SessionIdentity,
 )
 from codexdeck.network.classifier import assess_process_network, confirm_process_stall
+from codexdeck.state_kinds import TERMINAL_KINDS
 from codexdeck.state_machine import PROGRESS_KINDS
 from codexdeck.utils import compact_path
 
@@ -80,6 +81,7 @@ class InstanceSamplingMixin(InstanceIdentityMixin):
     instance_templates: dict[InstanceIdentity, InstanceSnapshot]
     previous_sockets: dict[str, list[Any]]
     stall_windows: dict[str, int]
+    last_tcp_problem: dict[SessionIdentity, tuple[str, NetworkState]]
     socket_stale_since: float | None
     discovery_stale_since: float | None
     _store_for: Any
@@ -282,12 +284,14 @@ class InstanceSamplingMixin(InstanceIdentityMixin):
         incoming: list[NormalizedEvent],
         socket_stage: SocketStage,
         now_monotonic: float,
+        previous: SessionHealth | None = None,
     ) -> NetworkEvidence:
         candidates = [
             candidate for candidate in candidates
             if candidate.role != "app-server" and not candidate.shared_thread_owner
         ]
         if not candidates:
+            self.stall_windows.pop(process.stable_key, None)
             return NetworkEvidence(
                 state=NetworkState.UNKNOWN,
                 reason="共享进程的 TCP 连接尚未关联到具体会话",
@@ -299,7 +303,8 @@ class InstanceSamplingMixin(InstanceIdentityMixin):
             for candidate in candidates
             for socket in self.previous_sockets.get(candidate.stable_key, [])
         ]
-        after = [
+        # A cached PID alone cannot identify a socket after process replacement.
+        after = before if sockets_stale else [
             socket for candidate in candidates for socket in socket_by_pid.get(candidate.pid, [])
         ]
         network = assess_process_network(before, after, self.idle_threshold)
@@ -310,10 +315,13 @@ class InstanceSamplingMixin(InstanceIdentityMixin):
                 if self.socket_stale_since is not None
                 else 0.0
             )
-            network.reason = f"{network.reason}（TCP 数据已过期）"
+        # A fast refresh can already have consumed this window's protocol progress.
+        now = time.time()
+        cutoff = now - self.interval * 1.5
         recent_progress = any(
-            event.kind in PROGRESS_KINDS and event.timestamp >= time.time() - self.interval * 1.5
-            for event in incoming
+            cutoff <= event.timestamp <= now and event.kind in PROGRESS_KINDS
+            for events in (incoming, previous.events if previous else ())
+            for event in reversed(events)
         )
         network, self.stall_windows[process.stable_key] = confirm_process_stall(
             network,
@@ -381,6 +389,14 @@ class InstanceSamplingMixin(InstanceIdentityMixin):
         sockets_stale: bool,
     ) -> SessionHealth:
         previous = self.live_sessions.get(session_key)
+        problem = self.last_tcp_problem.get(session_key)
+        if network.stale:
+            if problem == (process.stable_key, NetworkState.STALLED):
+                network.reason += "，此前已确认停滞，当前状态未知"
+        elif network.state in {NetworkState.SUSPECT, NetworkState.STALLED}:
+            self.last_tcp_problem[session_key] = (process.stable_key, network.state)
+        else:
+            self.last_tcp_problem.pop(session_key, None)
         observation = self._observation_pulse(
             previous,
             process,
@@ -412,15 +428,19 @@ class InstanceSamplingMixin(InstanceIdentityMixin):
             session = self.machine.derive(
                 session_key, process, network, observation=observation,
             )
-        recovery_states = {
-            "SUSPECT",
-            "RECONNECTING",
-            "TRANSPORT_FALLBACK",
-        }
-        was_recovering = session.recovery.value in recovery_states or bool(
-            previous and previous.recovery.value in recovery_states
+        tcp_pending = (
+            problem is not None
+            and problem[0] == process.stable_key
+            and previous is not None
+            and not any(
+                event.timestamp > (previous.observation.network_probe_at or 0)
+                and (event.kind in {"RECOVERED", "TURN_STARTED"} or event.kind in TERMINAL_KINDS)
+                for event in reversed(session.events)
+            )
         )
-        if network.state == NetworkState.ACTIVE and was_recovering:
+        if network.state == NetworkState.ACTIVE and (
+            tcp_pending or session.recovery.value in {"RECONNECTING", "TRANSPORT_FALLBACK"}
+        ):
             recovered = NormalizedEvent(
                 timestamp=time.time(),
                 kind="RECOVERED",
@@ -532,6 +552,7 @@ class InstanceSamplingMixin(InstanceIdentityMixin):
                 incoming=incoming,
                 socket_stage=socket_stage,
                 now_monotonic=now_monotonic,
+                previous=self.live_sessions.get(session_key),
             )
             self._update_session_evidence_state(
                 session_key=session_key,
@@ -550,8 +571,9 @@ class InstanceSamplingMixin(InstanceIdentityMixin):
                 sockets_stale=sockets_stale,
             )
             sessions.append(session)
-            for candidate in candidates:
-                self.previous_sockets[candidate.stable_key] = socket_by_pid.get(candidate.pid, [])
+            if not sockets_stale:
+                for candidate in candidates:
+                    self.previous_sockets[candidate.stable_key] = socket_by_pid.get(candidate.pid, [])
         self.collectors.record(f"rollout:{instance_id}", rollout_started)
         return InstanceSessionStage(
             sessions=sessions,

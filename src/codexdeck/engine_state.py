@@ -39,6 +39,7 @@ ENGINE_STATE_OWNERS = (
             "socket_stale_since",
             "previous_sockets",
             "stall_windows",
+            "last_tcp_problem",
         ),
         "replaced only by a complete full-sample stage",
         "collector results are copied into InstanceSnapshot",
